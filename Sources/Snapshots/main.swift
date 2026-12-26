@@ -15,14 +15,23 @@ func samplePNG(_ color: NSColor, _ label: String) -> Data {
 }
 
 @MainActor
-func render(_ view: some View, size: NSSize, theme: Theme, to url: URL) throws {
+func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = nil, to url: URL) throws {
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                           backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
     let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
     window.contentView = host
     window.orderFrontRegardless()
-    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    if let pointer {
+        // Hover looks need a real pointer. `pointer` is measured from the view's top left corner,
+        // and Core Graphics measures from the top left of the main screen.
+        let top = NSScreen.screens[0].frame.maxY - window.frame.maxY
+        CGWarpMouseCursorPosition(CGPoint(x: window.frame.minX + pointer.x, y: top + pointer.y))
+    }
+    let end = Date().addingTimeInterval(1.5)
+    while Date() < end {
+        if let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
+    }
     let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
     host.cacheDisplay(in: host.bounds, to: bitmap)
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
@@ -56,7 +65,8 @@ func main() throws {
     add(ClipPayload(paths: ["/Applications/Safari.app", "/Applications/Mail.app"]), from: "com.apple.finder", "访达")
     add(ClipPayload(png: samplePNG(.systemPurple, "截图"), width: 320, height: 200), from: "com.apple.Safari", "Safari")
     add(ClipPayload(text: "会议改到周三下午三点，地点不变。\n请提前十分钟到场。"), from: "com.apple.Notes", "备忘录")
-    if let first = model.favorites.first { model.rename(first, to: "常用回复") }
+    if let reply = model.favorites.first(where: { $0.text?.hasPrefix("您好") == true }) { model.rename(reply, to: "常用回复") }
+    if let logo = model.favorites.first(where: { $0.kind == .image }) { model.rename(logo, to: "店铺图") }
 
     model.addTodo("看一下新的显示器")
     model.addTodo("回复客户邮件", to: .today)
@@ -80,6 +90,14 @@ func main() throws {
         try render(root, size: NSSize(width: 1512, height: 480), theme: theme,
                    to: output.appendingPathComponent("drawer-\(theme.rawValue).png"))
     }
+    let root = RootView(model: model, settings: settings, drawer: drawer)
+    for (name, point) in [("history", NSPoint(x: 260, y: 82)), ("favorite", NSPoint(x: 560, y: 74)),
+                          ("todo", NSPoint(x: 940, y: 196)), ("note", NSPoint(x: 1300, y: 80))] {
+        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, pointer: point,
+                   to: output.appendingPathComponent("hover-\(name).png"))
+    }
+    if let report = model.todos.first(where: { $0.title == "看一下新的显示器" }) { model.setDone(report, true) }
+    try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
     if let note = model.notes.first { model.open(note) }
     try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
                theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))

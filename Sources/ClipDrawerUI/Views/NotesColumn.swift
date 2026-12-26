@@ -5,53 +5,87 @@ import SwiftUI
 struct NotesColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var drawer: DrawerState
-    @State private var query: String?
+    @State private var query = ""
 
     private var notes: [Note] {
-        guard let q = query?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty else { return model.notes }
-        return model.notes.filter { $0.text.localizedCaseInsensitiveContains(q) }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return q.isEmpty ? model.notes : model.notes.filter { $0.text.localizedCaseInsensitiveContains(q) }
     }
 
     var body: some View {
-        if let editor = model.editor {
-            VStack(spacing: 0) {
-                HStack {
-                    IconButton("chevron.left", help: "返回列表") { model.closeNote() }
-                    Spacer()
-                    IconButton("plus", help: "新建笔记") { model.newNote() }
-                }
-                .padding(.horizontal, 8).frame(height: 38)
-                PlainTextEditor(text: Binding(get: { editor.text }, set: { model.editNote($0) }))
-                    .id(editor.filename)
+        Group {
+            if let editor = model.editor { self.editor(editor) } else { list }
+        }
+        .onChange(of: drawer.openings) { query = "" }
+    }
+
+    private var list: some View {
+        VStack(spacing: 0) {
+            ColumnHeader(title: "Notes") {
+                SearchField(prompt: "搜索笔记", text: $query).frame(maxWidth: 150)
+                IconButton("plus", help: "新建笔记") { model.newNote() }
             }
-        } else {
-            VStack(spacing: 0) {
-                ColumnHeader(title: "Notes", query: $query) {
-                    IconButton("plus", help: "新建笔记") { model.newNote() }
+            .padding(.leading, 20).padding(.trailing, DS.Space.m)
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(notes) { row($0) }
+                    if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? "点 + 写第一条笔记" : "没有找到") }
                 }
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(notes) { row($0) }
-                        if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? "点 + 写第一条笔记" : "没有找到") }
-                    }
-                    .padding(.horizontal, 6)
-                }
+                .padding(.leading, 10).padding(.trailing, DS.Space.m)
             }
+            .scrollIndicators(.never)
+        }
+    }
+
+    private func editor(_ editor: AppModel.NoteEditor) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: DS.Space.xs) {
+                IconButton("chevron.left", help: "返回列表") { model.closeNote() }
+                Text("自动保存").font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText)
+                Spacer()
+                IconButton("trash", help: "移到废纸篓") { deleteOpenNote() }
+                IconButton("plus", help: "新建笔记") { model.newNote() }
+            }
+            .padding(.leading, 10).padding(.trailing, DS.Space.m)
+            .frame(height: DS.Size.header)
+            PlainTextEditor(text: Binding(get: { editor.text }, set: { model.editNote($0) }))
+                .id(editor.filename)
+                .padding(.leading, 10).padding(.trailing, DS.Space.m)
+        }
+    }
+
+    /// Saves first, so the copy in the Trash holds the latest typing.
+    private func deleteOpenNote() {
+        model.saveNote()
+        if let filename = model.editor?.filename, let note = model.notes.first(where: { $0.filename == filename }) {
+            model.delete(note)
         }
     }
 
     private func row(_ note: Note) -> some View {
-        HoverRow { hovering in
-            HStack {
-                Text(note.preview.isEmpty ? "空白笔记" : note.preview)
-                    .lineLimit(2).foregroundStyle(note.preview.isEmpty ? .tertiary : .primary)
-                Spacer(minLength: 0)
-                if hovering { IconButton("xmark", help: "删除（移到废纸篓）") { model.delete(note) } }
+        let lines = note.preview.split(separator: "\n")
+        return HoverRow(minHeight: 50) { hovering in
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(lines.first ?? "空白笔记").font(DS.Typeface.bodyStrong)
+                    Spacer(minLength: 0)
+                    Text(DateLabel.day(note.modified)).font(DS.Typeface.caption)
+                        .foregroundStyle(DS.Palette.secondaryText)
+                        .opacity(hovering ? 0 : 1)
+                }
+                if lines.count > 1 { Text(lines[1]).foregroundStyle(DS.Palette.secondaryText) }
             }
-            .padding(.horizontal, 8).padding(.vertical, 8)
-            .frame(minHeight: 48)
+            .lineLimit(1)
+            .padding(.horizontal, 10).padding(.vertical, DS.Space.s)
+            .overlay(alignment: .trailing) {
+                if hovering {
+                    ActionCluster { IconButton("trash", help: "移到废纸篓") { model.delete(note) } }
+                        .padding(.trailing, DS.Space.s)
+                }
+            }
         }
         .onTapGesture { model.open(note) }
+        .accessibilityAction(named: "打开") { model.open(note) }
         .contextMenu { Button("移到废纸篓", role: .destructive) { model.delete(note) } }
     }
 }
@@ -70,9 +104,14 @@ struct PlainTextEditor: NSViewRepresentable {
         view.isRichText = false
         view.allowsUndo = true
         view.drawsBackground = false
-        view.font = .systemFont(ofSize: 13)
-        view.textColor = .textColor
-        view.textContainerInset = NSSize(width: 8, height: 4)
+        view.font = .systemFont(ofSize: 14)
+        view.textColor = NSColor(DS.Palette.text)
+        view.insertionPointColor = NSColor(DS.Palette.amber)
+        view.textContainerInset = NSSize(width: 5, height: 4)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 5
+        view.defaultParagraphStyle = paragraph
+        view.typingAttributes[.paragraphStyle] = paragraph
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false

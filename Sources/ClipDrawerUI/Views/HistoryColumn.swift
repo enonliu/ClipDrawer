@@ -4,31 +4,35 @@ import SwiftUI
 struct HistoryColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var drawer: DrawerState
-    @State private var query: String?
+    @State private var query = ""
 
-    private var items: [ClipItem] { model.history.filter { $0.matches(query ?? "") } }
+    private var items: [ClipItem] { model.history.filter { $0.matches(query) } }
 
     var body: some View {
+        let now = Date()
         VStack(spacing: 0) {
-            ColumnHeader(title: "剪贴板历史", query: $query) {
+            ColumnHeader(title: "剪贴板历史", count: model.history.count) {
+                SearchField(prompt: "搜索历史", text: $query).frame(maxWidth: 172)
                 Menu {
                     Menu("清空历史") { Button("确认清空（收藏不受影响）", role: .destructive) { model.clearHistory() } }
                         .disabled(model.history.isEmpty)
                 } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("更多")
             }
+            .padding(.leading, 22).padding(.trailing, DS.Space.m)
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(items) { HistoryRow(model: model, item: $0) }
+                        ForEach(items) { HistoryRow(model: model, item: $0, now: now) }
                         if items.isEmpty {
                             EmptyHint(text: model.history.isEmpty ? "复制过的内容会出现在这里" : "没有找到")
                         }
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.leading, DS.Space.m).padding(.trailing, DS.Space.s)
                 }
+                .scrollIndicators(.never)
                 .onChange(of: drawer.openings) {
-                    query = nil
+                    query = ""
                     if let first = model.history.first { scroll.scrollTo(first.id, anchor: .top) }
                 }
             }
@@ -39,68 +43,96 @@ struct HistoryColumn: View {
 private struct HistoryRow: View {
     let model: AppModel
     let item: ClipItem
+    let now: Date
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HoverRow { hovering in
-            HStack(spacing: 10) {
+        HoverRow(minHeight: DS.Size.historyRow) { hovering in
+            HStack(spacing: DS.Space.m) {
                 leading(hovering: hovering)
                 preview
                 Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).padding(.vertical, DS.Space.s)
+            .overlay(alignment: .trailing) {
                 if hovering {
-                    if item.kind == .text {
-                        IconButton("checklist", help: "转成待办") { model.addTodo(from: item) }
+                    ActionCluster {
+                        if item.kind == .text {
+                            IconButton("checkmark.circle", help: "转为待办") { animate { model.addTodo(from: item) } }
+                        }
+                        IconButton("trash", help: "删除") { animate { model.delete(item) } }
                     }
-                    IconButton("xmark", help: "删除") { model.delete(item) }
+                    .padding(.trailing, DS.Space.s)
                 }
             }
-            .padding(.horizontal, 8).padding(.vertical, 7)
-            .frame(minHeight: 48)
         }
         .onTapGesture { model.copy(item) }
-        .help("点击复制")
+        .accessibilityAction(named: "复制") { model.copy(item) }
         .contextMenu {
             Button("复制") { model.copy(item) }
             if model.canFavorite(item) {
-                Button(model.isFavorite(item) ? "取消收藏" : "收藏") { model.toggleFavorite(item) }
+                Button(model.isFavorite(item) ? "取消收藏" : "收藏") { toggleFavorite() }
             }
-            if item.kind == .text { Button("转成待办") { model.addTodo(from: item) } }
+            if item.kind == .text { Button("转为待办") { animate { model.addTodo(from: item) } } }
             Divider()
-            Button("删除", role: .destructive) { model.delete(item) }
+            Button("删除", role: .destructive) { animate { model.delete(item) } }
         }
     }
 
-    /// The source app's icon turns into the star under the pointer.
+    private func animate(_ action: () -> Void) {
+        withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), action)
+    }
+
+    private func toggleFavorite() { animate { model.toggleFavorite(item) } }
+
     @ViewBuilder private func leading(hovering: Bool) -> some View {
-        let starred = model.isFavorite(item)
-        ZStack {
-            if hovering && model.canFavorite(item) {
-                IconButton(starred ? "star.fill" : "star", help: starred ? "取消收藏" : "收藏") { model.toggleFavorite(item) }
-            } else {
+        if model.canFavorite(item) {
+            StarIcon(isStarred: model.isFavorite(item), isRowHovered: hovering, toggle: toggleFavorite) {
                 AppIcon(bundleID: item.sourceBundleID)
-                    .overlay(alignment: .bottomTrailing) {
-                        if starred { Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.yellow) }
-                    }
             }
+        } else {
+            AppIcon(bundleID: item.sourceBundleID).frame(width: DS.Size.appIcon, height: DS.Size.appIcon)
         }
-        .frame(width: 24, height: 24)
-        .help(item.sourceName ?? "")
     }
 
     @ViewBuilder private var preview: some View {
         switch item.kind {
         case .text:
-            Text((item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(400)).lineLimit(2)
+            label((item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
         case .image:
-            if let url = model.imageURL(item) { Thumbnail(url: url).frame(height: 56).frame(maxWidth: 260, alignment: .leading) }
+            if let url = model.imageURL(item) { thumbnail(url) }
+            label("图片")
         case .files:
-            HStack(spacing: 8) {
-                if let url = model.imageURL(item) {
-                    Thumbnail(url: url).frame(width: 56, height: 40)
-                } else {
-                    Image(systemName: item.paths.count > 1 ? "doc.on.doc" : "doc").foregroundStyle(.secondary)
-                }
-                Text(item.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: "、")).lineLimit(2)
+            if let url = model.imageURL(item) {
+                thumbnail(url)
+            } else {
+                Image(systemName: item.paths.count > 1 ? "doc.on.doc" : "doc")
+                    .font(.system(size: 18)).foregroundStyle(DS.Palette.secondaryText)
             }
+            label(item.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"))
         }
+    }
+
+    private func label(_ text: some StringProtocol) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(text).lineLimit(2)
+            Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1)
+        }
+    }
+
+    private func thumbnail(_ url: URL) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
+        return Thumbnail(url: url, fills: true)
+            .frame(width: DS.Size.thumbnail.width, height: DS.Size.thumbnail.height)
+            .background(DS.Palette.field)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(DS.Palette.line))
+    }
+
+    private var details: String {
+        var parts = [item.sourceName].compactMap { $0 }
+        if let width = item.width, let height = item.height { parts.append("\(width) × \(height)") }
+        parts.append(DateLabel.ago(item.copiedAt, now: now))
+        return parts.joined(separator: " · ")
     }
 }

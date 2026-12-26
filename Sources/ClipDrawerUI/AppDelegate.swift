@@ -53,7 +53,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             statusItem = nil
         } else if statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            item.button?.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: "ClipDrawer")
+            item.button?.image = MenuBarIcon.make()
             item.button?.target = self
             item.button?.action = #selector(statusItemClicked)
             item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])

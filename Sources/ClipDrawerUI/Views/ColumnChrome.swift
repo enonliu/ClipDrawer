@@ -1,73 +1,11 @@
 import SwiftUI
 
-/// Title bar shared by the columns: a title, buttons, and a search field that opens on demand.
-struct ColumnHeader<Buttons: View>: View {
-    let title: String
-    @Binding var query: String?
-    @ViewBuilder var buttons: Buttons
-    @FocusState private var searching: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            if query != nil {
-                TextField("搜索", text: Binding(get: { query ?? "" }, set: { query = $0 }))
-                    .textFieldStyle(.roundedBorder)
-                    .focused($searching)
-                    .onAppear { searching = true }
-                IconButton("xmark", help: "关闭搜索") { query = nil }
-            } else {
-                Text(title).font(.headline).foregroundStyle(.secondary)
-                Spacer()
-                buttons
-                IconButton("magnifyingglass", help: "搜索") { query = "" }
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 38)
-    }
-}
-
-struct IconButton: View {
-    let symbol: String
-    let help: String
-    let action: () -> Void
-
-    init(_ symbol: String, help: String, action: @escaping () -> Void) {
-        self.symbol = symbol
-        self.help = help
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol).frame(width: 22, height: 22).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .help(help)
-        .accessibilityLabel(help)
-    }
-}
-
 struct EmptyHint: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.callout).foregroundStyle(.tertiary).multilineTextAlignment(.center)
+            .font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText).multilineTextAlignment(.center)
             .padding(20).frame(maxWidth: .infinity)
-    }
-}
-
-/// Row background that reacts to the pointer, and tells its content whether it is hovered.
-struct HoverRow<Content: View>: View {
-    @ViewBuilder var content: (Bool) -> Content
-    @State private var hovering = false
-
-    var body: some View {
-        content(hovering)
-            .background(hovering ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
     }
 }
 
@@ -75,13 +13,15 @@ struct HoverRow<Content: View>: View {
 struct Thumbnail: View {
     let url: URL
     var maxPixels = 600
+    /// Crops to fill the frame instead of leaving gaps around the image.
+    var fills = false
     @State private var image: CGImage?
     private static let cache = NSCache<NSString, CGImage>()
 
     var body: some View {
         ZStack {
             if let image {
-                Image(decorative: image, scale: 2).resizable().scaledToFit()
+                Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: fills ? .fill : .fit)
             } else {
                 Image(systemName: "photo").foregroundStyle(.tertiary)
             }
@@ -105,5 +45,27 @@ struct AppIcon: View {
         } else {
             Image(systemName: "app.dashed").resizable().scaledToFit().foregroundStyle(.tertiary)
         }
+    }
+}
+
+/// Dates in the interface language, whatever language macOS runs in.
+enum DateLabel {
+    private static let locale = Locale(identifier: "zh_CN")
+
+    private static let relative: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = locale
+        formatter.unitsStyle = .full
+        return formatter
+    }()
+
+    static func ago(_ date: Date, now: Date) -> String {
+        now.timeIntervalSince(date) < 60 ? "刚刚" : relative.localizedString(for: date, relativeTo: now)
+    }
+
+    static func day(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "今天" }
+        if Calendar.current.isDateInYesterday(date) { return "昨天" }
+        return date.formatted(.dateTime.month().day().locale(locale))
     }
 }

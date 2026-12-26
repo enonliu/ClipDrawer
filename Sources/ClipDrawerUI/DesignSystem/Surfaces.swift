@@ -1,0 +1,110 @@
+import SwiftUI
+
+struct ColumnHeader<Accessory: View>: View {
+    let title: String
+    var count: Int?
+    var showsStar = false
+    @ViewBuilder let accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: DS.Space.s) {
+            if showsStar {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(DS.Palette.amber)
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .font(DS.Typeface.title)
+                .foregroundStyle(DS.Palette.text)
+                .accessibilityAddTraits(.isHeader)
+            if let count {
+                Text(count, format: .number)
+                    .font(DS.Typeface.body.monospacedDigit())
+                    .foregroundStyle(DS.Palette.secondaryText)
+            }
+            Spacer(minLength: DS.Space.s)
+            accessory
+        }
+        .frame(height: DS.Size.header)
+    }
+}
+
+/// Highlights a row under the pointer and tells its content whether it is hovered.
+struct HoverRow<Content: View>: View {
+    var minHeight: CGFloat
+    var radius: CGFloat = DS.Radius.row
+    @ViewBuilder let content: (Bool) -> Content
+
+    @State private var isHovered = false
+
+    var body: some View {
+        content(isHovered)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .background(
+                isHovered ? DS.Palette.hover : .clear,
+                in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+            )
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .animation(DS.Motion.hover, value: isHovered)
+    }
+}
+
+struct TraySurface: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.tray, style: .continuous)
+        content
+            .background(DS.Palette.tray, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(DS.Palette.line))
+            .shadow(color: .black.opacity(0.1), radius: 9, y: 6)
+    }
+}
+
+struct PanelSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = UnevenRoundedRectangle(
+            bottomLeadingRadius: DS.Radius.panel,
+            bottomTrailingRadius: DS.Radius.panel,
+            style: .continuous
+        )
+        content
+            .background(DS.Palette.panel, in: shape)
+            .clipShape(shape)
+    }
+}
+
+extension View {
+    func traySurface() -> some View { modifier(TraySurface()) }
+    func panelSurface() -> some View { modifier(PanelSurface()) }
+}
+
+/// Confirms an action at the bottom of the panel and offers to undo it.
+struct Toast: View {
+    let message: String
+    var undo: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: DS.Space.m) {
+            Text(message).font(DS.Typeface.body)
+            if let undo {
+                Button(action: undo) {
+                    Text("撤销")
+                        .font(DS.Typeface.bodyStrong)
+                        .padding(.horizontal, DS.Space.m)
+                        .frame(height: 26)
+                        .background(DS.Palette.toastText.opacity(0.12), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(DS.Palette.toastText)
+        .padding(.leading, DS.Space.l)
+        .padding(.trailing, undo == nil ? DS.Space.l : 5)
+        .frame(height: 36)
+        .background(DS.Palette.toast, in: Capsule())
+        .shadow(color: .black.opacity(0.3), radius: 11, y: 6)
+    }
+}

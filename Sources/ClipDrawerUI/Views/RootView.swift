@@ -7,6 +7,7 @@ public struct RootView: View {
     var onResize: () -> Void
     @State private var heightAtDragStart: Double?
     @State private var weightsAtDragStart: (Double, Double)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(model: AppModel, settings: AppSettings, drawer: DrawerState, onResize: @escaping () -> Void = {}) {
         self.model = model
@@ -23,10 +24,15 @@ public struct RootView: View {
                 bottomBar
             }
             .overlay(alignment: .bottom) {
-                if let step = model.undoable { UndoBar(model: model, step: step).id(step.id).padding(.bottom, 34) }
+                if let step = model.undoable {
+                    UndoToast(model: model, step: step).id(step.id).padding(.bottom, 32)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
-            .background(Color(nsColor: .windowBackgroundColor))
-            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
+            .animation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), value: model.undoable?.id)
+            .font(DS.Typeface.body)
+            .foregroundStyle(DS.Palette.text)
+            .panelSurface()
             .offset(y: drawer.isOpen ? 0 : -geometry.size.height)
         }
         .clipped()
@@ -39,6 +45,7 @@ public struct RootView: View {
         return HStack(spacing: 0) {
             ForEach(Array(visible.enumerated()), id: \.element) { index, column in
                 content(column)
+                    .padding(.top, DS.Space.s)
                     .frame(width: max(0, width * settings.weight(column) / total))
                     .overlay(alignment: .trailing) {
                         if index < visible.count - 1 {
@@ -53,14 +60,15 @@ public struct RootView: View {
     @ViewBuilder private func content(_ column: Column) -> some View {
         switch column {
         case .history: HistoryColumn(model: model, drawer: drawer)
-        case .favorites: FavoritesColumn(model: model, drawer: drawer)
+        case .favorites: FavoritesColumn(model: model, drawer: drawer).traySurface().padding(.horizontal, 6)
         case .todos: TodoColumn(model: model, drawer: drawer)
         case .notes: NotesColumn(model: model, drawer: drawer)
         }
     }
 
     private func divider(_ left: Column, _ right: Column, perPoint: Double) -> some View {
-        Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1)
+        // The favorites tray has its own edge, so only its neighbors need a line between them.
+        (left == .favorites || right == .favorites ? Color.clear : DS.Palette.line).frame(width: 1).padding(.top, DS.Space.s)
             .overlay {
                 Color.clear.frame(width: 9).contentShape(Rectangle())
                     .pointerStyle(.columnResize)
@@ -80,15 +88,15 @@ public struct RootView: View {
 
     private var bottomBar: some View {
         ZStack {
-            Color.primary.opacity(0.04)
-            Capsule().fill(.tertiary).frame(width: 44, height: 4)
+            Color.clear
+            Capsule().fill(DS.Palette.strongHover).frame(width: 44, height: 4)
             HStack {
                 Spacer()
-                IconButton("gearshape", help: "设置") { model.closeDrawer(); model.openSettings() }
+                IconButton("gearshape", help: "设置", size: 22) { model.closeDrawer(); model.openSettings() }
             }
-            .padding(.trailing, 8)
+            .padding(.trailing, DS.Space.l)
         }
-        .frame(height: 24)
+        .frame(height: 26)
         .contentShape(Rectangle())
         .pointerStyle(.rowResize)
         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
@@ -104,7 +112,7 @@ public struct RootView: View {
     private func errorBar(_ message: String) -> some View {
         HStack {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-            Text(message).font(.callout)
+            Text(message)
             Spacer()
             IconButton("xmark", help: "关闭提示") { model.errorMessage = nil }
         }
@@ -113,20 +121,15 @@ public struct RootView: View {
     }
 }
 
-private struct UndoBar: View {
+private struct UndoToast: View {
     let model: AppModel
     let step: AppModel.Undoable
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(step.message)
-            Button("撤销") { model.undo() }.buttonStyle(.link)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(.regularMaterial, in: Capsule())
-        .task {
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { model.dismissUndo(step.id) }
-        }
+        Toast(message: step.message) { model.undo() }
+            .task {
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { model.dismissUndo(step.id) }
+            }
     }
 }

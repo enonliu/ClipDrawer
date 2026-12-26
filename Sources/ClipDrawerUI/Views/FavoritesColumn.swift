@@ -4,11 +4,12 @@ import SwiftUI
 struct FavoritesColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var drawer: DrawerState
-    @State private var query: String?
+    @State private var query = ""
     @State private var renaming: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func items(_ kind: Favorite.Kind) -> [Favorite] {
-        let q = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return model.favorites.filter {
             $0.kind == kind && (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q)
                 || ($0.text ?? "").localizedCaseInsensitiveContains(q))
@@ -16,78 +17,88 @@ struct FavoritesColumn: View {
     }
 
     var body: some View {
+        let texts = items(.text), images = items(.image)
         VStack(spacing: 0) {
-            ColumnHeader(title: "收藏", query: $query) {}
+            ColumnHeader(title: "收藏", showsStar: true) { ExpandingSearch(prompt: "搜索收藏", text: $query) }
+                .padding(.leading, DS.Space.l).padding(.trailing, DS.Space.s)
             GeometryReader { geometry in
                 VStack(spacing: 0) {
-                    section("文字") {
-                        LazyVStack(spacing: 2) { ForEach(items(.text)) { row($0) } }
-                    } empty: { items(.text).isEmpty }
-                        .frame(height: geometry.size.height / 2)
-                    Divider()
-                    section("图片") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 6)], spacing: 6) {
-                            ForEach(items(.image)) { tile($0) }
+                    ScrollView {
+                        LazyVStack(spacing: 0) { ForEach(texts) { row($0) } }.padding(.horizontal, DS.Space.s)
+                        if texts.isEmpty { hint("文字") }
+                    }
+                    .frame(height: geometry.size.height * 0.5)
+                    DS.Palette.line.frame(height: 1).padding(.horizontal, DS.Space.l)
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 10) {
+                            ForEach(images) { tile($0) }
                         }
-                    } empty: { items(.image).isEmpty }
+                        .padding(.horizontal, 14).padding(.vertical, DS.Space.m)
+                        if images.isEmpty { hint("图片") }
+                    }
                 }
+                .scrollIndicators(.never)
             }
         }
-        .onChange(of: drawer.openings) { query = nil; renaming = nil }
+        .onChange(of: drawer.openings) { query = ""; renaming = nil }
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content,
-                                        empty: () -> Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.top, 6)
-            ScrollView {
-                content().padding(.horizontal, 6)
-                if empty() { EmptyHint(text: query == nil ? "在历史里点星标，\(title)会放到这里" : "没有找到") }
+    private func hint(_ kind: String) -> some View {
+        EmptyHint(text: query.isEmpty ? "在历史里点星标，\(kind)会放到这里" : "没有找到")
+    }
+
+    private func removeButton(_ favorite: Favorite) -> some View {
+        ActionCluster {
+            IconButton("star.fill", help: "取消收藏", tint: DS.Palette.amber) {
+                withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion)) { model.delete(favorite) }
             }
         }
     }
 
     private func row(_ favorite: Favorite) -> some View {
-        HoverRow { hovering in
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if renaming == favorite.id {
-                        nameField(favorite)
-                    } else if !favorite.name.isEmpty {
-                        Text(favorite.name).fontWeight(.medium).lineLimit(1)
-                    }
-                    Text((favorite.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
-                        .foregroundStyle(favorite.name.isEmpty ? .primary : .secondary)
-                        .font(favorite.name.isEmpty ? .body : .callout)
-                        .lineLimit(favorite.name.isEmpty ? 2 : 1)
+        HoverRow(minHeight: DS.Size.favoriteRow, radius: 10) { hovering in
+            HStack(spacing: DS.Space.m) {
+                if renaming == favorite.id {
+                    nameField(favorite).frame(width: 120)
+                } else if !favorite.name.isEmpty {
+                    Text(favorite.name).font(DS.Typeface.bodyStrong).lineLimit(1)
+                        .frame(width: 84, alignment: .leading)
                 }
+                Text((favorite.text ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").prefix(400))
+                    .foregroundStyle(favorite.name.isEmpty ? DS.Palette.text : DS.Palette.secondaryText)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
-                if hovering { IconButton("star.slash", help: "取消收藏") { model.delete(favorite) } }
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .frame(minHeight: 36)
+            .padding(.horizontal, 10)
+            .overlay(alignment: .trailing) {
+                if hovering && renaming != favorite.id { removeButton(favorite).padding(.trailing, 6) }
+            }
         }
+        .transition(.scale(scale: 0.97).combined(with: .opacity))
         .modifier(FavoriteActions(model: model, favorite: favorite, renaming: $renaming))
     }
 
     private func tile(_ favorite: Favorite) -> some View {
-        HoverRow { hovering in
-            VStack(spacing: 3) {
-                Thumbnail(url: model.imageURL(favorite)).frame(maxWidth: .infinity).frame(height: 64)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return HoverRow(minHeight: 0, radius: 10) { hovering in
+            VStack(alignment: .leading, spacing: 5) {
+                Color.clear
+                    .aspectRatio(3 / 2, contentMode: .fit)
+                    .overlay { Thumbnail(url: model.imageURL(favorite), fills: true) }
+                    .background(DS.Palette.field)
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(DS.Palette.line))
+                    .overlay(alignment: .topTrailing) {
+                        if hovering && renaming != favorite.id { removeButton(favorite).padding(5) }
+                    }
                 if renaming == favorite.id {
                     nameField(favorite)
                 } else if !favorite.name.isEmpty {
-                    Text(favorite.name).font(.caption).lineLimit(1)
-                }
-            }
-            .padding(5)
-            .overlay(alignment: .topTrailing) {
-                if hovering {
-                    IconButton("star.slash", help: "取消收藏") { model.delete(favorite) }
-                        .background(.regularMaterial, in: Circle())
+                    Text(favorite.name).font(.system(size: 12)).lineLimit(1).padding(.horizontal, 4).padding(.bottom, 3)
                 }
             }
         }
+        .transition(.scale(scale: 0.97).combined(with: .opacity))
         .modifier(FavoriteActions(model: model, favorite: favorite, renaming: $renaming))
     }
 
@@ -107,7 +118,7 @@ private struct FavoriteActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onTapGesture { if renaming != favorite.id { model.copy(favorite) } }
-            .help("点击复制")
+            .accessibilityAction(named: "复制") { model.copy(favorite) }
             .draggable(favorite.id.uuidString)
             .dropDestination(for: String.self) { ids, _ in
                 guard let id = ids.first.flatMap(UUID.init(uuidString:)) else { return false }
