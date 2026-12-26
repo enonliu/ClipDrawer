@@ -284,6 +284,9 @@ fillStores()
 print("screen \(screen.size) at \(NSScreen.screens[0].backingScaleFactor)x, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
 app.executableURL = binary
+if ProcessInfo.processInfo.environment["TRACE"] != nil {
+    app.environment = ProcessInfo.processInfo.environment.merging(["MallocStackLogging": "1"]) { $1 }
+}
 try app.run()
 let meter = PeakMeter()
 
@@ -344,6 +347,20 @@ measure("Copy 6 pictures of 4K elsewhere") {
     }
 }
 details("copied")
+if ProcessInfo.processInfo.environment["TRACE"] != nil {
+    for arguments in [["/usr/bin/heap", "-s", "\(app.processIdentifier)"], ["/usr/bin/malloc_history", "\(app.processIdentifier)", "-allBySize"]] {
+        let task = Process(), pipe = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+        task.arguments = ["-n"] + arguments
+        task.standardOutput = pipe
+        task.standardError = pipe
+        try task.run()
+        let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        for line in text.split(separator: "\n").prefix(60) { print("TRACE \(line.prefix(2500))") }
+    }
+    app.terminate()
+    exit(0)
+}
 measure("Copy 5 texts of 5 MB elsewhere") {
     for number in 0..<5 {
         let before = newestID()
