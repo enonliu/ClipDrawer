@@ -148,7 +148,8 @@ struct InlineField: View {
             .textFieldStyle(.roundedBorder)
             .focused($focused)
             .onAppear {
-                focused = true
+                // Focus only moves once the field is in the window.
+                DispatchQueue.main.async { focused = true }
                 InlineEditing.begin(id) { end(nil) }
             }
             .onDisappear { InlineEditing.end(id) }

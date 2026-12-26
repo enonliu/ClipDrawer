@@ -145,6 +145,14 @@ func center(_ text: String) -> CGPoint? {
 
 func clickOn(_ text: String) { if let point = center(text) { click(point); pause(0.4) } }
 
+/// What has the keyboard in the app, for reading a failure.
+func focus() -> String {
+    guard let element = attribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute) else { return "nothing" }
+    let focused = element as! AXUIElement
+    return [kAXRoleAttribute, kAXPlaceholderValueAttribute, kAXValueAttribute]
+        .map { attribute(focused, $0) as? String ?? "-" }.joined(separator: " | ")
+}
+
 func json(_ path: String) -> [[String: Any]] {
     let url = support.appendingPathComponent(path)
     if url.pathExtension == "json" {
@@ -202,13 +210,18 @@ defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPat
 defaults.set(10, forKey: "historyLimit")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
-let configuration = NSWorkspace.OpenConfiguration()
-configuration.activates = false
-NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { app, error in
-    if let error { print("launch: \(error)") }
-    DispatchQueue.main.async { pid = app?.processIdentifier ?? -1 }
+func launch() {
+    pid = 0
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = false
+    NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { app, error in
+        if let error { print("launch: \(error)") }
+        DispatchQueue.main.async { pid = app?.processIdentifier ?? -1 }
+    }
+    wait(15) { pid != 0 }
 }
-wait(15) { pid != 0 }
+
+launch()
 check("the app launches", pid > 0)
 pause(1.5)
 check("the drawer starts hidden", drawer() == nil)
@@ -236,11 +249,9 @@ move(top)
 for _ in 0..<3 { scroll(-3); pause(0.05) }
 check("scrolling down at the top opens it", wait { drawer() != nil })
 shoot("open-0")
-for step in 1...3 {
-    pause(0.7)
-    shoot("open-\(step)")
-    print("      drawer \(String(describing: drawer())), row \(String(describing: find("first copy")))")
-}
+pause(0.5)
+shoot("open")
+print("      row at \(String(describing: find("first copy")))")
 check("the app in use stays active", NSApp.isActive)
 key(escape)
 check("Escape closes it", wait { drawer() == nil })
@@ -284,6 +295,7 @@ let icon = icons.first.map { CGPoint(x: $0.midX, y: $0.midY) }
 print("      menu bar icon: \(String(describing: icon)), windows \(icons)")
 if let icon {
     click(icon)
+    print("      after the click: \((0..<10).map { _ in pause(0.03); return drawer() == nil ? "-" : "open" })")
     check("the menu bar icon opens it", wait { drawer() != nil })
     pause(0.6)
     click(icon)
@@ -311,7 +323,9 @@ if let point = center("second copy") {
 
 for title in ["todo 1", "买牛奶", "todo 3"] {
     clickOn("记一件事，按回车")
+    print("      before typing: \(focus())")
     type(title)
+    print("      after typing: \(focus())")
     key(enter)
     pause(0.5)
 }
@@ -330,7 +344,10 @@ if let row = center("todo 3") {
     }
     pause(0.6)
     shoot("renaming")
+    print("      renaming: \(focus())")
     type(" changed")
+    print("      typed: \(focus())")
+    shoot("renamed")
     key(escape)
     pause(0.5)
     check("Escape cancels a rename", todoTitles().contains("todo 3"), "\(todoTitles())")
@@ -341,10 +358,14 @@ if let row = center("todo 3") {
 
 clickOn("新建笔记")
 pause(0.4)
+print("      new note: \(focus())")
 type("hello 你好")
+print("      typed: \(focus())")
 key(keyZ, .maskCommand)
 pause(0.3)
+print("      undone: \(focus())")
 type("note")
+print("      typed again: \(focus())")
 pause(1)
 let notes = (try? FileManager.default.contentsOfDirectory(at: support.appendingPathComponent("Data/Notes"),
                                                           includingPropertiesForKeys: nil)) ?? []
@@ -361,6 +382,22 @@ check("the oldest entries are dropped", history().count == 10 && history().first
 for _ in 0..<15 { open(); key(escape); pause(0.1) }
 wait { drawer() == nil }
 check("still running after opening and closing repeatedly", kill(pid, 0) == 0 && drawer() == nil)
+
+// MARK: Every launch shows the drawer
+
+for round in 1...6 {
+    NSRunningApplication(processIdentifier: pid)?.terminate()
+    let old = pid
+    wait { kill(old, 0) != 0 }
+    launch()
+    pause(Double(round) * 0.3)
+    open()
+    let row = find("bulk 11")
+    let image = CGWindowListCreateImage(CGRect(x: 20, y: 300, width: 4, height: 4), .optionOnScreenOnly, kCGNullWindowID, [])
+    let color = image.flatMap { NSBitmapImageRep(cgImage: $0).colorAt(x: 1, y: 1) }
+    // The desktop on CI is black, the dark drawer is a visible gray.
+    check("launch \(round) shows the drawer", (color?.greenComponent ?? 0) > 0.05, "\(String(describing: color)) row \(String(describing: row))")
+}
 
 print(failures == 0 ? "All passed." : "\(failures) failed.")
 if let app = NSRunningApplication(processIdentifier: pid) { app.terminate() }

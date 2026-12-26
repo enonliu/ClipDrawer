@@ -14,9 +14,8 @@ public final class DrawerState: ObservableObject {
 public final class DrawerController {
     static let animation = 0.22
 
-    /// Points outside the drawer whose clicks are handled elsewhere, such as the menu bar icon,
-    /// which would otherwise open the drawer again right after the click closed it.
-    var handlesClick: (NSPoint) -> Bool = { _ in false }
+    private var openedAt: TimeInterval = 0
+    private var closedByClickAt: TimeInterval = 0
 
     public let state = DrawerState()
     let panel = DrawerPanel()
@@ -51,6 +50,8 @@ public final class DrawerController {
 
     public func toggle() {
         if state.isOpen { close(); return }
+        // The same click on the menu bar icon may already have closed it as a click outside.
+        if ProcessInfo.processInfo.systemUptime - closedByClickAt < 0.3 { return }
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? .main { open(on: screen) }
     }
@@ -59,6 +60,7 @@ public final class DrawerController {
         guard !state.isOpen else { return }
         hiding?.cancel()
         self.screen = screen
+        openedAt = ProcessInfo.processInfo.systemUptime
         layout()
         model.reload()
         model.promoteDueTodos()
@@ -67,9 +69,12 @@ public final class DrawerController {
         state.openings += 1
         withAnimation(.easeOut(duration: Self.animation)) { state.isOpen = true }
         if outsideClicks == nil {
-            outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                let clickedAt = event.timestamp
                 MainActor.assumeIsolated {
-                    guard let self, !self.handlesClick(NSEvent.mouseLocation) else { return }
+                    // The click on the menu bar icon that opened the drawer can also arrive here, afterwards.
+                    guard let self, clickedAt > self.openedAt else { return }
+                    self.closedByClickAt = ProcessInfo.processInfo.systemUptime
                     self.close()
                 }
             }
