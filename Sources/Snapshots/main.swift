@@ -74,6 +74,12 @@ func main() throws {
     model.addTodo("等快递到货", to: .waiting)
     model.addTodo("研究一下家庭备份方案", to: .later)
     if let report = model.todos.first(where: { $0.title == "整理报销单" }) { model.setDue(report, model.today) }
+    for (title, hours) in [("等快递到货", 26.0), ("研究一下家庭备份方案", 24.0 * 6), ("回复客户邮件", 0.5)] {
+        guard let todo = model.todos.first(where: { $0.title == title }) else { continue }
+        try model.folder.todos.update(todo.id) { $0.editedAt = Date().addingTimeInterval(-hours * 3600) }
+    }
+    model.reload()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
     let done = model.addTodo("买牛奶")
     if let done { model.setDone(done, true) }
     for text in ["购物清单\n鸡蛋、面包、咖啡豆", "周报要点\n1. 完成第一阶段", "常用命令\ngit status --short"] {

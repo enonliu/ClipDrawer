@@ -26,6 +26,7 @@ struct TodoColumn: View {
     }
 
     var body: some View {
+        let now = Date()
         VStack(spacing: 0) {
             ColumnHeader(title: "待办", count: model.todos.filter { $0.doneAt == nil }.count) {
                 ExpandingSearch(prompt: "搜索待办", text: $query)
@@ -43,8 +44,8 @@ struct TodoColumn: View {
             .padding(.leading, DS.Space.m).padding(.trailing, 10).padding(.bottom, DS.Space.xs)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(TodoGroup.allCases, id: \.self) { group($0) }
-                    done
+                    ForEach(TodoGroup.allCases, id: \.self) { group($0, now: now) }
+                    done(now: now)
                 }
                 .padding(.leading, DS.Space.m).padding(.trailing, 10).padding(.bottom, 10)
             }
@@ -57,7 +58,7 @@ struct TodoColumn: View {
         withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), action)
     }
 
-    private func group(_ group: TodoGroup) -> some View {
+    private func group(_ group: TodoGroup, now: Date) -> some View {
         let todos = filter(model.todos(in: group))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
@@ -68,7 +69,7 @@ struct TodoColumn: View {
             }
             .padding(.horizontal, 10).frame(height: 30)
             ForEach(todos) { todo in
-                TodoRow(model: model, todo: todo)
+                TodoRow(model: model, todo: todo, now: now)
                     .draggable(todo.id.uuidString)
                     .dropDestination(for: String.self) { ids, _ in drop(ids, group, before: todo.id) }
             }
@@ -84,7 +85,7 @@ struct TodoColumn: View {
         return true
     }
 
-    @ViewBuilder private var done: some View {
+    @ViewBuilder private func done(now: Date) -> some View {
         let todos = filter(model.doneTodos)
         if !todos.isEmpty {
             HStack {
@@ -106,7 +107,7 @@ struct TodoColumn: View {
             }
             .font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText)
             .padding(.horizontal, 10).frame(height: 30)
-            if showsDone { ForEach(todos) { TodoRow(model: model, todo: $0) } }
+            if showsDone { ForEach(todos) { TodoRow(model: model, todo: $0, now: now) } }
         }
     }
 }
@@ -114,6 +115,7 @@ struct TodoColumn: View {
 private struct TodoRow: View {
     let model: AppModel
     let todo: Todo
+    let now: Date
     @State private var editing = false
     @State private var pickingDate = false
     @State private var pickedDate = Date()
@@ -141,8 +143,12 @@ private struct TodoRow: View {
                         editing = false
                     }
                 } else {
-                    Text(todo.title).lineLimit(3)
-                        .strikethrough(isDone).foregroundStyle(isDone ? DS.Palette.secondaryText : DS.Palette.text)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(todo.title).lineLimit(3)
+                            .strikethrough(isDone).foregroundStyle(isDone ? DS.Palette.secondaryText : DS.Palette.text)
+                        Text(DateLabel.edited(todo.lastEdited, now: now))
+                            .font(DS.Typeface.timestamp).foregroundStyle(DS.Palette.faintText).lineLimit(1)
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { if !isDone { editing = true } }
