@@ -86,10 +86,7 @@ public final class TextEditSession: ObservableObject {
         view.allowsUndo = true
         // Shows colors chosen for a white page legibly in the dark theme, without changing them.
         view.usesAdaptiveColorMappingForDarkAppearance = true
-        view.isAutomaticQuoteSubstitutionEnabled = false
-        view.isAutomaticDashSubstitutionEnabled = false
-        view.isAutomaticTextReplacementEnabled = false
-        view.isAutomaticSpellingCorrectionEnabled = false
+        view.keepTypingVerbatim()
         view.textStorage?.setAttributedString(content)
         if content.length == 0 { view.typingAttributes = [.font: RichText.baseFont] }
     }

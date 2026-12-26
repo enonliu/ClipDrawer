@@ -27,6 +27,7 @@ struct AnnotationView: View {
     let model: AppModel
     @ObservedObject var session: AnnotationSession
     @FocusState private var textFocused: Bool
+    @State private var typingID = UUID()
 
     var body: some View {
         VStack(spacing: 6) {
@@ -156,7 +157,11 @@ struct AnnotationView: View {
             .font(.system(size: typing.size * fit, weight: .bold))
             .foregroundStyle(Color(nsColor: session.color))
             .focused($textFocused)
-            .onAppear { textFocused = true }
+            .onAppear {
+                textFocused = true
+                InlineEditing.begin(typingID) { session.undo() }
+            }
+            .onDisappear { InlineEditing.end(typingID) }
             .onSubmit { session.commitText() }
             .frame(width: width)
             .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))

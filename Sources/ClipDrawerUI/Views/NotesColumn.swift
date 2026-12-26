@@ -114,10 +114,7 @@ struct PlainTextEditor: NSViewRepresentable {
         paragraph.lineSpacing = 5
         view.defaultParagraphStyle = paragraph
         view.typingAttributes[.paragraphStyle] = paragraph
-        view.isAutomaticQuoteSubstitutionEnabled = false
-        view.isAutomaticDashSubstitutionEnabled = false
-        view.isAutomaticTextReplacementEnabled = false
-        view.isAutomaticSpellingCorrectionEnabled = false
+        view.keepTypingVerbatim()
         view.string = text
         DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
         return scroll

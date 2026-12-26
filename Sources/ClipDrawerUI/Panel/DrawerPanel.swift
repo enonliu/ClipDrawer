@@ -39,6 +39,13 @@ final class DrawerPanel: NSPanel {
     var acceptsKeyboard = true
     override var canBecomeKey: Bool { acceptsKeyboard }
 
+    /// Text fields share one hidden text view, which has substitutions of its own.
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        let editor = super.fieldEditor(createFlag, for: object)
+        (editor as? NSTextView)?.keepTypingVerbatim()
+        return editor
+    }
+
     override func sendEvent(_ event: NSEvent) {
         // Escape first belongs to an input method that is composing text.
         if event.type == .keyDown, event.keyCode == 53,

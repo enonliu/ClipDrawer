@@ -12,6 +12,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var subscriptions: Set<AnyCancellable> = []
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        VerbatimTyping.registerForApp()
         let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer", isDirectory: true)
         do {
             model = try AppModel(settings: AppSettings(), supportDirectory: support)
