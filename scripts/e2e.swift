@@ -393,8 +393,9 @@ for round in 1...6 {
     pause(Double(round) * 0.3)
     open()
     let row = find("bulk 11")
-    let image = CGWindowListCreateImage(CGRect(x: 20, y: 300, width: 4, height: 4), .optionOnScreenOnly, kCGNullWindowID, [])
-    let color = image.flatMap { NSBitmapImageRep(cgImage: $0).colorAt(x: 1, y: 1) }
+    shoot("launch-\(round)")
+    let image = (try? Data(contentsOf: shots.appendingPathComponent("e2e-launch-\(round).png"))).flatMap(NSBitmapImageRep.init(data:))
+    let color = image?.colorAt(x: image!.pixelsWide / 50, y: image!.pixelsHigh / 2)
     // The desktop on CI is black, the dark drawer is a visible gray.
     check("launch \(round) shows the drawer", (color?.greenComponent ?? 0) > 0.05, "\(String(describing: color)) row \(String(describing: row))")
 }

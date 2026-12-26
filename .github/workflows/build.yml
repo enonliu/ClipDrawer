@@ -55,4 +55,9 @@ jobs:
           (cd snapshots && zip -qr ../snapshots.zip .)
           gh release view preview > /dev/null 2>&1 ||
             gh release create preview --draft --prerelease --title "ClipDrawer 试用版" --notes "每次构建自动更新。"
-          gh release upload preview ClipDrawer/ClipDrawer.zip snapshots.zip --clobber
+          mv ClipDrawer/ClipDrawer.zip .
+          if [ "$GITHUB_REF_NAME" != main ]; then
+            # Branches build side by side, so each keeps its own files.
+            for name in ClipDrawer snapshots; do mv $name.zip "$name-${GITHUB_REF_NAME##*-}.zip"; done
+          fi
+          gh release upload preview ClipDrawer*.zip snapshots*.zip --clobber
