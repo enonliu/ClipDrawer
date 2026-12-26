@@ -8,7 +8,7 @@ actor Thumbnails {
     /// Enough for what a tall drawer shows at once, so opening it again is instant.
     private let cache: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
-        cache.totalCostLimit = 8_000_000
+        cache.totalCostLimit = 4_000_000
         return cache
     }()
 

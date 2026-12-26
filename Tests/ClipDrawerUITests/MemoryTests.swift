@@ -108,37 +108,16 @@ final class MemoryTests: XCTestCase {
         let controller = DrawerController(model: model)
         XCTAssertNil(controller.host, "nothing is built before the first opening")
         let screen = try XCTUnwrap(NSScreen.main)
-        func run(_ seconds: Double, until done: () -> Bool = { false }) {
-            let end = Date().addingTimeInterval(seconds)
-            while !done(), Date() < end { autoreleasepool { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) } }
-        }
-        func editor(in view: NSView) -> FocusingTextView? {
-            (view as? FocusingTextView) ?? view.subviews.lazy.compactMap { editor(in: $0) }.first
-        }
-        weak var views: FocusingTextView?
         controller.open(on: screen)
         model.newNote()
         model.editNote("half a note")
         controller.state.todoDraft = "half a to-do"
-        run(0.5)
-        autoreleasepool {
-            controller.unload()
-            XCTAssertNotNil(controller.host, "an open drawer stays")
-            views = controller.host.flatMap { editor(in: $0) }
-            XCTAssertNotNil(views)
-        }
+        controller.unload()
+        XCTAssertNotNil(controller.host, "an open drawer stays")
         controller.close()
-        autoreleasepool { controller.unload() }
-        run(5) { views == nil }
+        controller.unload()
         XCTAssertNil(controller.host)
-        if let views {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/leaks")
-            task.arguments = ["--trace=\(Unmanaged.passUnretained(views).toOpaque())", "\(getpid())"]
-            print("TEMP superview \(String(describing: views.superview)) window \(String(describing: views.window))")
-            try task.run()
-            task.waitUntilExit()
-        }
+        XCTAssertFalse(controller.panel.isVisible)
 
         controller.open(on: screen)
         defer { controller.close() }

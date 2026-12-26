@@ -71,8 +71,9 @@ public final class DrawerController {
         host.removeFromSuperview()
         self.host = nil
         model.drawerWasUnloaded()
-        // After SwiftUI has let go of its views, returns freed memory to the system.
-        DispatchQueue.main.async { malloc_zone_pressure_relief(nil, 0) }
+        // The window has buffers of its own size too. `layout` gives it back its size.
+        panel.setFrame(NSRect(x: 0, y: 0, width: 1, height: 1), display: false)
+        FreedMemory.returnSoon()
     }
 
     private func unloadLater() {
