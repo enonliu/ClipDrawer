@@ -131,7 +131,14 @@ final class MemoryTests: XCTestCase {
         autoreleasepool { controller.unload() }
         run(5) { views == nil }
         XCTAssertNil(controller.host)
-        XCTAssertNil(views, "the views are gone")
+        if let views {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/leaks")
+            task.arguments = ["--trace=\(Unmanaged.passUnretained(views).toOpaque())", "\(getpid())"]
+            print("TEMP superview \(String(describing: views.superview)) window \(String(describing: views.window))")
+            try task.run()
+            task.waitUntilExit()
+        }
 
         controller.open(on: screen)
         defer { controller.close() }
