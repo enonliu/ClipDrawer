@@ -30,6 +30,20 @@ struct AnnotationView: View {
     @State private var typingID = UUID()
 
     var body: some View {
+        GeometryReader { geometry in
+            content.frame(width: contentWidth(in: geometry.size)).frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Just wide enough for the image, so the tools stay next to it on a wide screen.
+    private func contentWidth(in available: CGSize) -> CGFloat {
+        let sides = 2 * (104 + DS.Space.l) + 2 * DS.Space.l
+        let height = max(available.height - DS.Size.header - 6 - DS.Space.s, 1)
+        let imageWidth = session.size.width * min(height / session.size.height, 2)
+        return min(max(imageWidth + sides, 640), available.width)
+    }
+
+    private var content: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 IconButton("chevron.left", help: "返回，不保存") { model.cancelAnnotation() }

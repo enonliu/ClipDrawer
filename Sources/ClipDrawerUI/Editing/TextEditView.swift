@@ -30,7 +30,7 @@ struct TextEditView: View {
             }
             .traySurface()
         }
-        .padding(.leading, 14).padding(.trailing, DS.Space.m).padding(.bottom, DS.Space.s)
+        .padding(.leading, 14).padding(.trailing, DS.Space.m)
     }
 
     private var toolbar: some View {
@@ -54,7 +54,7 @@ struct TextEditView: View {
             }
             .disabled(session.view.selectedRange().length == 0)
             .popover(isPresented: $linking, arrowEdge: .bottom) { linkForm }
-            FormatButton("textformat.alt", "清除格式", on: false) { session.clearFormatting() }
+            FormatButton("eraser", "清除格式", on: false) { session.clearFormatting() }
         }
         .padding(.horizontal, 10)
     }
@@ -118,7 +118,7 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.panel).fixedSize()
+            Text(title).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.onAmber).fixedSize()
                 .padding(.horizontal, DS.Space.l).frame(height: 28)
                 .background(DS.Palette.amber, in: Capsule()).contentShape(Capsule())
         }

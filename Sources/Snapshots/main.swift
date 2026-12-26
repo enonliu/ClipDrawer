@@ -111,12 +111,13 @@ func main() throws {
     }
     let root = RootView(model: model, settings: settings, drawer: drawer)
     for (name, point) in [("history", NSPoint(x: 260, y: 82)), ("favorite", NSPoint(x: 560, y: 74)),
-                          ("todo", NSPoint(x: 940, y: 196))] {
+                          ("todo", NSPoint(x: 940, y: 214))] {
         try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, pointer: point,
                    to: output.appendingPathComponent("hover-\(name).png"))
     }
     if let report = model.todos.first(where: { $0.title == "看一下新的显示器" }) { model.setDone(report, true) }
     try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
+    if let step = model.undoable { model.dismissUndo(step.id) }
     if let item = model.history.first(where: { $0.kind == .text }) {
         model.edit(item)
         try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, onScreen: true,
@@ -127,6 +128,8 @@ func main() throws {
         model.annotate(item)
         model.annotation?.addSamples()
         try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("annotate.png"))
+        try render(root, size: NSSize(width: 2240, height: 560), theme: .light,
+                   to: output.appendingPathComponent("annotate-wide-light.png"))
         model.finishAnnotation()
         try FileManager.default.copyItem(at: model.imageURL(model.history[0])!,
                                          to: output.appendingPathComponent("annotated-result.png"))
