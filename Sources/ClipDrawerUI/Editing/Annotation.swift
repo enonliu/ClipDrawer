@@ -68,15 +68,13 @@ struct Mosaic {
     private let size: CGSize
 
     init(_ image: CGImage) {
-        size = CGSize(width: image.width, height: image.height)
-        cell = max(16, (CGFloat(max(image.width, image.height)) / 60).rounded())
-        columns = Int((size.width / cell).rounded(.up))
-        rows = Int((size.height / cell).rounded(.up))
+        let size = CGSize(width: image.width, height: image.height)
+        let cell = max(16, (max(size.width, size.height) / 60).rounded())
+        let columns = Int((size.width / cell).rounded(.up)), rows = Int((size.height / cell).rounded(.up))
         var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
         pixels.withUnsafeMutableBytes { buffer in
             let context = CGContext(data: buffer.baseAddress, width: columns, height: rows, bitsPerComponent: 8,
-                                    bytesPerRow: columns * 4, space: space,
+                                    bytesPerRow: columns * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             context?.interpolationQuality = .high
             let height = size.height / cell
@@ -93,6 +91,10 @@ struct Mosaic {
             // Cells are opaque, so nothing below shows through.
             cells.append(CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1))
         }
+        self.size = size
+        self.cell = cell
+        self.columns = columns
+        self.rows = rows
         colors = cells
     }
 
