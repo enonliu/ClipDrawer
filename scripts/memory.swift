@@ -151,7 +151,7 @@ final class PeakMeter: @unchecked Sendable {
 var table = ["| Step | Settled MB | Peak MB |", "| --- | --- | --- |"]
 
 /// Runs a step, gives the app time to let go of what it no longer needs, and compares with the budget.
-@MainActor func measure(_ name: String, settle: Double = 3, _ step: () -> Void) {
+func measure(_ name: String, settle: Double = 3, _ step: () -> Void) {
     _ = meter.take()
     step()
     pause(settle)
@@ -293,20 +293,20 @@ func newestID() -> String {
         .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] })?.first?["id"] as? String ?? ""
 }
 
-@MainActor func open() {
+func open() {
     mouse(.mouseMoved, CGPoint(x: screen.midX, y: 300)); pause(0.1)
     mouse(.mouseMoved, CGPoint(x: screen.midX, y: 0)); pause(0.1)
     for _ in 0..<3 { scroll(-30); pause(0.05) }
     check("the drawer opens", wait { drawer() != nil })
 }
 
-@MainActor func close() {
+func close() {
     key(53)
     check("the drawer closes", wait { drawer() == nil })
 }
 
 /// The first picture in the list, with the pointer over it.
-@MainActor func pointAtPicture() -> CGPoint? {
+func pointAtPicture() -> CGPoint? {
     guard let point = center("图片") else { return nil }
     mouse(.mouseMoved, point)
     pause(0.3)
