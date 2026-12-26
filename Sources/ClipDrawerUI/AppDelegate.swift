@@ -87,7 +87,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func takeScreenshot() { capture.begin() }
 
-    @objc private func openDrawer() { drawer.toggle() }
+    @objc private func openDrawer() { drawer.openUnderPointer() }
 
     @objc private func showSettings() {
         if settingsWindow == nil {
