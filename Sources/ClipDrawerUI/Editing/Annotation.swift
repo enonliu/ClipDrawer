@@ -83,13 +83,17 @@ struct Mosaic {
             context?.draw(image, in: CGRect(x: 0, y: CGFloat(rows) - height, width: size.width / cell, height: height))
         }
         // Exact averages can be matched against rendered text to guess it. Noise spoils that.
-        var generator = SystemRandomNumberGenerator()
-        colors = stride(from: 0, to: pixels.count, by: 4).map { index in
-            let shift = Double.random(in: -0.06...0.06, using: &generator)
+        var cells: [CGColor] = []
+        for index in 0..<(columns * rows) {
+            let shift = CGFloat.random(in: -0.06...0.06)
+            func part(_ offset: Int) -> CGFloat {
+                let value = CGFloat(pixels[index * 4 + offset]) / 255 + shift
+                return min(max(value, 0), 1)
+            }
             // Cells are opaque, so nothing below shows through.
-            let parts = (0..<3).map { min(max(Double(pixels[index + $0]) / 255 + shift, 0), 1) }
-            return CGColor(srgbRed: parts[0], green: parts[1], blue: parts[2], alpha: 1)
+            cells.append(CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1))
         }
+        colors = cells
     }
 
     func draw(over rect: CGRect, in context: CGContext) {
@@ -110,11 +114,15 @@ struct Mosaic {
 @MainActor
 public final class AnnotationSession: ObservableObject {
     static let colors: [(name: String, color: NSColor)] = [
-        ("红", 0xE5383B), ("橙", 0xF28C18), ("黄", 0xF6D13A), ("蓝", 0x2E6FE8), ("黑", 0x1B1C1F), ("白", 0xFFFFFF),
-    ].map { name, hex in
-        (name, NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
-                       blue: CGFloat(hex & 255) / 255, alpha: 1))
+        ("红", rgb(0xE5383B)), ("橙", rgb(0xF28C18)), ("黄", rgb(0xF6D13A)),
+        ("蓝", rgb(0x2E6FE8)), ("黑", rgb(0x1B1C1F)), ("白", rgb(0xFFFFFF)),
+    ]
+
+    private static func rgb(_ hex: Int) -> NSColor {
+        let red = CGFloat((hex >> 16) & 255), green = CGFloat((hex >> 8) & 255), blue = CGFloat(hex & 255)
+        return NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
     }
+
     static let widths: [(name: String, points: CGFloat)] = [("细", 2), ("中", 4), ("粗", 7)]
     static let fontPoints: CGFloat = 22
 
