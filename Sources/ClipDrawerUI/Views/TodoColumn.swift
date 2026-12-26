@@ -36,7 +36,10 @@ struct TodoColumn: View {
                     .foregroundStyle(DS.Palette.secondaryText).accessibilityHidden(true)
                 TextField("记一件事，按回车", text: $draft)
                     .textFieldStyle(.plain)
-                    .onSubmit { animate { model.addTodo(draft) }; draft = "" }
+                    .onSubmit {
+                        // Kept when it could not be stored, so nothing has to be typed again.
+                        animate { if model.addTodo(draft) != nil { draft = "" } }
+                    }
             }
             .padding(.horizontal, 10).frame(height: 36)
             .background(DS.Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -70,17 +73,17 @@ struct TodoColumn: View {
             ForEach(todos) { todo in
                 TodoRow(model: model, todo: todo)
                     .draggable(todo.id.uuidString)
-                    .dropDestination(for: String.self) { ids, _ in drop(ids, group, before: todo.id) }
+                    .dropDestination(for: String.self) { ids, _ in drop(ids, group, onto: todo.id) }
             }
         }
         .contentShape(Rectangle())
-        .dropDestination(for: String.self) { ids, _ in drop(ids, group, before: nil) }
+        .dropDestination(for: String.self) { ids, _ in drop(ids, group, onto: nil) }
     }
 
-    private func drop(_ ids: [String], _ group: TodoGroup, before target: UUID?) -> Bool {
+    private func drop(_ ids: [String], _ group: TodoGroup, onto target: UUID?) -> Bool {
         guard let id = ids.first.flatMap(UUID.init(uuidString:)),
               model.todos.contains(where: { $0.id == id }) else { return false }
-        animate { model.moveTodo(id, to: group, before: target) }
+        animate { model.moveTodo(id, to: group, onto: target) }
         return true
     }
 

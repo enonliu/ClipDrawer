@@ -6,6 +6,7 @@ public struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var pasteboardStatus = Self.currentPasteboardStatus
     @State private var message: String?
 
     public init(model: AppModel) {
@@ -60,13 +61,18 @@ public struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 640)
+        // Both can change in System Settings while this window stays open.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            opensAtLogin = SMAppService.mainApp.status == .enabled
+            pasteboardStatus = Self.currentPasteboardStatus
+        }
     }
 
     private var displayPath: String {
         model.folder.root == model.localFolder ? "只存本机" : (model.folder.root.path as NSString).abbreviatingWithTildeInPath
     }
 
-    private var pasteboardStatus: String {
+    private static var currentPasteboardStatus: String {
         guard #available(macOS 15.4, *) else { return "这个系统版本不限制读取剪贴板。" }
         switch NSPasteboard.general.accessBehavior {
         case .alwaysDeny: return "系统已禁止 ClipDrawer 读取剪贴板，历史不会更新。请在系统设置里改为允许。"
@@ -79,7 +85,8 @@ public struct SettingsView: View {
     private func setOpensAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            message = nil
+            message = SMAppService.mainApp.status == .requiresApproval
+                ? "还需要在“系统设置 > 通用 > 登录项”里允许 ClipDrawer。" : nil
         } catch {
             message = "设置开机启动失败：\(error.localizedDescription)"
         }

@@ -1,5 +1,23 @@
 import AppKit
 
+/// While a value is edited in place, Escape cancels that edit and leaves the drawer open.
+@MainActor
+enum InlineEditing {
+    private static var current: (id: UUID, cancel: () -> Void)?
+
+    static func begin(_ id: UUID, cancel: @escaping () -> Void) { current = (id, cancel) }
+
+    /// `id` keeps a field that closes late from ending the edit of the next one.
+    static func end(_ id: UUID) { if current?.id == id { current = nil } }
+
+    static func cancel() -> Bool {
+        guard let edit = current else { return false }
+        current = nil
+        edit.cancel()
+        return true
+    }
+}
+
 /// Takes the keyboard without making ClipDrawer the active app, so after the drawer closes
 /// ⌘V goes to the app the user was in.
 final class DrawerPanel: NSPanel {
@@ -25,7 +43,7 @@ final class DrawerPanel: NSPanel {
         // Escape first belongs to an input method that is composing text.
         if event.type == .keyDown, event.keyCode == 53,
            (firstResponder as? NSTextInputClient)?.hasMarkedText() != true {
-            onEscape()
+            if !InlineEditing.cancel() { onEscape() }
             return
         }
         super.sendEvent(event)

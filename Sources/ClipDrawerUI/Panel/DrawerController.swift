@@ -14,6 +14,10 @@ public final class DrawerState: ObservableObject {
 public final class DrawerController {
     static let animation = 0.22
 
+    /// Points outside the drawer whose clicks are handled elsewhere, such as the menu bar icon,
+    /// which would otherwise open the drawer again right after the click closed it.
+    var handlesClick: (NSPoint) -> Bool = { _ in false }
+
     public let state = DrawerState()
     let panel = DrawerPanel()
     private let model: AppModel
@@ -40,6 +44,9 @@ public final class DrawerController {
         trigger.start()
         self.trigger = trigger
         model.settings.$opensByScrolling.sink { [weak trigger] in trigger?.isEnabled = $0 }.store(in: &subscriptions)
+        // The screen it is on may be gone or have a new size.
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.close() } }.store(in: &subscriptions)
     }
 
     public func toggle() {
@@ -61,7 +68,10 @@ public final class DrawerController {
         withAnimation(.easeOut(duration: Self.animation)) { state.isOpen = true }
         if outsideClicks == nil {
             outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                MainActor.assumeIsolated { self?.close() }
+                MainActor.assumeIsolated {
+                    guard let self, !self.handlesClick(NSEvent.mouseLocation) else { return }
+                    self.close()
+                }
             }
         }
     }

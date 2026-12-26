@@ -127,12 +127,20 @@ struct PlainTextEditor: NSViewRepresentable {
         context.coordinator.parent = self
         let view = scroll.documentView as! NSTextView
         // Replacing the text while an input method is composing would cancel the composition.
-        if view.string != text, !view.hasMarkedText() { view.string = text }
+        if view.string != text, !view.hasMarkedText() {
+            view.string = text
+            // The recorded steps refer to the old text.
+            context.coordinator.undoManager.removeAllActions()
+        }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: PlainTextEditor
+        /// Its own, so that ⌘Z in one note never replays typing from another.
+        let undoManager = UndoManager()
         init(_ parent: PlainTextEditor) { self.parent = parent }
+
+        func undoManager(for view: NSTextView) -> UndoManager? { undoManager }
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView, !view.hasMarkedText() else { return }

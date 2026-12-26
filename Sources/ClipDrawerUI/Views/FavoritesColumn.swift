@@ -122,7 +122,7 @@ private struct FavoriteActions: ViewModifier {
             .draggable(favorite.id.uuidString)
             .dropDestination(for: String.self) { ids, _ in
                 guard let id = ids.first.flatMap(UUID.init(uuidString:)) else { return false }
-                model.moveFavorite(id, before: favorite.id)
+                model.moveFavorite(id, onto: favorite.id)
                 return true
             }
             .contextMenu {
@@ -141,12 +141,17 @@ struct InlineField: View {
     let finish: (String?) -> Void
     @FocusState private var focused: Bool
     @State private var finished = false
+    @State private var id = UUID()
 
     var body: some View {
         TextField(prompt, text: $text)
             .textFieldStyle(.roundedBorder)
             .focused($focused)
-            .onAppear { focused = true }
+            .onAppear {
+                focused = true
+                InlineEditing.begin(id) { end(nil) }
+            }
+            .onDisappear { InlineEditing.end(id) }
             .onSubmit { end(text) }
             .onChange(of: focused) { if !focused { end(text) } }
     }
@@ -154,6 +159,7 @@ struct InlineField: View {
     private func end(_ value: String?) {
         guard !finished else { return }
         finished = true
+        InlineEditing.end(id)
         finish(value)
     }
 }

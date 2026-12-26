@@ -16,24 +16,34 @@ public enum RawClip: Sendable {
     static let maxRichBytes = 5_000_000
 
     /// Files first, because Finder also offers their names as text; text before images,
-    /// because spreadsheets also offer a picture of the copied cells.
+    /// because spreadsheets also offer a picture of the copied cells. The exception is an image
+    /// copied in Safari, whose text is only its address.
     @MainActor
     static func read(_ pasteboard: NSPasteboard) -> RawClip? {
         let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL], !urls.isEmpty {
             return .ready(ClipPayload(paths: urls.map(\.path)))
         }
-        if let text = pasteboard.string(forType: .string), !text.isEmpty {
+        let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
+        let offersImage = pasteboard.availableType(from: imageTypes) != nil
+        if let text = pasteboard.string(forType: .string), !text.isEmpty,
+           !(offersImage && isAddress(text, of: pasteboard)) {
             func rich(_ type: NSPasteboard.PasteboardType) -> Data? {
                 pasteboard.data(forType: type).flatMap { $0.count <= maxRichBytes ? $0 : nil }
             }
             return .ready(ClipPayload(text: text, rtf: rich(.rtf), html: rich(.html)))
         }
-        let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
         for type in imageTypes {
             if let data = pasteboard.data(forType: type) { return .image(data) }
         }
         return nil
+    }
+
+    @MainActor
+    private static func isAddress(_ text: String, of pasteboard: NSPasteboard) -> Bool {
+        guard let url = pasteboard.string(forType: .URL) else { return false }
+        func plain(_ s: String) -> String { s.removingPercentEncoding ?? s }
+        return plain(text) == plain(url)
     }
 
     func payload() -> ClipPayload? {
@@ -47,7 +57,7 @@ public enum RawClip: Sendable {
 enum Images {
     static func payload(from data: Data) -> ClipPayload? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+              let (index, image) = largestImage(source) else { return nil }
         if CGImageSourceGetType(source) as String? == UTType.png.identifier {
             return ClipPayload(png: data, width: image.width, height: image.height)
         }
@@ -55,9 +65,16 @@ enum Images {
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
         else { return nil }
-        CGImageDestinationAddImageFromSource(destination, source, 0, nil)
+        CGImageDestinationAddImageFromSource(destination, source, index, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return ClipPayload(png: output as Data, width: image.width, height: image.height)
+    }
+
+    /// A copied TIFF often holds the same picture at normal and at Retina size.
+    private static func largestImage(_ source: CGImageSource) -> (Int, CGImage)? {
+        (0..<CGImageSourceGetCount(source))
+            .compactMap { index in CGImageSourceCreateImageAtIndex(source, index, nil).map { (index, $0) } }
+            .max { $0.1.width < $1.1.width }
     }
 
     static func isImageFile(_ path: String) -> Bool {
@@ -128,9 +145,13 @@ final class PasteboardMonitor {
 
     func check() {
         guard pasteboard.changeCount != lastChange else { return }
+        // Cleared, but the copying app has not written anything yet: look again at the next tick.
+        guard pasteboard.types?.isEmpty == false else { return }
         lastChange = pasteboard.changeCount
         if pasteboard.types?.contains(.clipDrawer) == true { return }
-        let app = NSWorkspace.shared.frontmostApplication
+        // The drawer takes the keyboard without becoming the frontmost app.
+        let app = NSApplication.shared.keyWindow is DrawerPanel
+            ? NSRunningApplication.current : NSWorkspace.shared.frontmostApplication
         guard let raw = RawClip.read(pasteboard) else { return }
         let bundleID = app?.bundleIdentifier, name = app?.localizedName
         // One serial queue keeps copies in the order they were made.
