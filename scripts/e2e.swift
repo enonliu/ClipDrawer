@@ -25,6 +25,7 @@ func wait(_ seconds: Double = 4, until done: () -> Bool) -> Bool {
     return done()
 }
 
+setbuf(stdout, nil)
 var failures = 0
 func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
     print(ok ? "ok    \(what)" : "FAIL  \(what)  \(detail())")
@@ -139,7 +140,11 @@ func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGR
     }
     guard depth < 40 else { return nil }
     let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
-    return children.lazy.compactMap { find(text, in: $0, depth: depth + 1) }.first
+    // Not lazy.compactMap: it looks twice, and crashes when the element is gone the second time.
+    for child in children {
+        if let frame = find(text, in: child, depth: depth + 1) { return frame }
+    }
+    return nil
 }
 
 func center(_ text: String) -> CGPoint? {
@@ -176,6 +181,12 @@ let host = NSWindow(contentRect: NSRect(x: screen.midX - 200, y: 60, width: 400,
 host.title = "Host"
 let editor = NSTextView(frame: host.contentView!.bounds)
 host.contentView!.addSubview(editor)
+// Somewhere to click. The text view would wait for the button to be released, and a click on the wallpaper
+// makes Finder move all windows aside.
+let plain = NSWindow(contentRect: NSRect(x: 20, y: 120, width: 80, height: 60), styleMask: [.borderless],
+                     backing: .buffered, defer: false)
+plain.orderFrontRegardless()
+let elsewhere = CGPoint(x: 60, y: screen.height - 150)
 let menu = NSMenu(), editItem = NSMenuItem(), edit = NSMenu(title: "Edit")
 edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
 editItem.submenu = edit
@@ -292,8 +303,7 @@ check("the entry moves to the top and is not recorded twice",
 // MARK: Closing by a click elsewhere, and the menu bar icon
 
 open()
-// The desktop beside the window: a text view would wait for the button to be released.
-click(CGPoint(x: 60, y: screen.height - 150))
+click(elsewhere)
 check("a click elsewhere closes it", wait { drawer() == nil })
 
 let icons = windows { frame, _ in frame.minY < 5 && frame.height < 60 && frame.width < 100 }
@@ -308,6 +318,17 @@ if let icon {
     click(icon)
     pause(1)
     check("the menu bar icon closes it again", drawer() == nil)
+    var answered = 0
+    for _ in 0..<8 {
+        open()
+        click(elsewhere)
+        wait { drawer() == nil }
+        click(icon)
+        if wait(2, until: { drawer() != nil }) { answered += 1 }
+        key(escape)
+        wait { drawer() == nil }
+    }
+    check("the icon answers every click right after a click elsewhere", answered == 8, "\(answered) of 8")
 }
 
 // MARK: Star

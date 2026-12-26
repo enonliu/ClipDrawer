@@ -2,7 +2,7 @@
 # Builds dist/ClipDrawer.app and dist/ClipDrawer.zip for Apple silicon.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.2.0}"
 BUILD="${BUILD:-1}"
 
 swift build -c release --arch arm64 --product ClipDrawer

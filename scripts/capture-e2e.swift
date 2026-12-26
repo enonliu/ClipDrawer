@@ -99,7 +99,11 @@ func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGR
     }
     guard depth < 40 else { return nil }
     let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
-    return children.lazy.compactMap { find(text, in: $0, depth: depth + 1) }.first
+    // Not lazy.compactMap: it looks twice, and crashes when the element is gone the second time.
+    for child in children {
+        if let frame = find(text, in: child, depth: depth + 1) { return frame }
+    }
+    return nil
 }
 
 func clickOn(_ text: String) {
