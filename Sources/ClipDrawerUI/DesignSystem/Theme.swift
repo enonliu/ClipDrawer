@@ -15,6 +15,8 @@ enum DS {
         static let faintText = dynamic(light: 0x686B72, dark: 0x85878F)
         /// Reserved for favorites and the single primary action of a screen.
         static let amber = dynamic(light: 0xC77F00, dark: 0xF6BC45)
+        /// Text on an amber fill, dark in both themes to stay readable.
+        static let onAmber = dynamic(light: 0x2A1D00, dark: 0x2A1D00)
         static let field = overlay(light: 0.065, dark: 0.08)
         static let line = overlay(light: 0.09, dark: 0.09)
         static let hover = overlay(light: 0.05, dark: 0.065)

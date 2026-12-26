@@ -118,7 +118,7 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.panel)
+            Text(title).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.onAmber)
                 .padding(.horizontal, DS.Space.l).frame(height: 28)
                 .background(DS.Palette.amber, in: Capsule()).contentShape(Capsule())
         }
