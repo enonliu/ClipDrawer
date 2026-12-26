@@ -51,6 +51,14 @@ public final class AppSettings: ObservableObject {
     @Published public var panelHeight: Double { didSet { defaults.set(panelHeight, forKey: "panelHeight") } }
     /// nil until the first-launch question is answered.
     @Published public var dataFolderPath: String? { didSet { defaults.set(dataFolderPath, forKey: "dataFolderPath") } }
+    /// nil when the person has removed it.
+    @Published public var captureShortcut: Shortcut? {
+        didSet { defaults.set(captureShortcut.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: "captureShortcut") }
+    }
+    /// Why the shortcut does not work, if it does not.
+    @Published var captureShortcutProblem: String?
+    /// The shortcut is off meanwhile, so that pressing the current one can be recorded too.
+    @Published var isRecordingShortcut = false
 
     public static let historyLimits = [50, 100, 200, 500]
 
@@ -64,6 +72,8 @@ public final class AppSettings: ObservableObject {
         columnWeights = defaults.dictionary(forKey: "columnWeights") as? [String: Double] ?? [:]
         panelHeight = defaults.object(forKey: "panelHeight") as? Double ?? 480
         dataFolderPath = defaults.string(forKey: "dataFolderPath")
+        captureShortcut = defaults.data(forKey: "captureShortcut").map { try? JSONDecoder().decode(Shortcut.self, from: $0) }
+            ?? .capture
     }
 
     public var visibleColumns: [Column] { Column.allCases.filter { !hiddenColumns.contains($0.rawValue) } }

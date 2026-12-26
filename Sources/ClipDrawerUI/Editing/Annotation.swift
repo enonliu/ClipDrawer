@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 struct Mark: Equatable {
     enum Tool: String, CaseIterable, Identifiable {
-        case arrow, rect, oval, text, mosaic
+        case arrow, rect, oval, pen, text, mosaic
         var id: String { rawValue }
     }
 
@@ -17,9 +17,14 @@ struct Mark: Equatable {
     /// Line width, or font size for text, in image pixels.
     var size: CGFloat
     var text = ""
+    /// Every point of a freehand line.
+    var path: [CGPoint] = []
 
     var rect: CGRect {
-        CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
+        if tool == .pen, let first = path.first {
+            return path.reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+        }
+        return CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
     /// Draws into a context whose origin is the top left corner of the image.
@@ -45,6 +50,15 @@ struct Mark: Equatable {
             context.addLine(to: end)
             context.addLine(to: corner(-0.5))
             context.strokePath()
+        case .pen:
+            guard let first = path.first, let last = path.last else { return }
+            context.move(to: first)
+            // Curves through the middle of every step hide the corners between mouse positions.
+            for (point, next) in zip(path, path.dropFirst()) {
+                context.addQuadCurve(to: CGPoint(x: (point.x + next.x) / 2, y: (point.y + next.y) / 2), control: point)
+            }
+            context.addLine(to: last)
+            context.strokePath()
         case .text:
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
@@ -67,9 +81,9 @@ struct Mosaic {
     private let colors: [CGColor]
     private let size: CGSize
 
-    init(_ image: CGImage) {
+    init(_ image: CGImage, cell: CGFloat? = nil) {
         let size = CGSize(width: image.width, height: image.height)
-        let cell = max(16, (max(size.width, size.height) / 60).rounded())
+        let cell = cell ?? max(16, (max(size.width, size.height) / 60).rounded())
         let columns = Int((size.width / cell).rounded(.up)), rows = Int((size.height / cell).rounded(.up))
         var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
         pixels.withUnsafeMutableBytes { buffer in
@@ -128,7 +142,8 @@ public final class AnnotationSession: ObservableObject {
     static let widths: [(name: String, points: CGFloat)] = [("细", 2), ("中", 4), ("粗", 7)]
     static let fontPoints: CGFloat = 22
 
-    let item: ClipItem
+    /// The history entry the image comes from. A screenshot has none.
+    let item: ClipItem?
     let image: CGImage
     let mosaic: Mosaic
     private let dpi: Double?
@@ -157,6 +172,14 @@ public final class AnnotationSession: ObservableObject {
         dpi = info[kCGImagePropertyDPIWidth] as? Double
     }
 
+    /// A picture of a screen with `scale` pixels per point.
+    init(screen image: CGImage, scale: CGFloat) {
+        item = nil
+        self.image = image
+        mosaic = Mosaic(image, cell: (10 * scale).rounded())
+        dpi = 72 * scale
+    }
+
     /// `scale` is image pixels per point on screen, so marks look the same size on any image.
     func press(at point: CGPoint, scale: CGFloat) {
         if tool == .text {
@@ -164,11 +187,14 @@ public final class AnnotationSession: ObservableObject {
             typing = Mark(tool: .text, start: point, end: point, color: color, size: Self.fontPoints * scale)
         } else {
             drawing = Mark(tool: tool, start: point, end: point, color: color, size: Self.widths[widthIndex].points * scale)
+            if tool == .pen { drawing?.path = [point] }
         }
     }
 
     func drag(to point: CGPoint) {
-        drawing?.end = CGPoint(x: min(max(point.x, 0), size.width), y: min(max(point.y, 0), size.height))
+        let point = CGPoint(x: min(max(point.x, 0), size.width), y: min(max(point.y, 0), size.height))
+        drawing?.end = point
+        if drawing?.tool == .pen, drawing?.path.last != point { drawing?.path.append(point) }
     }
 
     func release(scale: CGFloat) {
@@ -207,6 +233,9 @@ public final class AnnotationSession: ObservableObject {
         add(.oval, CGPoint(x: w * 0.6, y: h * 0.65), CGPoint(x: w * 0.9, y: h * 0.9))
         add(.arrow, CGPoint(x: w * 0.4, y: h * 0.8), CGPoint(x: w * 0.58, y: h * 0.3))
         add(.text, CGPoint(x: w * 0.1, y: h * 0.08), .zero, size: h * 0.1, text: "这里下降")
+        var line = Mark(tool: .pen, start: .zero, end: .zero, color: color, size: 4)
+        line.path = stride(from: 0.0, through: 1, by: 0.02).map { CGPoint(x: w * (0.1 + 0.25 * $0), y: h * (0.82 + 0.06 * sin($0 * 12))) }
+        marks.append(line)
     }
 
     /// Mosaics first: they hide the image, never the marks made on it.
@@ -215,23 +244,18 @@ public final class AnnotationSession: ObservableObject {
         for mark in marks where mark.tool != .mosaic { mark.draw(in: context, mosaic: mosaic) }
     }
 
-    func export() -> ClipPayload? {
+    /// The image with its marks, or only the part of it inside `crop`, in image pixels.
+    func export(crop: CGRect? = nil) -> ClipPayload? {
+        let area = crop ?? CGRect(origin: .zero, size: size)
         let space = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
             ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+        guard let context = CGContext(data: nil, width: Int(area.width), height: Int(area.height), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.draw(image, in: CGRect(origin: .zero, size: size))
-        context.translateBy(x: 0, y: size.height)
+        context.draw(image, in: CGRect(origin: CGPoint(x: -area.minX, y: area.maxY - size.height), size: size))
+        context.translateBy(x: -area.minX, y: area.maxY)
         context.scaleBy(x: 1, y: -1)
         Self.draw(marks, mosaic: mosaic, in: context)
-        let output = NSMutableData()
-        guard let result = context.makeImage(),
-              let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
-        else { return nil }
-        let properties: [CFString: Any] = dpi.map { [kCGImagePropertyDPIWidth: $0, kCGImagePropertyDPIHeight: $0] } ?? [:]
-        CGImageDestinationAddImage(destination, result, properties as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        return ClipPayload(png: output as Data, width: image.width, height: image.height)
+        return context.makeImage().flatMap { Images.payload(from: $0, dpi: dpi) }
     }
 }

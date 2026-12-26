@@ -6,6 +6,7 @@ extension Mark.Tool {
         case .arrow: return "箭头"
         case .rect: return "方框"
         case .oval: return "圆圈"
+        case .pen: return "画笔"
         case .text: return "文字"
         case .mosaic: return "马赛克"
         }
@@ -16,7 +17,8 @@ extension Mark.Tool {
         case .arrow: return "arrow.up.right"
         case .rect: return "rectangle"
         case .oval: return "circle"
-        case .text: return "textformat"
+        case .pen: return "pencil"
+        case .text: return "t.square"
         case .mosaic: return "checkerboard.rectangle"
         }
     }
@@ -26,8 +28,6 @@ extension Mark.Tool {
 struct AnnotationView: View {
     let model: AppModel
     @ObservedObject var session: AnnotationSession
-    @FocusState private var textFocused: Bool
-    @State private var typingID = UUID()
 
     var body: some View {
         GeometryReader { geometry in
@@ -75,7 +75,7 @@ struct AnnotationView: View {
                         Text(tool.title)
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, DS.Space.m).frame(height: 36)
+                    .padding(.horizontal, DS.Space.m).frame(height: 32)
                     .background(session.tool == tool ? DS.Palette.popover : .clear,
                                 in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     .contentShape(Rectangle())
@@ -126,24 +126,45 @@ struct AnnotationView: View {
     private func canvas(in available: CGSize) -> some View {
         let image = session.size
         // Small images may grow to twice their size, so there is room to draw.
-        let fit = min(available.width / image.width, available.height / image.height, 2)
+        let fit = max(min(available.width / image.width, available.height / image.height, 2), 0.0001)
         let shown = CGSize(width: max(image.width * fit, 1), height: max(image.height * fit, 1))
-        let scale = 1 / max(fit, 0.0001)
         return ZStack(alignment: .topLeading) {
             Image(decorative: session.image, scale: 1).resizable().interpolation(.high)
+            AnnotationCanvas(session: session, fit: fit, area: CGRect(origin: .zero, size: shown))
+        }
+        .frame(width: shown.width, height: shown.height)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(DS.Palette.line))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Shows the marks over an image and turns drags into new ones.
+struct AnnotationCanvas: View {
+    @ObservedObject var session: AnnotationSession
+    /// Points on screen per image pixel.
+    let fit: CGFloat
+    /// The part of the image that shows marks and can be drawn on, in points.
+    let area: CGRect
+    /// Leaves a margin inside `area` for something else to be dragged there.
+    var margin: CGFloat = 0
+    @FocusState private var textFocused: Bool
+    @State private var typingID = UUID()
+
+    var body: some View {
+        let scale = 1 / fit
+        return ZStack(alignment: .topLeading) {
             Canvas { context, _ in
+                context.clip(to: Path(area))
                 context.withCGContext { cg in
                     cg.scaleBy(x: fit, y: fit)
                     AnnotationSession.draw(session.marks + [session.drawing].compactMap { $0 },
                                            mosaic: session.mosaic, in: cg)
                 }
             }
-            if let typing = session.typing { textField(typing, fit: fit, shown: shown) }
+            if let typing = session.typing { textField(typing) }
         }
-        .frame(width: shown.width, height: shown.height)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(DS.Palette.line))
-        .contentShape(Rectangle())
+        .contentShape(Path(area.insetBy(dx: margin, dy: margin)))
         .pointerStyle(.rectSelection)
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { drag in
@@ -161,12 +182,10 @@ struct AnnotationView: View {
                 }
             })
         .accessibilityLabel("图片画布")
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func textField(_ typing: Mark, fit: CGFloat, shown: CGSize) -> some View {
-        let width: CGFloat = 220
-        return TextField("输入后按回车", text: $session.typed)
+    private func textField(_ typing: Mark) -> some View {
+        TextField("输入后按回车", text: $session.typed)
             .textFieldStyle(.plain)
             .font(.system(size: typing.size * fit, weight: .bold))
             .foregroundStyle(Color(nsColor: session.color))
@@ -177,8 +196,8 @@ struct AnnotationView: View {
             }
             .onDisappear { InlineEditing.end(typingID) }
             .onSubmit { session.commitText() }
-            .frame(width: width)
+            .frame(width: 220)
             .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
-            .offset(x: min(typing.start.x * fit, max(shown.width - 60, 0)), y: typing.start.y * fit)
+            .offset(x: min(typing.start.x * fit, max(area.maxX - 60, 0)), y: typing.start.y * fit)
     }
 }
