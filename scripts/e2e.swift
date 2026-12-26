@@ -302,6 +302,19 @@ let icon = icons.first.map { CGPoint(x: $0.midX, y: $0.midY) }
         .map { CGPoint(x: $0.midX, y: $0.midY) }
 print("      menu bar icon: \(String(describing: icon)), windows \(icons)")
 if let icon {
+    for round in 0..<16 {
+        open()
+        click(round % 4 < 2 ? CGPoint(x: 60, y: screen.height - 150) : CGPoint(x: 100, y: 5))
+        wait { drawer() == nil }
+        if round % 2 == 1 { pause(1.2) }
+        try? FileManager.default.removeItem(atPath: "/tmp/clipdebug")
+        click(icon)
+        let opened = wait(1.5) { drawer() != nil }
+        print("      TRY \(round) wallpaper=\(round % 4 < 2) waited=\(round % 2 == 1) opened=\(opened) \((try? String(contentsOfFile: "/tmp/clipdebug", encoding: .utf8)) ?? "no action")")
+        key(escape)
+        wait { drawer() == nil }
+        pause(1)
+    }
     click(icon)
     check("the menu bar icon opens it", wait { drawer() != nil })
     pause(0.6)
