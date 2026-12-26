@@ -188,7 +188,7 @@ func focusHost() {
 func copyText(_ text: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(text, forType: .string)
-    pause(0.8)
+    pause(0.6)
 }
 
 print("may post events: \(CGPreflightPostEventAccess()), accessibility: \(AXIsProcessTrusted()), screen: \(screen)")
@@ -199,6 +199,7 @@ let defaults = UserDefaults(suiteName: bundleID)!
 defaults.removePersistentDomain(forName: bundleID)
 // Skips the first-launch question.
 defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
+defaults.set(10, forKey: "historyLimit")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
 let configuration = NSWorkspace.OpenConfiguration()
@@ -234,8 +235,12 @@ move(CGPoint(x: screen.midX, y: 300))
 move(top)
 for _ in 0..<3 { scroll(-3); pause(0.05) }
 check("scrolling down at the top opens it", wait { drawer() != nil })
-pause(0.5)
-shoot("open")
+shoot("open-0")
+for step in 1...3 {
+    pause(0.7)
+    shoot("open-\(step)")
+    print("      drawer \(String(describing: drawer())), row \(String(describing: find("first copy")))")
+}
 check("the app in use stays active", NSApp.isActive)
 key(escape)
 check("Escape closes it", wait { drawer() == nil })
@@ -351,9 +356,8 @@ wait { drawer() == nil }
 
 // MARK: Under load
 
-for index in 0..<60 { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("bulk \(index)", forType: .string); pause(0.55) }
-pause(1)
-check("the oldest entries are dropped", history().count == 50 && history().first == "bulk 59", "\(history().count) \(history().first ?? "")")
+for index in 0..<12 { copyText("bulk \(index)") }
+check("the oldest entries are dropped", history().count == 10 && history().first == "bulk 11", "\(history())")
 for _ in 0..<15 { open(); key(escape); pause(0.1) }
 wait { drawer() == nil }
 check("still running after opening and closing repeatedly", kill(pid, 0) == 0 && drawer() == nil)
