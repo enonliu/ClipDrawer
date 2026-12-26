@@ -26,7 +26,7 @@ public final class DrawerController {
     public let state = DrawerState()
     let panel = DrawerPanel()
     /// Only there while the drawer is open or was a moment ago.
-    private(set) var host: NSView?
+    private(set) var host: NSHostingView<RootView?>?
     private var unloading: DispatchWorkItem?
     private var memoryPressure: (any DispatchSourceMemoryPressure)?
     private let model: AppModel
@@ -51,7 +51,7 @@ public final class DrawerController {
     private func load() {
         unloading?.cancel()
         guard host == nil, let frame = panel.contentView else { return }
-        let host = NSHostingView(rootView: RootView(model: model, settings: model.settings, drawer: state) { [weak self] in
+        let host = NSHostingView<RootView?>(rootView: RootView(model: model, settings: model.settings, drawer: state) { [weak self] in
             self?.layout()
         })
         host.sizingOptions = []
@@ -66,6 +66,8 @@ public final class DrawerController {
         guard !state.isOpen, let host else { return }
         hiding?.cancel()
         panel.orderOut(nil)
+        // AppKit may hold on to the view itself for a while, so it is emptied first.
+        host.rootView = nil
         host.removeFromSuperview()
         self.host = nil
         model.drawerWasUnloaded()

@@ -108,18 +108,29 @@ final class MemoryTests: XCTestCase {
         let controller = DrawerController(model: model)
         XCTAssertNil(controller.host, "nothing is built before the first opening")
         let screen = try XCTUnwrap(NSScreen.main)
+        func run(_ seconds: Double, until done: () -> Bool = { false }) {
+            let end = Date().addingTimeInterval(seconds)
+            while !done(), Date() < end { autoreleasepool { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) } }
+        }
+        func editor(in view: NSView) -> FocusingTextView? {
+            (view as? FocusingTextView) ?? view.subviews.lazy.compactMap { editor(in: $0) }.first
+        }
+        weak var views: FocusingTextView?
         controller.open(on: screen)
         model.newNote()
         model.editNote("half a note")
         controller.state.todoDraft = "half a to-do"
-        controller.unload()
-        XCTAssertNotNil(controller.host, "an open drawer stays")
-
-        weak var views = controller.host
+        run(0.5)
+        autoreleasepool {
+            controller.unload()
+            XCTAssertNotNil(controller.host, "an open drawer stays")
+            views = controller.host.flatMap { editor(in: $0) }
+            XCTAssertNotNil(views)
+        }
         controller.close()
         autoreleasepool { controller.unload() }
-        let end = Date().addingTimeInterval(5)
-        while views != nil, Date() < end { autoreleasepool { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) } }
+        run(5) { views == nil }
+        XCTAssertNil(controller.host)
         XCTAssertNil(views, "the views are gone")
 
         controller.open(on: screen)
