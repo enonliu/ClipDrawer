@@ -4,7 +4,7 @@ import ServiceManagement
 import SwiftUI
 
 @MainActor
-public final class AppDelegate: NSObject, NSApplicationDelegate {
+public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: AppModel!
     private var drawer: DrawerController!
     private var capture: CaptureController!
@@ -89,12 +89,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openDrawer() { drawer.openUnderPointer() }
 
+    public func windowWillClose(_ notification: Notification) {
+        // Rarely needed again, so it is not kept.
+        if notification.object as? NSWindow === settingsWindow { settingsWindow = nil }
+    }
+
     @objc private func showSettings() {
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
             window.title = "ClipDrawer 设置"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             settingsWindow = window
         }

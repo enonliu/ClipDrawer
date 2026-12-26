@@ -7,7 +7,10 @@ public final class HistoryStore {
     public let directory: URL
     public private(set) var limit: Int
 
-    private static let extensions = ["rtf", "html", "png", "original.rtf", "original.html"]
+    private static let extensions = ["txt", "rtf", "html", "png", "original.txt", "original.rtf", "original.html"]
+    /// Texts of more bytes than this are kept in a file, with only their beginning in the index.
+    static let longText = 60_000
+    static let beginning = 15_000
     private var indexURL: URL { directory.appendingPathComponent("index.json") }
 
     public init(directory: URL, limit: Int) throws {
@@ -25,6 +28,33 @@ public final class HistoryStore {
             try FileManager.default.moveItem(at: indexURL, to: backup)
         }
         try trim()
+        try moveLongTextsToFiles()
+    }
+
+    /// Earlier versions kept long texts in the index.
+    private func moveLongTextsToFiles() throws {
+        var moved = false
+        for index in items.indices where items[index].isCut != true && Self.isLong(items[index].text) {
+            try keep(items[index].text, at: index)
+            moved = true
+        }
+        if moved { try save() }
+    }
+
+    private static func isLong(_ text: String?) -> Bool { (text?.utf8.count ?? 0) > longText }
+
+    /// Puts a text into an entry, and into a file as well when it is long.
+    private func keep(_ text: String?, at index: Int) throws {
+        let isLong = Self.isLong(text)
+        try write(isLong ? text.map { Data($0.utf8) } : nil, for: items[index].id, ext: "txt")
+        items[index].text = isLong ? text.map { String($0.prefix(Self.beginning)) } : text
+        items[index].isCut = isLong ? true : nil
+    }
+
+    /// The whole text of an entry, or nil when its file is gone.
+    public func text(of item: ClipItem) -> String? {
+        guard item.isCut == true else { return item.text }
+        return data(item.id, ext: "txt").map { String(decoding: $0, as: UTF8.self) }
     }
 
     @discardableResult
@@ -32,7 +62,7 @@ public final class HistoryStore {
         let fingerprint = payload.fingerprint
         let existing = items.first { $0.fingerprint == fingerprint }
         let item = ClipItem(
-            id: existing?.id ?? UUID(), kind: payload.kind, text: payload.text,
+            id: existing?.id ?? UUID(), kind: payload.kind, text: nil,
             hasRTF: payload.rtf != nil, hasHTML: payload.html != nil, paths: payload.paths,
             width: payload.width, height: payload.height,
             sourceBundleID: payload.sourceBundleID, sourceName: payload.sourceName,
@@ -41,13 +71,13 @@ public final class HistoryStore {
         try write(payload.html, for: item.id, ext: "html")
         try write(payload.png, for: item.id, ext: "png")
         // Copied afresh, so an earlier edit of the same entry no longer has an original.
-        try write(nil, for: item.id, ext: "original.rtf")
-        try write(nil, for: item.id, ext: "original.html")
+        for ext in ["original.txt", "original.rtf", "original.html"] { try write(nil, for: item.id, ext: ext) }
         items.removeAll { $0.id == item.id }
         items.insert(item, at: 0)
+        try keep(payload.text, at: 0)
         try trim()
         try save()
-        return item
+        return items[0]
     }
 
     /// Moves an entry to the top, as when it is copied again from the drawer.
@@ -63,6 +93,7 @@ public final class HistoryStore {
     public func edit(_ id: UUID, text: String, rtf: Data?, html: Data?) throws {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         if items[index].originalText == nil {
+            try write(data(id, ext: "txt"), for: id, ext: "original.txt")
             try write(data(id, ext: "rtf"), for: id, ext: "original.rtf")
             try write(data(id, ext: "html"), for: id, ext: "original.html")
             items[index].originalText = items[index].text ?? ""
@@ -72,10 +103,10 @@ public final class HistoryStore {
 
     public func restoreOriginal(_ id: UUID) throws {
         guard let index = items.firstIndex(where: { $0.id == id }), let text = items[index].originalText else { return }
-        try setText(text, rtf: data(id, ext: "original.rtf"), html: data(id, ext: "original.html"), at: index)
+        let whole = data(id, ext: "original.txt").map { String(decoding: $0, as: UTF8.self) }
+        try setText(whole ?? text, rtf: data(id, ext: "original.rtf"), html: data(id, ext: "original.html"), at: index)
         items[index].originalText = nil
-        try write(nil, for: id, ext: "original.rtf")
-        try write(nil, for: id, ext: "original.html")
+        for ext in ["original.txt", "original.rtf", "original.html"] { try write(nil, for: id, ext: ext) }
         try save()
     }
 
@@ -83,7 +114,7 @@ public final class HistoryStore {
         let id = items[index].id
         try write(rtf, for: id, ext: "rtf")
         try write(html, for: id, ext: "html")
-        items[index].text = text
+        try keep(text, at: index)
         items[index].hasRTF = rtf != nil
         items[index].hasHTML = html != nil
         items[index].fingerprint = ClipPayload(text: text).fingerprint
@@ -142,8 +173,10 @@ public final class HistoryStore {
         directory.appendingPathComponent("\(id.uuidString).\(ext)")
     }
 
+    /// Mapped, so a picture only takes memory while it is looked at. Files are replaced and never changed
+    /// in place, so what was mapped stays readable even after the entry is deleted.
     public func data(_ id: UUID, ext: String) -> Data? {
-        try? Data(contentsOf: file(id, ext: ext))
+        try? Data(contentsOf: file(id, ext: ext), options: .mappedIfSafe)
     }
 
     private func write(_ data: Data?, for id: UUID, ext: String) throws {

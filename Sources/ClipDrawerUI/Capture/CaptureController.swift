@@ -125,8 +125,14 @@ final class CaptureController {
 
     private func end() {
         stopScrolling()
-        for cover in covers { cover.panel.orderOut(nil) }
+        for cover in covers {
+            cover.panel.orderOut(nil)
+            // The frozen picture of the screen, up to 60 MB, goes with the views.
+            // Later, because this may be called from one of its buttons.
+            DispatchQueue.main.async { cover.panel.contentView = nil }
+        }
         covers = []
+        FreedMemory.returnSoon()
     }
 
     // MARK: Toolbar

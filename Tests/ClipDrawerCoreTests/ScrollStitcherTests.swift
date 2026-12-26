@@ -41,70 +41,70 @@ final class ScrollStitcherTests: XCTestCase {
         return pixels
     }
 
-    func testJoinsAPageExactly() {
+    func testJoinsAPageExactly() throws {
         let page = page(1500)
-        var stitcher = ScrollStitcher(first: frame(page, at: 0))
+        let stitcher = try ScrollStitcher(first: frame(page, at: 0))
         for y in [1, 4, 60, 61, 230, 400, 640, 900, 1100, 1200] {
             XCTAssertEqual(stitcher.add(frame(page, at: y)), .extended, "at \(y)")
         }
         XCTAssertEqual(stitcher.add(frame(page, at: 1200)), .unchanged)
         XCTAssertEqual(stitcher.height, 1500)
-        XCTAssertEqual(stitcher.pixels, page)
+        XCTAssertEqual(Array(try stitcher.pixels()), page)
     }
 
-    func testScrollingBackAndForthAddsNothingTwice() {
+    func testScrollingBackAndForthAddsNothingTwice() throws {
         let page = page(1000)
-        var stitcher = ScrollStitcher(first: frame(page, at: 100))
+        let stitcher = try ScrollStitcher(first: frame(page, at: 100))
         for y in [200, 350, 220, 40, 150, 340, 500, 700] { XCTAssertNotEqual(stitcher.add(frame(page, at: y)), .lost, "at \(y)") }
-        XCTAssertEqual(stitcher.pixels, rows(page, 100, 900))
+        XCTAssertEqual(Array(try stitcher.pixels()), rows(page, 100, 900))
     }
 
-    func testBarsThatStayInPlaceAppearOnce() {
+    func testBarsThatStayInPlaceAppearOnce() throws {
         let page = page(1200), header = bar(30, 60), footer = bar(24, 90)
-        var stitcher = ScrollStitcher(first: frame(page, at: 0, header: header, footer: footer))
+        let stitcher = try ScrollStitcher(first: frame(page, at: 0, header: header, footer: footer))
         for y in [90, 200, 390, 500] { XCTAssertEqual(stitcher.add(frame(page, at: y, header: header, footer: footer)), .extended) }
-        XCTAssertEqual(stitcher.pixels, header + rows(page, 0, 500 + view - 54) + footer)
+        XCTAssertEqual(Array(try stitcher.pixels()), header + rows(page, 0, 500 + view - 54) + footer)
     }
 
-    func testAJumpIsReportedAndCanBeRecovered() {
+    func testAJumpIsReportedAndCanBeRecovered() throws {
         let page = page(2000)
-        var stitcher = ScrollStitcher(first: frame(page, at: 0))
+        let stitcher = try ScrollStitcher(first: frame(page, at: 0))
         XCTAssertEqual(stitcher.add(frame(page, at: 900)), .lost)
         XCTAssertEqual(stitcher.height, view)
         XCTAssertEqual(stitcher.add(frame(page, at: 150)), .extended)
-        XCTAssertEqual(stitcher.pixels, rows(page, 0, 450))
+        XCTAssertEqual(Array(try stitcher.pixels()), rows(page, 0, 450))
     }
 
-    func testOtherContentIsNotJoined() {
-        var stitcher = ScrollStitcher(first: frame(page(400), at: 0))
+    func testOtherContentIsNotJoined() throws {
+        let stitcher = try ScrollStitcher(first: frame(page(400), at: 0))
         XCTAssertEqual(stitcher.add(frame(page(400, seed: 99), at: 0)), .lost)
     }
 
-    func testStopsAtTheGreatestHeight() {
+    func testStopsAtTheGreatestHeight() throws {
         let page = page(1000)
-        var stitcher = ScrollStitcher(first: frame(page, at: 0), maxHeight: 450)
+        let stitcher = try ScrollStitcher(first: frame(page, at: 0), maxHeight: 450)
         XCTAssertEqual(stitcher.add(frame(page, at: 100)), .extended)
         XCTAssertEqual(stitcher.add(frame(page, at: 250)), .full)
         XCTAssertEqual(stitcher.add(frame(page, at: 400)), .full)
-        XCTAssertEqual(stitcher.pixels, rows(page, 0, 450))
+        XCTAssertEqual(Array(try stitcher.pixels()), rows(page, 0, 450))
     }
 
-    func testAMovingScrollBarDoesNotMatter() {
+    func testAMovingScrollBarDoesNotMatter() throws {
         var page = page(1000)
         func frame(_ y: Int) -> ScrollFrame {
             var pixels = rows(page, y, view)
             for row in (y / 4)..<(y / 4 + 60) { for x in 194..<199 { pixels[(row * width + x) * 4] = 120 } }
             return ScrollFrame(width: width, height: view, pixels: pixels)!
         }
-        var stitcher = ScrollStitcher(first: frame(0))
+        let stitcher = try ScrollStitcher(first: frame(0))
         for y in [80, 200, 390] { XCTAssertEqual(stitcher.add(frame(y)), .extended) }
         XCTAssertEqual(stitcher.height, 690)
         page = []
     }
 
-    func testRejectsBadFrames() {
+    func testRejectsBadFrames() throws {
         XCTAssertNil(ScrollFrame(width: 10, height: 10, pixels: []))
-        var stitcher = ScrollStitcher(first: frame(page(400), at: 0))
+        let stitcher = try ScrollStitcher(first: frame(page(400), at: 0))
         XCTAssertEqual(stitcher.add(ScrollFrame(width: 8, height: 8, pixels: [UInt8](repeating: 0, count: 256))!), .lost)
     }
 }

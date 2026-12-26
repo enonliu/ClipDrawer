@@ -155,6 +155,7 @@ public final class AppModel: ObservableObject {
     public func record(_ payload: ClipPayload) {
         attempt("记录剪贴板") { try historyStore.add(payload) }
         history = historyStore.items
+        if payload.kind == .image || (payload.text?.utf8.count ?? 0) > 100_000 { FreedMemory.returnSoon() }
     }
 
     /// Keeps a screenshot like any copied picture, and copies it.
@@ -164,13 +165,23 @@ public final class AppModel: ObservableObject {
         payload.sourceBundleID = "com.enonliu.clipdrawer"
         payload.sourceName = "截图"
         record(payload)
-        PasteboardWriter.write(png: png, to: pasteboard)
+        copyNewest(or: png)
+    }
+
+    /// Copies the picture just recorded from its file, so that it need not stay in memory.
+    private func copyNewest(or png: Data) {
+        let stored = history.first.flatMap { $0.kind == .image ? historyStore.data($0.id, ext: "png") : nil }
+        PasteboardWriter.write(png: stored ?? png, to: pasteboard)
     }
 
     public func copy(_ item: ClipItem) {
         switch item.kind {
         case .text:
-            PasteboardWriter.write(text: item.text ?? "", rtf: historyStore.data(item.id, ext: "rtf"),
+            guard let text = historyStore.text(of: item) else {
+                errorMessage = "找不到这段文字的文件。"
+                return
+            }
+            PasteboardWriter.write(text: text, rtf: historyStore.data(item.id, ext: "rtf"),
                                    html: historyStore.data(item.id, ext: "html"), to: pasteboard)
         case .image:
             guard let png = historyStore.data(item.id, ext: "png") else {
@@ -228,8 +239,12 @@ public final class AppModel: ObservableObject {
     public func edit(_ item: ClipItem) {
         finishTextEdit()
         guard item.kind == .text else { return }
+        guard let text = historyStore.text(of: item) else {
+            errorMessage = "找不到这段文字的文件。"
+            return
+        }
         textEdit = TextEditSession(item: item, content: RichText.load(
-            text: item.text ?? "", rtf: historyStore.data(item.id, ext: "rtf"),
+            text: text, rtf: historyStore.data(item.id, ext: "rtf"),
             html: historyStore.data(item.id, ext: "html")))
     }
 
@@ -272,7 +287,8 @@ public final class AppModel: ObservableObject {
     }
 
     public func annotate(_ item: ClipItem) {
-        guard let url = imageURL(item), let session = AnnotationSession(item: item, url: url) else {
+        guard let url = imageURL(item), let session = AnnotationSession(
+            item: item, url: url, maxHeight: max(settings.panelHeight, 480) * 2) else {
             errorMessage = "打不开这张图片。"
             return
         }
@@ -299,7 +315,7 @@ public final class AppModel: ObservableObject {
         payload.sourceBundleID = session.item?.sourceBundleID
         payload.sourceName = session.item?.sourceName
         record(payload)
-        PasteboardWriter.write(png: payload.png!, to: pasteboard)
+        copyNewest(or: payload.png!)
         annotation = nil
         guard let added = history.first else { return }
         offerUndo("已存为新记录，并已复制") { [weak self] in
@@ -316,6 +332,9 @@ public final class AppModel: ObservableObject {
         finishTextEdit()
     }
 
+    /// The offer to undo holds on to what was deleted, and nobody can see it any more.
+    func drawerWasUnloaded() { undoable = nil }
+
     // MARK: Favorites
 
     public func canFavorite(_ item: ClipItem) -> Bool { item.kind == .text || imageURL(item) != nil }
@@ -331,9 +350,9 @@ public final class AppModel: ObservableObject {
         attempt("收藏") {
             let order = Ordering.position(before: nil, in: favorites, moving: nil)
             var blobs: [String: Data] = [:]
-            var favorite = Favorite(kind: .text, text: item.text, order: order, fingerprint: item.fingerprint)
+            var favorite = Favorite(kind: .text, text: historyStore.text(of: item), order: order, fingerprint: item.fingerprint)
             if let url = imageURL(item) {
-                guard let payload = Images.payload(from: try Data(contentsOf: url)) else {
+                guard let payload = Images.payload(from: try Data(contentsOf: url, options: .mappedIfSafe)) else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
                 favorite.kind = .image
@@ -352,7 +371,7 @@ public final class AppModel: ObservableObject {
     }
 
     public func copy(_ favorite: Favorite) {
-        func blob(_ ext: String) -> Data? { try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext)) }
+        func blob(_ ext: String) -> Data? { try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext), options: .mappedIfSafe) }
         switch favorite.kind {
         case .text:
             PasteboardWriter.write(text: favorite.text ?? "", rtf: blob("rtf"), html: blob("html"), to: pasteboard)
@@ -389,7 +408,7 @@ public final class AppModel: ObservableObject {
         for favorite in list {
             var blobs: [String: Data] = [:]
             for ext in ["png", "rtf", "html"] {
-                blobs[ext] = try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext))
+                blobs[ext] = try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext), options: .mappedIfSafe)
             }
             if remove(favorite) { removed.append((favorite, blobs)) }
         }

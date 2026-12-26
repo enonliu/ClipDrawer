@@ -12,36 +12,31 @@ struct EmptyHint: View {
 /// Loads a small version of an image file in the background.
 struct Thumbnail: View {
     let url: URL
-    var maxPixels = 600
-    /// Crops to fill the frame instead of leaving gaps around the image.
-    var fills = false
+    /// The largest size it is shown at, in points. The picture is cropped to fill it.
+    let size: CGSize
     @State private var image: CGImage?
-    private static let cache = NSCache<NSString, CGImage>()
 
     var body: some View {
         ZStack {
             if let image {
-                Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: fills ? .fill : .fit)
+                Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: .fill)
             } else {
                 Image(systemName: "photo").foregroundStyle(.tertiary)
             }
         }
         .task(id: url) {
-            let key = url.path as NSString
-            if let cached = Self.cache.object(forKey: key) { image = cached; return }
-            let url = url, maxPixels = maxPixels
-            let loaded = await Task.detached { Images.thumbnail(url, maxPixels: maxPixels) }.value
-            if let loaded { Self.cache.setObject(loaded, forKey: key) }
-            image = loaded
+            image = await Thumbnails.shared.load(url, filling: CGSize(width: size.width * 2, height: size.height * 2))
         }
+        // A lazy list keeps the rows it has scrolled past.
+        .onDisappear { image = nil }
     }
 }
 
 struct AppIcon: View {
     let bundleID: String?
     var body: some View {
-        if let bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().scaledToFit()
+        if let bundleID, let icon = AppIcons.icon(bundleID) {
+            Image(decorative: icon, scale: 2).resizable().scaledToFit()
         } else {
             Image(systemName: "app.dashed").resizable().scaledToFit().foregroundStyle(.tertiary)
         }

@@ -54,50 +54,130 @@ public enum RawClip: Sendable {
     }
 }
 
+/// Works on files and compressed data, and keeps no decoded copies: a 4K picture is 33 MB once decoded.
 enum Images {
+    private static let options = [kCGImageSourceShouldCache: false] as CFDictionary
+
     static func payload(from data: Data) -> ClipPayload? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let (index, image) = largestImage(source) else { return nil }
-        if CGImageSourceGetType(source) as String? == UTType.png.identifier {
-            return ClipPayload(png: data, width: image.width, height: image.height)
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(data as CFData, options),
+                  let (index, width, height) = largestImage(source) else { return nil }
+            if CGImageSourceGetType(source) as String? == UTType.png.identifier {
+                return ClipPayload(png: data, width: width, height: height)
+            }
+            // Keeps the pixel density and orientation of the original.
+            let output = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+            else { return nil }
+            CGImageDestinationAddImageFromSource(destination, source, index, options)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            return ClipPayload(png: output as Data, width: width, height: height)
         }
-        // Keeps the pixel density and orientation of the original.
-        let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
-        else { return nil }
-        CGImageDestinationAddImageFromSource(destination, source, index, nil)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        return ClipPayload(png: output as Data, width: image.width, height: image.height)
     }
 
     static func payload(from image: CGImage, dpi: Double?) -> ClipPayload? {
-        let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
-        else { return nil }
-        let properties: [CFString: Any] = dpi.map { [kCGImagePropertyDPIWidth: $0, kCGImagePropertyDPIHeight: $0] } ?? [:]
-        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        return ClipPayload(png: output as Data, width: image.width, height: image.height)
+        autoreleasepool {
+            let output = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+            else { return nil }
+            let properties: [CFString: Any] = dpi.map { [kCGImagePropertyDPIWidth: $0, kCGImagePropertyDPIHeight: $0] } ?? [:]
+            CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            return ClipPayload(png: output as Data, width: image.width, height: image.height)
+        }
     }
 
     /// A copied TIFF often holds the same picture at normal and at Retina size.
-    private static func largestImage(_ source: CGImageSource) -> (Int, CGImage)? {
+    private static func largestImage(_ source: CGImageSource) -> (index: Int, width: Int, height: Int)? {
         (0..<CGImageSourceGetCount(source))
-            .compactMap { index in CGImageSourceCreateImageAtIndex(source, index, nil).map { (index, $0) } }
-            .max { $0.1.width < $1.1.width }
+            .compactMap { index in info(source, index).map { (index, $0.width, $0.height) } }
+            .max { $0.1 < $1.1 }
+    }
+
+    /// The stored size, and whether the picture lies on its side.
+    private static func info(_ source: CGImageSource, _ index: Int = 0) -> (width: Int, height: Int, orientation: Int, dpi: Double?)? {
+        guard let info = CGImageSourceCopyPropertiesAtIndex(source, index, options) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else { return nil }
+        return (width, height, info[kCGImagePropertyOrientation] as? Int ?? 1, info[kCGImagePropertyDPIWidth] as? Double)
     }
 
     static func isImageFile(_ path: String) -> Bool {
         UTType(filenameExtension: (path as NSString).pathExtension)?.conforms(to: .image) == true
     }
 
-    static func thumbnail(_ url: URL, maxPixels: Int) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+    /// In the layout the screen uses, so showing the picture needs no converted copy.
+    static func context(width: Int, height: Int) -> CGContext? {
+        CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    }
+
+    /// The middle of a picture, just large enough to fill `size`, in pixels.
+    static func thumbnail(_ url: URL, filling size: CGSize) -> CGImage? {
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, options), let info = info(source) else { return nil }
+            let turned = info.orientation > 4
+            let width = CGFloat(turned ? info.height : info.width), height = CGFloat(turned ? info.width : info.height)
+            let scale = min(max(size.width / width, size.height / height), 1)
+            guard let small = upright(source, maxPixels: Int((max(width, height) * scale).rounded(.up))) else { return nil }
+            // What is cropped away, most of a long screenshot, is not kept.
+            let shown = CGSize(width: min(size.width, CGFloat(small.width)), height: min(size.height, CGFloat(small.height)))
+            guard let context = context(width: Int(shown.width), height: Int(shown.height)) else { return nil }
+            context.draw(small, in: CGRect(x: ((shown.width - CGFloat(small.width)) / 2).rounded(),
+                                           y: ((shown.height - CGFloat(small.height)) / 2).rounded(),
+                                           width: CGFloat(small.width), height: CGFloat(small.height)))
+            return context.makeImage()
+        }
+    }
+
+    private static func upright(_ source: CGImageSource, maxPixels: Int) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceShouldCache: false,
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+            kCGImageSourceThumbnailMaxPixelSize: max(maxPixels, 1),
         ] as CFDictionary)
+    }
+
+    /// A picture kept compressed. It is decoded small to look at, and in full only for a moment.
+    struct Compressed {
+        /// Upright, in pixels.
+        let size: CGSize
+        let dpi: Double?
+        private let source: CGImageSource
+        private let orientation: Int
+
+        init?(_ data: Data) {
+            guard let source = CGImageSourceCreateWithData(data as CFData, options), let info = info(source) else { return nil }
+            self.source = source
+            orientation = info.orientation
+            dpi = info.dpi
+            size = orientation > 4 ? CGSize(width: info.height, height: info.width) : CGSize(width: info.width, height: info.height)
+        }
+
+        func preview(maxHeight: CGFloat) -> CGImage? {
+            let scale = min(maxHeight / size.height, 1)
+            return autoreleasepool { upright(source, maxPixels: Int((max(size.width, size.height) * scale).rounded(.up))) }
+        }
+
+        /// Decodes while it is drawn, unless it has to be turned first.
+        func full() -> CGImage? {
+            orientation == 1 ? CGImageSourceCreateImageAtIndex(source, 0, options)
+                : upright(source, maxPixels: Int(max(size.width, size.height)))
+        }
+    }
+}
+
+/// Some older apps only accept TIFF. It is uncompressed, so it is made when an app asks for it.
+private final class TIFFProvider: NSObject, NSPasteboardItemDataProvider {
+    private let png: Data
+    init(_ png: Data) { self.png = png }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        autoreleasepool {
+            if let tiff = NSBitmapImageRep(data: png)?.tiffRepresentation { item.setData(tiff, forType: type) }
+        }
     }
 }
 
@@ -114,10 +194,13 @@ enum PasteboardWriter {
     @MainActor
     static func write(png: Data, to pasteboard: NSPasteboard) {
         pasteboard.clearContents()
-        pasteboard.setData(png, forType: .png)
-        // Some older apps only accept TIFF.
-        if let tiff = NSImage(data: png)?.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
-        pasteboard.setString("", forType: .clipDrawer)
+        autoreleasepool {
+            let item = NSPasteboardItem()
+            item.setData(png, forType: .png)
+            item.setString("", forType: .clipDrawer)
+            item.setDataProvider(TIFFProvider(png), forTypes: [.tiff])
+            pasteboard.writeObjects([item])
+        }
     }
 
     @MainActor
@@ -146,7 +229,8 @@ final class PasteboardMonitor {
 
     func start() {
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.check() }
+            // Without events AppKit does not empty its own pool, and a copy elsewhere brings none.
+            MainActor.assumeIsolated { autoreleasepool { self?.check() } }
         }
         timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
@@ -166,11 +250,13 @@ final class PasteboardMonitor {
         let bundleID = app?.bundleIdentifier, name = app?.localizedName
         // One serial queue keeps copies in the order they were made.
         converter.async { [weak self] in
-            guard var payload = raw.payload() else { return }
-            payload.sourceBundleID = bundleID
-            payload.sourceName = name
-            let finished = payload
-            DispatchQueue.main.async { self?.onCopy(finished) }
+            autoreleasepool {
+                guard var payload = raw.payload() else { return }
+                payload.sourceBundleID = bundleID
+                payload.sourceName = name
+                let finished = payload
+                DispatchQueue.main.async { autoreleasepool { self?.onCopy(finished) } }
+            }
         }
     }
 }

@@ -78,11 +78,12 @@ struct Mosaic {
     let cell: CGFloat
     private let columns: Int
     private let rows: Int
-    private let colors: [CGColor]
+    /// Red, green and blue of every cell.
+    private let colors: [UInt8]
     private let size: CGSize
 
-    init(_ image: CGImage, cell: CGFloat? = nil) {
-        let size = CGSize(width: image.width, height: image.height)
+    /// `image` may be a smaller version of a picture of `size`.
+    init(_ image: CGImage, size: CGSize, cell: CGFloat? = nil) {
         let cell = cell ?? max(16, (max(size.width, size.height) / 60).rounded())
         let columns = Int((size.width / cell).rounded(.up)), rows = Int((size.height / cell).rounded(.up))
         var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
@@ -95,15 +96,11 @@ struct Mosaic {
             context?.draw(image, in: CGRect(x: 0, y: CGFloat(rows) - height, width: size.width / cell, height: height))
         }
         // Exact averages can be matched against rendered text to guess it. Noise spoils that.
-        var cells: [CGColor] = []
+        var cells: [UInt8] = []
+        cells.reserveCapacity(columns * rows * 3)
         for index in 0..<(columns * rows) {
-            let shift = CGFloat.random(in: -0.06...0.06)
-            func part(_ offset: Int) -> CGFloat {
-                let value = CGFloat(pixels[index * 4 + offset]) / 255 + shift
-                return min(max(value, 0), 1)
-            }
-            // Cells are opaque, so nothing below shows through.
-            cells.append(CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1))
+            let shift = Int.random(in: -15...15)
+            for part in 0..<3 { cells.append(UInt8(min(max(Int(pixels[index * 4 + part]) + shift, 0), 255))) }
         }
         self.size = size
         self.cell = cell
@@ -120,7 +117,10 @@ struct Mosaic {
         let lastRow = min(Int(((area.maxY - 0.001) / cell).rounded(.down)), rows - 1)
         for row in Int(area.minY / cell)...max(lastRow, Int(area.minY / cell)) {
             for column in Int(area.minX / cell)...max(lastColumn, Int(area.minX / cell)) {
-                context.setFillColor(colors[row * columns + column])
+                let index = (row * columns + column) * 3
+                func part(_ offset: Int) -> CGFloat { CGFloat(colors[index + offset]) / 255 }
+                // Cells are opaque, so nothing below shows through.
+                context.setFillColor(CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1))
                 context.fill(CGRect(x: CGFloat(column) * cell, y: CGFloat(row) * cell, width: cell, height: cell))
             }
         }
@@ -144,7 +144,11 @@ public final class AnnotationSession: ObservableObject {
 
     /// The history entry the image comes from. A screenshot has none.
     let item: ClipItem?
+    /// What is shown. For a copied picture this is a smaller version; `original` has all of it.
     let image: CGImage
+    private let original: Images.Compressed?
+    /// In pixels of the full picture. Marks use the same measure.
+    let size: CGSize
     let mosaic: Mosaic
     private let dpi: Double?
 
@@ -158,25 +162,27 @@ public final class AnnotationSession: ObservableObject {
     @Published var widthIndex = 1
 
     var color: NSColor { Self.colors[colorIndex].color }
-    var size: CGSize { CGSize(width: image.width, height: image.height) }
 
-    init?(item: ClipItem, url: URL) {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int,
-              // Full size, turned the right way up.
-              let image = Images.thumbnail(url, maxPixels: max(width, height)) else { return nil }
+    /// `maxHeight` is the height of the drawer in pixels.
+    init?(item: ClipItem, url: URL, maxHeight: CGFloat) {
+        // Files of the history are never changed in place, so they can stay on disk. Other files might be.
+        guard let data = try? Data(contentsOf: url, options: item.kind == .image ? .mappedIfSafe : []),
+              let original = Images.Compressed(data), let image = original.preview(maxHeight: maxHeight) else { return nil }
         self.item = item
         self.image = image
-        mosaic = Mosaic(image)
-        dpi = info[kCGImagePropertyDPIWidth] as? Double
+        self.original = original
+        size = original.size
+        mosaic = Mosaic(image, size: size)
+        dpi = original.dpi
     }
 
     /// A picture of a screen with `scale` pixels per point.
     init(screen image: CGImage, scale: CGFloat) {
         item = nil
         self.image = image
-        mosaic = Mosaic(image, cell: (10 * scale).rounded())
+        original = nil
+        size = CGSize(width: image.width, height: image.height)
+        mosaic = Mosaic(image, size: size, cell: (10 * scale).rounded())
         dpi = 72 * scale
     }
 
@@ -252,7 +258,8 @@ public final class AnnotationSession: ObservableObject {
         guard let context = CGContext(data: nil, width: Int(area.width), height: Int(area.height), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.draw(image, in: CGRect(origin: CGPoint(x: -area.minX, y: area.maxY - size.height), size: size))
+        guard let full = original == nil ? image : original?.full() else { return nil }
+        context.draw(full, in: CGRect(origin: CGPoint(x: -area.minX, y: area.maxY - size.height), size: size))
         context.translateBy(x: -area.minX, y: area.maxY)
         context.scaleBy(x: 1, y: -1)
         Self.draw(marks, mosaic: mosaic, in: context)

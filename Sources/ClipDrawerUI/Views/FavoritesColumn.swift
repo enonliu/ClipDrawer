@@ -84,7 +84,7 @@ struct FavoritesColumn: View {
             VStack(alignment: .leading, spacing: 5) {
                 Color.clear
                     .aspectRatio(3 / 2, contentMode: .fit)
-                    .overlay { Thumbnail(url: model.imageURL(favorite), fills: true) }
+                    .overlay { Thumbnail(url: model.imageURL(favorite), size: CGSize(width: 160, height: 107)) }
                     .background(DS.Palette.field)
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(DS.Palette.line))
