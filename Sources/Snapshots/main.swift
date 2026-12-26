@@ -32,20 +32,23 @@ func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = n
     while Date() < end {
         if let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
     }
+    defer {
+        window.orderOut(nil)
+        // A view left alive would keep following the model and take the shared text editor away from the next one.
+        window.contentView = nil
+    }
     if onScreen {
-        // Colors adapted to the dark theme are applied when compositing, so only the screen has them.
+        // The text view adapts copied colors to the dark theme itself, so look at the real result.
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", url.path]
         try capture.run()
         capture.waitUntilExit()
-        window.orderOut(nil)
         return
     }
     let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
     host.cacheDisplay(in: host.bounds, to: bitmap)
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-    window.orderOut(nil)
 }
 
 @MainActor

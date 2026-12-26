@@ -24,7 +24,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         drawer = DrawerController(model: model)
-        drawer.handlesClick = { [weak self] in self?.statusItem?.button?.window?.frame.contains($0) == true }
         model.openSettings = { [weak self] in self?.showSettings() }
         let settings = model.settings
         settings.$showsMenuBarIcon.sink { [weak self] in self?.showStatusItem($0) }.store(in: &subscriptions)
