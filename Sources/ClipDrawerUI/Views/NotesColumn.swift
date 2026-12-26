@@ -99,6 +99,8 @@ struct PlainTextEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
         scroll.drawsBackground = false
+        scroll.scrollerStyle = .overlay
+        scroll.autohidesScrollers = true
         let view = scroll.documentView as! NSTextView
         view.delegate = context.coordinator
         view.isRichText = false

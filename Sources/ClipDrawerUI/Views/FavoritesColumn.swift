@@ -30,7 +30,7 @@ struct FavoritesColumn: View {
                     .frame(height: geometry.size.height * 0.5)
                     DS.Palette.line.frame(height: 1).padding(.horizontal, DS.Space.l)
                     ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10, alignment: .top)], spacing: 10) {
                             ForEach(images) { tile($0) }
                         }
                         .padding(.horizontal, 14).padding(.vertical, DS.Space.m)

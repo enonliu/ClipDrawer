@@ -92,7 +92,7 @@ func main() throws {
     }
     let root = RootView(model: model, settings: settings, drawer: drawer)
     for (name, point) in [("history", NSPoint(x: 260, y: 82)), ("favorite", NSPoint(x: 560, y: 74)),
-                          ("todo", NSPoint(x: 940, y: 196)), ("note", NSPoint(x: 1300, y: 80))] {
+                          ("todo", NSPoint(x: 940, y: 196))] {
         try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, pointer: point,
                    to: output.appendingPathComponent("hover-\(name).png"))
     }

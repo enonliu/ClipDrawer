@@ -104,6 +104,7 @@ struct Toast: View {
         .padding(.leading, DS.Space.l)
         .padding(.trailing, undo == nil ? DS.Space.l : 5)
         .frame(height: 36)
+        .fixedSize()
         .background(DS.Palette.toast, in: Capsule())
         .shadow(color: .black.opacity(0.3), radius: 11, y: 6)
     }

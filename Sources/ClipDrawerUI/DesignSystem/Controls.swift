@@ -135,6 +135,7 @@ struct StarIcon<Icon: View>: View {
     var body: some View {
         ZStack {
             icon
+                .frame(width: DS.Size.appIcon, height: DS.Size.appIcon)
                 .overlay(alignment: .bottomTrailing) {
                     if isStarred { badge }
                 }
