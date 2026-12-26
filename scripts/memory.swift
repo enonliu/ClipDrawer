@@ -14,7 +14,22 @@ let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer
 try? FileManager.default.createDirectory(at: results, withIntermediateDirectories: true)
 
 /// In MB: what may be left once a step has settled, and the most it may take on the way.
-let budgets: [String: (settled: Double, peak: Double)] = [:]
+let budgets: [String: (settled: Double, peak: Double)] = [
+    "Launch, 500 entries": (20, 25),
+    "Open the drawer": (50, 55),
+    "Scroll through the whole history": (65, 70),
+    "Close the drawer": (55, 65),
+    "Copy 6 pictures of 4K elsewhere": (80, 200),
+    "Copy 5 texts of 5 MB elsewhere": (80, 110),
+    "Copy a 4K picture from the drawer": (80, 130),
+    "Annotate a 4K picture": (80, 180),
+    "Edit a text": (80, 100),
+    "Take a screenshot of the whole screen": (80, 100),
+    "Take a long screenshot": (80, 130),
+    "Open and close 30 times": (70, 90),
+]
+/// Lists the largest blocks and who made them. Recording that takes memory itself, so nothing is compared then.
+let isTracing = ProcessInfo.processInfo.environment["TRACE"] != nil
 
 func pause(_ seconds: Double) {
     let end = Date().addingTimeInterval(seconds)
@@ -165,7 +180,7 @@ func measure(_ name: String, settle: Double = 3, _ step: () -> Void) {
     print("      \(line)\(name)")
     table.append(String(format: "| \(name) | %.1f | %.1f |", settled, peak))
     check("\(name): the app is running", app.isRunning && settled > 1)
-    if let budget = budgets[name] {
+    if !isTracing, let budget = budgets[name] {
         check("\(name): settled", settled <= budget.settled, String(format: "%.1f MB, budget %.0f MB", settled, budget.settled))
         check("\(name): peak", peak <= budget.peak, String(format: "%.1f MB, budget %.0f MB", peak, budget.peak))
     }
@@ -184,6 +199,17 @@ func details(_ name: String) {
     let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
     print("      --- \(name)")
     for line in lines.dropFirst(4).prefix(16) { print("        \(line)") }
+}
+
+func trace() {
+    let task = Process(), pipe = Pipe()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+    task.arguments = ["-n", "/usr/bin/malloc_history", "\(app.processIdentifier)", "-allBySize"]
+    task.standardOutput = pipe
+    task.standardError = pipe
+    guard (try? task.run()) != nil else { return }
+    let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    for line in text.split(separator: "\n").prefix(60) { print("TRACE \(line.prefix(2500))") }
 }
 
 // MARK: Test data
@@ -284,6 +310,7 @@ fillStores()
 print("screen \(screen.size) at \(NSScreen.screens[0].backingScaleFactor)x, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
 app.executableURL = binary
+if isTracing { app.environment = ProcessInfo.processInfo.environment.merging(["MallocStackLogging": "1"]) { $1 } }
 try app.run()
 let meter = PeakMeter()
 
@@ -344,6 +371,11 @@ measure("Copy 6 pictures of 4K elsewhere") {
     }
 }
 details("copied")
+if isTracing {
+    trace()
+    app.terminate()
+    exit(0)
+}
 measure("Copy 5 texts of 5 MB elsewhere") {
     for number in 0..<5 {
         let before = newestID()

@@ -55,6 +55,9 @@ jobs:
           mkdir -p snapshots
           swiftc scripts/${{ matrix.script }}.swift -o drive
           ./drive app/ClipDrawer.app snapshots
+      - name: Find out what takes the memory
+        if: ${{ failure() && matrix.script == 'memory' }}
+        run: TRACE=1 ./drive app/ClipDrawer.app snapshots
       - uses: actions/upload-artifact@v6
         if: always()
         with:

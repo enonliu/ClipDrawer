@@ -29,6 +29,8 @@ public final class AppModel: ObservableObject {
     private var watcher: FolderWatcher?
     private let scanner = DispatchQueue(label: "clipdrawer.scan", qos: .userInitiated)
     private var generation = 0
+    private var longTextQuery = ""
+    private var longTextMatches: [String: Bool] = [:]
     private var scanning = false
     private var rescan = false
 
@@ -172,6 +174,26 @@ public final class AppModel: ObservableObject {
     private func copyNewest(or png: Data) {
         let stored = history.first.flatMap { $0.kind == .image ? historyStore.data($0.id, ext: "png") : nil }
         PasteboardWriter.write(png: stored ?? png, to: pasteboard)
+    }
+
+    /// Entries that contain the query. Long texts are looked up in their files, once per query.
+    func history(matching query: String) -> [ClipItem] {
+        if query != longTextQuery {
+            longTextQuery = query
+            longTextMatches = [:]
+        }
+        return history.filter { item in
+            if item.matches(query) { return true }
+            guard item.isCut == true else { return false }
+            if let known = longTextMatches[item.fingerprint] { return known }
+            let found = autoreleasepool {
+                var whole = item
+                whole.text = historyStore.text(of: item)
+                return whole.matches(query)
+            }
+            longTextMatches[item.fingerprint] = found
+            return found
+        }
     }
 
     public func copy(_ item: ClipItem) {

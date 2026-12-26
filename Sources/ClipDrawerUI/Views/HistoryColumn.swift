@@ -6,7 +6,7 @@ struct HistoryColumn: View {
     @ObservedObject var drawer: DrawerState
     @State private var query = ""
 
-    private var items: [ClipItem] { model.history.filter { $0.matches(query) } }
+    private var items: [ClipItem] { model.history(matching: query) }
 
     var body: some View {
         if let session = model.textEdit {

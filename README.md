@@ -18,6 +18,10 @@
 - 剪贴板历史：`~/Library/Application Support/ClipDrawer/History`，只存本机，不加密。复制过的密码也在里面。
 - 笔记、待办、收藏：默认同在本机，可在设置里改到 iCloud Drive 或任意文件夹。每条笔记是一个 `.txt` 文件。
 
+## 内存
+
+应用平时收在后台，所以内存占用有专门的设计和上限，每次提交都会在 CI（Continuous Integration，持续集成）上实测。见 [docs/memory.md](docs/memory.md)。
+
 ## 开发
 
 ```sh

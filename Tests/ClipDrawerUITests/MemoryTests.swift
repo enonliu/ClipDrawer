@@ -92,6 +92,19 @@ final class MemoryTests: XCTestCase {
         XCTAssertEqual(NSBitmapImageRep(data: tiff)?.pixelsWide, 300)
     }
 
+    func testALongTextIsFoundAndCopiedWhole() throws {
+        let model = try makeModel()
+        let long = String(repeating: "a line of a log\n", count: 10_000) + "needle"
+        model.record(ClipPayload(text: long))
+        model.record(ClipPayload(text: "other"))
+        XCTAssertLessThan(try XCTUnwrap(model.history[1].text).count, 20_000)
+        XCTAssertEqual(model.history(matching: "NEEDLE").map(\.id), [model.history[1].id])
+        XCTAssertTrue(model.history(matching: "nowhere").isEmpty)
+        XCTAssertEqual(model.history(matching: "").count, 2)
+        model.copy(model.history[1])
+        XCTAssertEqual(NSPasteboard(name: .init(suite)).string(forType: .string), long)
+    }
+
     func testUndoAfterDeletingBringsThePictureBack() throws {
         let model = try makeModel()
         let payload = try XCTUnwrap(Images.payload(from: picture(300, 200), dpi: nil))
