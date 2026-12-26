@@ -32,25 +32,31 @@ enum FolderMerge {
         let manager = FileManager.default
         for file in try manager.contentsOfDirectory(
             at: source, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) {
-            let destination = target.appendingPathComponent(file.lastPathComponent)
-            if !manager.fileExists(atPath: destination.path) {
-                try manager.copyItem(at: file, to: destination)
-            } else if try Data(contentsOf: file) != Data(contentsOf: destination) {
-                try manager.copyItem(at: file, to: target.appendingPathComponent(
-                    freeName(file.lastPathComponent, in: target)))
+            // An earlier merge may have left this very version under a numbered name.
+            var number = 1
+            var destination = target.appendingPathComponent(file.lastPathComponent)
+            while manager.fileExists(atPath: destination.path),
+                  !manager.contentsEqual(atPath: file.path, andPath: destination.path) {
+                number += 1
+                destination = target.appendingPathComponent(numbered(file.lastPathComponent, number))
             }
+            if !manager.fileExists(atPath: destination.path) { try manager.copyItem(at: file, to: destination) }
         }
     }
 
     static func freeName(_ wanted: String, in folder: URL) -> String {
-        let name = wanted as NSString
-        let ext = name.pathExtension.isEmpty ? "" : ".\(name.pathExtension)"
         var candidate = wanted
-        var number = 2
+        var number = 1
         while FileManager.default.fileExists(atPath: folder.appendingPathComponent(candidate).path) {
-            candidate = "\(name.deletingPathExtension) \(number)\(ext)"
             number += 1
+            candidate = numbered(wanted, number)
         }
         return candidate
+    }
+
+    private static func numbered(_ wanted: String, _ number: Int) -> String {
+        let name = wanted as NSString
+        let ext = name.pathExtension.isEmpty ? "" : ".\(name.pathExtension)"
+        return "\(name.deletingPathExtension) \(number)\(ext)"
     }
 }

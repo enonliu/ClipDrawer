@@ -21,6 +21,7 @@ final class ScrollTrigger {
 
     private func handle(_ event: NSEvent) {
         guard isEnabled, event.momentumPhase.isEmpty,
+              abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX),
               Self.scrollsDown(deltaY: event.scrollingDeltaY, inverted: event.isDirectionInvertedFromDevice),
               let screen = Self.screenTouchedAtTop(by: NSEvent.mouseLocation, in: NSScreen.screens) else { return }
         onTrigger(screen)

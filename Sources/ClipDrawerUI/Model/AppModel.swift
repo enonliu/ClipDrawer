@@ -60,7 +60,8 @@ public final class AppModel: ObservableObject {
             errorMessage = "打不开存储文件夹 \(root.path)，暂时使用本机文件夹。"
         }
         history = historyStore.items
-        loadNow()
+        // A synced folder may first have to download its files, so `start` reads that one in the background.
+        if folder.root == localFolder { loadNow() }
     }
 
     public let localFolder: URL
@@ -314,7 +315,7 @@ public final class AppModel: ObservableObject {
     public func toggleFavorite(_ item: ClipItem) {
         let existing = favorites.filter { $0.fingerprint == item.fingerprint }
         if !existing.isEmpty {
-            for favorite in existing { delete(favorite) }
+            deleteFavorites(existing)
             return
         }
         attempt("收藏") {
@@ -361,23 +362,35 @@ public final class AppModel: ObservableObject {
         updateFavorite(favorite.id) { $0.name = name.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
-    public func moveFavorite(_ id: UUID, before target: UUID?) {
-        guard id != target, let moving = favorites.first(where: { $0.id == id }) else { return }
-        let order = Ordering.position(before: target, in: favorites.filter { $0.kind == moving.kind }, moving: id)
-        updateFavorite(id) { $0.order = order }
+    public func moveFavorite(_ id: UUID, onto target: UUID) {
+        guard id != target, let moving = favorites.first(where: { $0.id == id }),
+              favorites.contains(where: { $0.id == target && $0.kind == moving.kind }) else { return }
+        let list = favorites.filter { $0.kind == moving.kind }
+        for (id, order) in Ordering.changes(moving: id, onto: target, in: list) {
+            updateFavorite(id) { $0.order = order }
+        }
     }
 
-    public func delete(_ favorite: Favorite) {
-        var blobs: [String: Data] = [:]
-        for ext in ["png", "rtf", "html"] {
-            blobs[ext] = try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext))
+    public func delete(_ favorite: Favorite) { deleteFavorites([favorite]) }
+
+    /// One step, because syncing can leave several favorites of the same content.
+    private func deleteFavorites(_ list: [Favorite]) {
+        var removed: [(favorite: Favorite, blobs: [String: Data])] = []
+        for favorite in list {
+            var blobs: [String: Data] = [:]
+            for ext in ["png", "rtf", "html"] {
+                blobs[ext] = try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext))
+            }
+            if remove(favorite) { removed.append((favorite, blobs)) }
         }
-        guard remove(favorite) else { return }
+        guard !removed.isEmpty else { return }
         offerUndo("已取消收藏") { [weak self] in
             guard let self else { return }
             self.attempt("撤销") {
-                try self.folder.favorites.write(favorite, blobs: blobs)
-                self.changed { self.favorites = (self.favorites + [favorite]).sorted { $0.order < $1.order } }
+                for (favorite, blobs) in removed {
+                    try self.folder.favorites.write(favorite, blobs: blobs)
+                    self.changed { self.favorites = (self.favorites + [favorite]).sorted(by: Ordering.precedes) }
+                }
             }
         }
     }
@@ -397,7 +410,7 @@ public final class AppModel: ObservableObject {
         attempt("保存收藏") {
             guard let updated = try folder.favorites.update(id, change) else { return }
             changed {
-                favorites = favorites.map { $0.id == id ? updated : $0 }.sorted { $0.order < $1.order }
+                favorites = favorites.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes)
             }
         }
     }
@@ -449,14 +462,12 @@ public final class AppModel: ObservableObject {
         updateTodo(todo.id) { $0.edit { $0.setDue(day, today: today) } }
     }
 
-    public func moveTodo(_ id: UUID, to group: TodoGroup, before target: UUID? = nil) {
+    public func moveTodo(_ id: UUID, to group: TodoGroup, onto target: UUID? = nil) {
         guard id != target, todos.contains(where: { $0.id == id }) else { return }
-        let order = Ordering.position(before: target, in: todos, moving: id)
+        let changes = Ordering.changes(moving: id, onto: target, in: todos(in: group))
         let today = today
-        updateTodo(id) {
-            $0.edit { $0.move(to: group, today: today) }
-            $0.order = order
-        }
+        updateTodo(id) { $0.edit { $0.move(to: group, today: today) } }
+        for (id, order) in changes { updateTodo(id) { $0.order = order } }
     }
 
     public func delete(_ todo: Todo) { deleteTodos([todo]) }
@@ -464,31 +475,36 @@ public final class AppModel: ObservableObject {
     public func clearDoneTodos() { deleteTodos(doneTodos) }
 
     private func deleteTodos(_ list: [Todo]) {
-        remove(list)
+        let removed = remove(list)
+        guard !removed.isEmpty else { return }
         offerUndo("已删除") { [weak self] in
             guard let self else { return }
             self.attempt("撤销") {
-                for todo in list {
+                for todo in removed {
                     try self.folder.todos.write(todo)
-                    self.changed { self.todos = (self.todos + [todo]).sorted { $0.order < $1.order } }
+                    self.changed { self.todos = (self.todos + [todo]).sorted(by: Ordering.precedes) }
                 }
             }
         }
     }
 
-    private func remove(_ list: [Todo]) {
+    @discardableResult
+    private func remove(_ list: [Todo]) -> [Todo] {
+        var removed: [Todo] = []
         attempt("删除待办") {
             for todo in list {
                 try folder.todos.delete(todo.id) { try FileManager.default.removeItem(at: $0) }
                 changed { todos.removeAll { $0.id == todo.id } }
+                removed.append(todo)
             }
         }
+        return removed
     }
 
     private func updateTodo(_ id: UUID, _ change: (inout Todo) -> Void) {
         attempt("保存待办") {
             guard let updated = try folder.todos.update(id, change) else { return }
-            changed { todos = todos.map { $0.id == id ? updated : $0 }.sorted { $0.order < $1.order } }
+            changed { todos = todos.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes) }
         }
     }
 
@@ -503,6 +519,8 @@ public final class AppModel: ObservableObject {
 
     public func newNote() {
         closeNote()
+        // Still open when it could not be saved: opening another would lose what was typed.
+        guard editor == nil else { return }
         attempt("新建笔记") {
             let note = try folder.notes.create()
             changed { notes.insert(note, at: 0) }
@@ -603,6 +621,7 @@ public final class AppModel: ObservableObject {
     @discardableResult
     public func useFolder(_ root: URL, merging: Bool) -> Bool {
         saveNote()
+        if let editor, editor.text != editor.saved { return false }
         guard root.standardizedFileURL != folder.root.standardizedFileURL else {
             settings.dataFolderPath = root.path
             return true

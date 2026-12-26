@@ -21,7 +21,7 @@ public struct RecordFolder<Record: FolderRecord>: Sendable {
             guard let record = read(file), Self.name(record.id) == file.lastPathComponent else { return nil }
             return record
         }
-        .sorted { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) }
+        .sorted(by: Ordering.precedes)
     }
 
     /// iCloud and folder merges leave copies such as "<id> 2.json". Each becomes a record
@@ -93,9 +93,38 @@ public struct RecordFolder<Record: FolderRecord>: Sendable {
 }
 
 public enum Ordering {
+    /// Two Macs can hand out the same order value, so ties need a fixed rule too.
+    public static func precedes<R: FolderRecord>(_ a: R, _ b: R) -> Bool {
+        (a.order, a.id.uuidString) < (b.order, b.id.uuidString)
+    }
+
+    /// The order values to store after `id` is dropped on `target`, or at the end when that is nil.
+    /// `records` is the list it lands in. Dropped on something further down, it goes below it,
+    /// otherwise above, so that both the first and the last place can be reached.
+    public static func changes<R: FolderRecord>(moving id: UUID, onto target: UUID?, in records: [R]) -> [UUID: Double] {
+        let sorted = records.sorted(by: precedes)
+        let others = sorted.filter { $0.id != id }
+        var index = others.count
+        if let target, let hit = others.firstIndex(where: { $0.id == target }) {
+            // `hit` skips the moving record, so it is smaller than the real index when that one is above.
+            index = sorted[hit].id == target ? hit : hit + 1
+        }
+        let value = position(before: index < others.count ? others[index].id : nil, in: others, moving: nil)
+        if (index == 0 || others[index - 1].order < value) && (index == others.count || value < others[index].order) {
+            return [id: value]
+        }
+        // No room between the neighbors, for example because their values are equal: number the list anew.
+        var changes: [UUID: Double] = [id: Double(index + 1)]
+        for (place, record) in others.enumerated() {
+            let order = Double(place < index ? place + 1 : place + 2)
+            if record.order != order { changes[record.id] = order }
+        }
+        return changes
+    }
+
     /// The order value that puts a record right before `target`, or last when `target` is nil.
     public static func position<R: FolderRecord>(before target: UUID?, in records: [R], moving id: UUID?) -> Double {
-        let others = records.filter { $0.id != id }.sorted { $0.order < $1.order }
+        let others = records.filter { $0.id != id }.sorted(by: precedes)
         guard let target, let index = others.firstIndex(where: { $0.id == target }) else {
             return (others.last?.order ?? 0) + 1
         }
