@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import QuartzCore
 import SwiftUI
 
 @MainActor
@@ -19,6 +20,7 @@ public final class DrawerController {
 
     public let state = DrawerState()
     let panel = DrawerPanel()
+    private let host: NSView
     private let model: AppModel
     private var trigger: ScrollTrigger?
     private var outsideClicks: Any?
@@ -28,11 +30,19 @@ public final class DrawerController {
 
     public init(model: AppModel) {
         self.model = model
-        let host = NSHostingView(rootView: RootView(model: model, settings: model.settings, drawer: state) { [weak self] in
-            self?.layout()
-        })
+        var resized: () -> Void = {}
+        let host = NSHostingView(rootView: RootView(model: model, settings: model.settings, drawer: state) { resized() })
         host.sizingOptions = []
-        panel.contentView = host
+        self.host = host
+        // The drawer slides inside this view, which cuts off what is still above the panel.
+        let frame = NSView(frame: panel.contentLayoutRect)
+        frame.wantsLayer = true
+        frame.layer?.masksToBounds = true
+        host.frame = frame.bounds
+        host.autoresizingMask = [.width, .height]
+        frame.addSubview(host)
+        panel.contentView = frame
+        resized = { [weak self] in self?.layout() }
         panel.onEscape = { [weak self] in self?.close() }
         model.closeDrawer = { [weak self] in self?.close() }
         model.settings.$theme.sink { [weak self] in self?.panel.appearance = $0.appearance }.store(in: &subscriptions)
@@ -67,7 +77,8 @@ public final class DrawerController {
         panel.acceptsKeyboard = true
         panel.makeKeyAndOrderFront(nil)
         state.openings += 1
-        withAnimation(.easeOut(duration: Self.animation)) { state.isOpen = true }
+        state.isOpen = true
+        slide(opening: true)
         if outsideClicks == nil {
             outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
                 let clickedAt = event.timestamp
@@ -86,16 +97,34 @@ public final class DrawerController {
         model.drawerWillClose()
         if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
         outsideClicks = nil
-        withAnimation(.easeIn(duration: Self.animation)) { state.isOpen = false }
+        state.isOpen = false
         // Taking the panel off screen returns the keyboard to the user's app at once, so ⌘V
         // works right away; it comes back without the keyboard to finish the animation.
         panel.acceptsKeyboard = false
         panel.orderOut(nil)
         panel.orderFrontRegardless()
+        slide(opening: false)
         panel.ignoresMouseEvents = true
         let hide = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
         hiding = hide
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.animation, execute: hide)
+    }
+
+    /// Core Animation only draws the movement: the drawer already stands in its final place. Moving it with
+    /// a SwiftUI animation sometimes never started in a window just put on screen, and left it open but empty.
+    private func slide(opening: Bool) {
+        guard let layer = host.layer else { return }
+        layer.removeAnimation(forKey: "slide")
+        let hidden = panel.frame.height
+        let slide = CABasicAnimation(keyPath: "transform.translation.y")
+        slide.fromValue = opening ? hidden : 0
+        slide.toValue = opening ? 0 : hidden
+        slide.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Self.animation
+        slide.timingFunction = CAMediaTimingFunction(name: opening ? .easeOut : .easeIn)
+        // Once closed it stays out of sight until the panel is taken off screen.
+        slide.fillMode = .forwards
+        slide.isRemovedOnCompletion = opening
+        layer.add(slide, forKey: "slide")
     }
 
     private func layout() {

@@ -66,6 +66,7 @@ func drag(_ from: CGPoint, _ to: CGPoint) {
         pause(0.03)
     }
     pause(0.4)
+    shoot("dragging")
     mouse(.leftMouseUp, to)
     pause(0.8)
 }
@@ -147,14 +148,6 @@ func center(_ text: String) -> CGPoint? {
 
 func clickOn(_ text: String) { if let point = center(text) { click(point); pause(0.4) } }
 
-/// What has the keyboard in the app, for reading a failure.
-func focus() -> String {
-    guard let element = attribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute) else { return "nothing" }
-    let focused = element as! AXUIElement
-    return [kAXRoleAttribute, kAXPlaceholderValueAttribute, kAXValueAttribute]
-        .map { attribute(focused, $0) as? String ?? "-" }.joined(separator: " | ")
-}
-
 func json(_ path: String) -> [[String: Any]] {
     let url = support.appendingPathComponent(path)
     if url.pathExtension == "json" {
@@ -210,6 +203,8 @@ defaults.removePersistentDomain(forName: bundleID)
 // Skips the first-launch question.
 defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
 defaults.set(10, forKey: "historyLimit")
+// The screen on CI is narrow, and the buttons that appear on a to-do would cover all of it.
+defaults.set(["history": 0.8, "favorites": 0.8, "todos": 1.8, "notes": 0.8], forKey: "columnWeights")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
 func launch() {
@@ -287,7 +282,8 @@ check("the entry moves to the top and is not recorded twice",
 // MARK: Closing by a click elsewhere, and the menu bar icon
 
 open()
-click(CGPoint(x: screen.midX, y: screen.height - 110))
+// The desktop beside the window: a text view would wait for the button to be released.
+click(CGPoint(x: 60, y: screen.height - 150))
 check("a click elsewhere closes it", wait { drawer() == nil })
 
 let icons = windows { frame, _ in frame.minY < 5 && frame.height < 60 && frame.width < 100 }
@@ -297,7 +293,6 @@ let icon = icons.first.map { CGPoint(x: $0.midX, y: $0.midY) }
 print("      menu bar icon: \(String(describing: icon)), windows \(icons)")
 if let icon {
     click(icon)
-    print("      after the click: \((0..<10).map { _ in pause(0.03); return drawer() == nil ? "-" : "open" })")
     check("the menu bar icon opens it", wait { drawer() != nil })
     pause(0.6)
     click(icon)
@@ -325,9 +320,7 @@ if let point = center("second copy") {
 
 for title in ["todo 1", "买牛奶", "todo 3"] {
     clickOn("记一件事，按回车")
-    print("      before typing: \(focus())")
     type(title)
-    print("      after typing: \(focus())")
     key(enter)
     pause(0.5)
 }
@@ -336,6 +329,11 @@ shoot("todos")
 if let from = center("todo 1"), let to = center("买牛奶") {
     drag(from, to)
     check("dragging a to-do down one place", todoTitles() == ["买牛奶", "todo 1", "todo 3"], "\(todoTitles())")
+    if let from = center("todo 3"), let to = center("等待") {
+        drag(from, to)
+        let group = json("Data/Todos").first { $0["title"] as? String == "todo 3" }?["group"] as? String
+        check("dragging a to-do to another group", group == "waiting", group ?? "")
+    }
     shoot("dragged")
 }
 if let row = center("todo 3") {
@@ -346,9 +344,7 @@ if let row = center("todo 3") {
     }
     pause(0.6)
     shoot("renaming")
-    print("      renaming: \(focus())")
     type(" changed")
-    print("      typed: \(focus())")
     shoot("renamed")
     key(escape)
     pause(0.5)
@@ -360,14 +356,10 @@ if let row = center("todo 3") {
 
 clickOn("新建笔记")
 pause(0.4)
-print("      new note: \(focus())")
 type("hello 你好")
-print("      typed: \(focus())")
 key(keyZ, .maskCommand)
 pause(0.3)
-print("      undone: \(focus())")
 type("note")
-print("      typed again: \(focus())")
 pause(1)
 let notes = (try? FileManager.default.contentsOfDirectory(at: support.appendingPathComponent("Data/Notes"),
                                                           includingPropertiesForKeys: nil)) ?? []
@@ -387,7 +379,7 @@ check("still running after opening and closing repeatedly", kill(pid, 0) == 0 &&
 
 // MARK: Every launch shows the drawer
 
-for round in 1...6 {
+for round in 1...8 {
     NSRunningApplication(processIdentifier: pid)?.terminate()
     let old = pid
     wait { kill(old, 0) != 0 }
@@ -400,6 +392,14 @@ for round in 1...6 {
     let color = image?.colorAt(x: image!.pixelsWide / 50, y: image!.pixelsHigh / 2)
     // The desktop on CI is black, the dark drawer is a visible gray.
     check("launch \(round) shows the drawer", (color?.greenComponent ?? 0) > 0.05, "\(String(describing: color)) row \(String(describing: row))")
+    // SwiftUI animations have to run too: the group below moves down when a to-do is added.
+    let before = find("今天")?.minY ?? 0
+    clickOn("记一件事，按回车")
+    type("round \(round)")
+    key(enter)
+    pause(0.8)
+    check("launch \(round) animates a new to-do into place", (find("今天")?.minY ?? 0) > before + 20,
+          "\(before) \(String(describing: find("今天")))")
 }
 
 print(failures == 0 ? "All passed." : "\(failures) failed.")
