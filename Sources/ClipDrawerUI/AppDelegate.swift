@@ -67,7 +67,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func statusItemClicked() {
-        debugLog("DEBUG clicked")
         guard NSApp.currentEvent?.type == .rightMouseDown else { drawer.toggle(); return }
         drawer.close()
         let menu = NSMenu()

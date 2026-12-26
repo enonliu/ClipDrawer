@@ -302,19 +302,12 @@ let icon = icons.first.map { CGPoint(x: $0.midX, y: $0.midY) }
         .map { CGPoint(x: $0.midX, y: $0.midY) }
 print("      menu bar icon: \(String(describing: icon)), windows \(icons)")
 if let icon {
-    func debug(_ what: String) {
-        print("      DEBUG \(what) up=\(ProcessInfo.processInfo.systemUptime) drawer=\(drawer() != nil)\n" + ((try? String(contentsOfFile: "/tmp/clipdebug", encoding: .utf8)) ?? ""))
-    }
-    debug("before")
-    shoot("icon")
     click(icon)
     check("the menu bar icon opens it", wait { drawer() != nil })
-    debug("after")
     pause(0.6)
     click(icon)
     pause(1)
     check("the menu bar icon closes it again", drawer() == nil)
-    debug("closed")
 }
 
 // MARK: Star
@@ -368,6 +361,22 @@ if let row = start("todo 3") {
     check("Escape cancels a rename", todoTitles().contains("todo 3"), "\(todoTitles())")
     check("and leaves the drawer open", drawer() != nil)
 }
+
+// MARK: Deleting and taking it back
+
+func delete(_ title: String) {
+    guard let row = start(title) else { return }
+    move(row)
+    pause(0.3)
+    clickOn("删除")
+}
+delete("todo 3")
+check("a to-do is deleted and can be taken back", !todoTitles().contains("todo 3") && find("撤销") != nil, "\(todoTitles())")
+clickOn("撤销")
+check("undo brings it back", todoTitles().contains("todo 3"), "\(todoTitles())")
+check("and the offer goes away", wait(1) { find("撤销") == nil })
+delete("todo 3")
+check("the offer goes away by itself", find("撤销") != nil && wait(7) { find("撤销") == nil })
 
 // MARK: Notes
 

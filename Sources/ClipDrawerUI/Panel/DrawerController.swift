@@ -3,11 +3,6 @@ import Combine
 import QuartzCore
 import SwiftUI
 
-func debugLog(_ format: String, _ arguments: CVarArg...) {
-    let line = String(format: format, arguments: arguments) + "\n"
-    let file = fopen("/tmp/clipdebug", "a"); fputs(line, file); fclose(file)
-}
-
 @MainActor
 public final class DrawerState: ObservableObject {
     @Published var isOpen = false
@@ -21,8 +16,8 @@ public final class DrawerController {
     static let animation = 0.22
 
     private var openedAt: TimeInterval = 0
-    /// When a click outside last closed it.
-    private var closedByClickAt: TimeInterval = 0
+    /// When the click outside that last closed it was made.
+    private var closingClick: TimeInterval = 0
 
     public let state = DrawerState()
     let panel = DrawerPanel()
@@ -66,12 +61,8 @@ public final class DrawerController {
 
     public func toggle() {
         if state.isOpen { close(); return }
-        let now = ProcessInfo.processInfo.systemUptime
-        debugLog("DEBUG toggle now=%f closed=%f event=%@", now, closedByClickAt, NSApp.currentEvent.map { "\($0)" } ?? "nil")
-        // The same click on the menu bar icon may already have closed it as a click outside. The two arrive
-        // right after each other; the time in the event cannot tell, because the icon's action can come
-        // while the current event is still an earlier one.
-        if now - closedByClickAt < 0.15 { return }
+        // The same click on the menu bar icon may already have closed it as a click outside.
+        if let event = NSApp.currentEvent, abs(event.timestamp - closingClick) < 0.1 { return }
         openUnderPointer()
     }
 
@@ -98,10 +89,8 @@ public final class DrawerController {
                 let clickedAt = event.timestamp
                 MainActor.assumeIsolated {
                     // The click on the menu bar icon that opened the drawer can also arrive here, afterwards.
-                    guard let self else { return }
-                    debugLog("DEBUG outside at=%f opened=%f", clickedAt, self.openedAt)
-                    guard clickedAt > self.openedAt else { return }
-                    self.closedByClickAt = ProcessInfo.processInfo.systemUptime
+                    guard let self, clickedAt > self.openedAt else { return }
+                    self.closingClick = clickedAt
                     self.close()
                 }
             }
