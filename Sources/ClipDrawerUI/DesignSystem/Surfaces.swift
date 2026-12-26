@@ -16,6 +16,7 @@ struct ColumnHeader<Accessory: View>: View {
             }
             Text(title)
                 .font(DS.Typeface.title)
+                .lineLimit(1)
                 .foregroundStyle(DS.Palette.text)
                 .accessibilityAddTraits(.isHeader)
             if let count {

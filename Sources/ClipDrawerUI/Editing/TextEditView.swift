@@ -12,7 +12,7 @@ struct TextEditView: View {
         VStack(spacing: DS.Space.xs) {
             HStack(spacing: 6) {
                 IconButton("chevron.left", help: "返回历史（自动保存）") { model.finishTextEdit() }
-                Text("编辑文字").font(DS.Typeface.title).accessibilityAddTraits(.isHeader)
+                Text("编辑文字").font(DS.Typeface.title).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if session.hasOriginal || session.isDirty {
                     QuietButton(title: "恢复原文") { model.restoreOriginalText() }
@@ -118,7 +118,7 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.panel)
+            Text(title).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.panel).fixedSize()
                 .padding(.horizontal, DS.Space.l).frame(height: 28)
                 .background(DS.Palette.amber, in: Capsule()).contentShape(Capsule())
         }

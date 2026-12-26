@@ -97,7 +97,7 @@ func type(_ text: String) {
     }
 }
 
-let escape: CGKeyCode = 53, enter: CGKeyCode = 36, keyV: CGKeyCode = 9, keyZ: CGKeyCode = 6
+let escape: CGKeyCode = 53, enter: CGKeyCode = 36, keyV: CGKeyCode = 9, keyZ: CGKeyCode = 6, keyA: CGKeyCode = 0, keyB: CGKeyCode = 11
 
 // MARK: Looking at the app
 
@@ -204,7 +204,7 @@ defaults.removePersistentDomain(forName: bundleID)
 defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
 defaults.set(10, forKey: "historyLimit")
 // The screen on CI is narrow, and the buttons that appear on a to-do would cover all of it.
-defaults.set(["history": 0.8, "favorites": 0.8, "todos": 1.8, "notes": 0.8], forKey: "columnWeights")
+defaults.set(["history": 1.2, "favorites": 0.6, "todos": 1.5, "notes": 0.9], forKey: "columnWeights")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
 func launch() {
@@ -266,7 +266,14 @@ func open() {
 // MARK: Copy and paste
 
 open()
-if let point = center("first copy") {
+/// The start of a text, which the buttons at the end of a hovered row do not cover.
+func start(_ text: String) -> CGPoint? {
+    move(CGPoint(x: screen.midX, y: 520))
+    guard let middle = center(text), let frame = find(text) else { return nil }
+    return CGPoint(x: frame.minX + 5, y: middle.y)
+}
+
+if let point = start("first copy") {
     move(point)
     mouse(.leftMouseDown, point)
     mouse(.leftMouseUp, point)
@@ -304,7 +311,7 @@ if let icon {
 
 focusHost()
 open()
-if let point = center("second copy") {
+if let point = start("second copy") {
     move(point)
     pause(0.4)
     shoot("hover")
@@ -326,17 +333,17 @@ for title in ["todo 1", "买牛奶", "todo 3"] {
 }
 check("to-dos are typed in the drawer", todoTitles() == ["todo 1", "买牛奶", "todo 3"], "\(todoTitles())")
 shoot("todos")
-if let from = center("todo 1"), let to = center("买牛奶") {
+if let from = start("todo 1"), let to = start("买牛奶") {
     drag(from, to)
     check("dragging a to-do down one place", todoTitles() == ["买牛奶", "todo 1", "todo 3"], "\(todoTitles())")
-    if let from = center("todo 3"), let to = center("等待") {
+    if let from = start("todo 3"), let to = start("等待") {
         drag(from, to)
         let group = json("Data/Todos").first { $0["title"] as? String == "todo 3" }?["group"] as? String
         check("dragging a to-do to another group", group == "waiting", group ?? "")
     }
     shoot("dragged")
 }
-if let row = center("todo 3") {
+if let row = start("todo 3") {
     for (type, count) in [(CGEventType.leftMouseDown, 1), (.leftMouseUp, 1), (.leftMouseDown, 2), (.leftMouseUp, 2)] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: row, mouseButton: .left)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(count))
@@ -366,6 +373,99 @@ let notes = (try? FileManager.default.contentsOfDirectory(at: support.appendingP
 check("undo and typing in a note, saved by itself", notes.count == 1 && (try? String(contentsOf: notes[0], encoding: .utf8)) == "note",
       "\(notes.map { (try? String(contentsOf: $0, encoding: .utf8)) ?? "?" })")
 shoot("note")
+clickOn("返回列表")
+
+// MARK: Text that has to stay as typed
+
+for (field, saved) in [("新建笔记", "Notes"), ("记一件事，按回车", "Todos")] {
+    clickOn(field)
+    let line = "claude --permission-mode \"a\" 'b' ... teh "
+    type(line)
+    pause(0.5)
+    key(enter)
+    pause(1)
+    if saved == "Notes" {
+        clickOn("返回列表")
+        key(escape)
+        wait { drawer() == nil }
+        open()
+    }
+    let folder = support.appendingPathComponent("Data/\(saved)")
+    let texts = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+        .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+    let kept = saved == "Notes" ? texts.contains(line + "\n") : todoTitles().contains(line.trimmingCharacters(in: .whitespaces))
+    check("\(saved) keep -- and straight quotes", kept, "\(saved == "Notes" ? texts : todoTitles())")
+}
+
+// MARK: Editing a copied text
+
+if let point = start("third copy") {
+    move(point)
+    pause(0.3)
+    clickOn("编辑")
+    pause(0.5)
+    key(keyA, .maskCommand)
+    type("edited -- \"text\"")
+    key(keyA, .maskCommand)
+    key(keyB, .maskCommand)
+    pause(0.3)
+    shoot("editing")
+    // Closing without pressing anything has to keep the edit.
+    key(escape)
+    wait { drawer() == nil }
+    pause(0.3)
+    check("an edited text is saved when the drawer closes", history().contains("edited -- \"text\""), "\(history())")
+    let item = json("History/index.json").first { $0["text"] as? String == "edited -- \"text\"" }
+    let rtf = (item?["id"] as? String).flatMap { try? String(contentsOf: support.appendingPathComponent("History/\($0).rtf"), encoding: .utf8) }
+    check("⌘B makes it bold", rtf?.contains("\\b") == true, rtf ?? "no rtf")
+    check("the original text is kept", item?["originalText"] as? String == "third copy")
+}
+
+// MARK: Annotating a copied image
+
+let picture = NSImage(size: NSSize(width: 400, height: 240), flipped: false) { rect in
+    NSColor.white.setFill()
+    rect.fill()
+    for x in stride(from: 0, to: 400, by: 4) { NSColor.black.setFill(); NSRect(x: x, y: 0, width: 2, height: 240).fill() }
+    return true
+}
+NSPasteboard.general.clearContents()
+NSPasteboard.general.writeObjects([picture])
+wait { history().first == "(image)" }
+check("a copied image is recorded", history().first == "(image)", "\(history())")
+open()
+if let point = start("图片") {
+    move(point)
+    pause(0.3)
+    clickOn("标注")
+    pause(0.5)
+    let canvas = CGPoint(x: screen.midX, y: 31 + 230)
+    clickOn("马赛克")
+    drag(CGPoint(x: canvas.x - 60, y: canvas.y - 40), CGPoint(x: canvas.x + 60, y: canvas.y + 40))
+    clickOn("文字")
+    click(CGPoint(x: canvas.x - 120, y: canvas.y - 80))
+    pause(0.5)
+    type("cancelled")
+    shoot("annotating")
+    key(escape)
+    pause(0.4)
+    check("Escape only cancels the text being typed", drawer() != nil && find("标注图片") != nil)
+    click(CGPoint(x: canvas.x - 120, y: canvas.y - 80))
+    pause(0.5)
+    type("A -- B")
+    key(enter)
+    pause(0.3)
+    let before = history().count
+    clickOn("完成")
+    pause(1)
+    let images = json("History/index.json").filter { $0["kind"] as? String == "image" }
+    check("the annotated image is a new entry and the original stays", images.count == 2, "\(before) \(history())")
+    if let id = images.first?["id"] as? String {
+        try? FileManager.default.copyItem(at: support.appendingPathComponent("History/\(id).png"),
+                                          to: shots.appendingPathComponent("e2e-annotated.png"))
+    }
+    check("it is on the clipboard", NSPasteboard.general.data(forType: .png) != nil)
+}
 key(escape)
 wait { drawer() == nil }
 
