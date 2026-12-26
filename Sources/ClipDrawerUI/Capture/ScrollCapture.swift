@@ -22,7 +22,7 @@ final class ScrollCapture: ObservableObject {
             while !Task.isCancelled {
                 do {
                     let image = try await takePicture()
-                    let (outcome, size) = await joiner.add(image)
+                    let (outcome, size) = try await joiner.add(image)
                     guard !Task.isCancelled else { return }
                     self?.show(outcome, size)
                 } catch {
@@ -56,12 +56,12 @@ final class ScrollCapture: ObservableObject {
     private actor Joiner {
         private var stitcher: ScrollStitcher?
 
-        func add(_ image: CGImage) -> (ScrollStitcher.Outcome, CGSize) {
+        func add(_ image: CGImage) throws -> (ScrollStitcher.Outcome, CGSize) {
             var outcome = ScrollStitcher.Outcome.unchanged
             if let frame = ScrollFrame(image) {
                 if stitcher == nil {
-                    // Keeps the joined picture under about 160 MB in memory.
-                    stitcher = ScrollStitcher(first: frame, maxHeight: min(24_000, 40_000_000 / frame.width))
+                    // Larger pictures, over 160 MB once opened, are more than many apps can handle.
+                    stitcher = try ScrollStitcher(first: frame, maxHeight: min(24_000, 40_000_000 / frame.width))
                 } else {
                     outcome = stitcher!.add(frame)
                 }
@@ -70,7 +70,7 @@ final class ScrollCapture: ObservableObject {
         }
 
         func payload(dpi: Double) -> ClipPayload? {
-            guard let stitcher, let provider = CGDataProvider(data: Data(stitcher.pixels) as CFData),
+            guard let stitcher, let pixels = try? stitcher.pixels(), let provider = CGDataProvider(data: pixels as CFData),
                   let image = CGImage(width: stitcher.width, height: stitcher.height, bitsPerComponent: 8, bitsPerPixel: 32,
                                       bytesPerRow: stitcher.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),

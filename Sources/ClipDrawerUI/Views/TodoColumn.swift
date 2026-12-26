@@ -55,6 +55,8 @@ struct TodoColumn: View {
             .scrollIndicators(.never)
         }
         .onChange(of: drawer.openings) { query = "" }
+        .onAppear { draft = drawer.todoDraft }
+        .onChange(of: draft) { drawer.todoDraft = draft }
     }
 
     private func animate(_ action: () -> Void) {

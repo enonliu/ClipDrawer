@@ -1,3 +1,5 @@
+import Foundation
+
 /// One picture of a region while its content scrolls. Pixels are 4 bytes each, rows from the top.
 public struct ScrollFrame: Sendable {
     public let width: Int
@@ -32,10 +34,20 @@ public struct ScrollFrame: Sendable {
         }
         self.rows = rows
     }
+
+    private init(recognizing frame: ScrollFrame) {
+        width = frame.width
+        height = frame.height
+        rows = frame.rows
+        pixels = []
+    }
+
+    /// Only what is needed to recognize it, without the pixels.
+    var outline: ScrollFrame { ScrollFrame(recognizing: self) }
 }
 
 /// Joins pictures of a scrolling region into one tall picture.
-public struct ScrollStitcher: Sendable {
+public final class ScrollStitcher {
     public enum Outcome: Equatable, Sendable {
         case unchanged, extended
         /// Nothing in the picture was recognized, usually because the page moved too far at once.
@@ -45,26 +57,31 @@ public struct ScrollStitcher: Sendable {
     }
 
     public let width: Int
-    public private(set) var pixels: [UInt8]
-    public var height: Int { pixels.count / (width * 4) }
+    public var height: Int { file.count / (width * 4) }
+    private let file: PixelFile
     private let maxHeight: Int
     /// The last recognized picture, and how far down the page its top is.
     private var last: ScrollFrame
     private var position = 0
 
-    public init(first: ScrollFrame, maxHeight: Int = 24_000) {
+    /// Fails when the disk is full.
+    public init(first: ScrollFrame, maxHeight: Int = 24_000) throws {
         width = first.width
-        pixels = first.pixels
-        last = first
+        file = try PixelFile()
+        last = first.outline
         self.maxHeight = max(maxHeight, first.height)
+        try first.pixels.withUnsafeBytes { try file.write($0, at: 0) }
     }
 
-    public mutating func add(_ frame: ScrollFrame) -> Outcome {
+    /// The joined picture, still in its file.
+    public func pixels() throws -> Data { try file.mapped() }
+
+    public func add(_ frame: ScrollFrame) -> Outcome {
         guard frame.width == last.width, frame.height == last.height else { return .lost }
         let fixed = Self.fixedRows(last, frame)
         guard fixed.top + fixed.bottom < frame.height else { return .unchanged }
         guard let moved = Self.movement(from: last, to: frame, top: fixed.top, bottom: fixed.bottom) else { return .lost }
-        last = frame
+        last = frame.outline
         // Scrolled back past the start; what is above was never asked for.
         position += moved
         let end = position + frame.height
@@ -77,8 +94,14 @@ public struct ScrollStitcher: Sendable {
         let stride = width * 4
         let take = min(frame.height, maxHeight - position)
         guard take > from else { return .full }
-        pixels.removeLast(fixed.bottom * stride)
-        pixels.append(contentsOf: frame.pixels[(from * stride)..<(take * stride)])
+        do {
+            try frame.pixels.withUnsafeBytes {
+                try file.write(UnsafeRawBufferPointer(rebasing: $0[(from * stride)..<(take * stride)]), at: file.count - fixed.bottom * stride)
+            }
+        } catch {
+            // The disk is full. What was joined so far can still be used.
+            return .full
+        }
         return take < frame.height ? .full : .extended
     }
 

@@ -142,8 +142,10 @@ public final class HistoryStore {
         directory.appendingPathComponent("\(id.uuidString).\(ext)")
     }
 
+    /// Mapped, so a picture only takes memory while it is looked at. Files are replaced and never changed
+    /// in place, so what was mapped stays readable even after the entry is deleted.
     public func data(_ id: UUID, ext: String) -> Data? {
-        try? Data(contentsOf: file(id, ext: ext))
+        try? Data(contentsOf: file(id, ext: ext), options: .mappedIfSafe)
     }
 
     private func write(_ data: Data?, for id: UUID, ext: String) throws {

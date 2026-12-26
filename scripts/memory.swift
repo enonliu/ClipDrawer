@@ -45,7 +45,10 @@ func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "")
 // MARK: Input and looking at the app
 
 func mouse(_ type: CGEventType, _ point: CGPoint) {
-    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+    let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+    // Otherwise the ⌘ of an earlier shortcut still applies.
+    event?.flags = []
+    event?.post(tap: .cghidEventTap)
 }
 
 func click(_ point: CGPoint) {
@@ -66,7 +69,9 @@ func drag(_ from: CGPoint, _ to: CGPoint) {
 }
 
 func scroll(_ points: Int32) {
-    CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: points, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+    let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: points, wheel2: 0, wheel3: 0)
+    event?.flags = []
+    event?.post(tap: .cghidEventTap)
 }
 
 func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
@@ -324,7 +329,7 @@ measure("Scroll through the whole history") {
     for _ in 0..<170 { scroll(-240); pause(0.04) }
 }
 details("scrolled")
-measure("Close the drawer", settle: 6) { close() }
+measure("Close the drawer", settle: 14) { close() }
 details("closed")
 
 measure("Copy 6 pictures of 4K elsewhere") {
@@ -338,12 +343,13 @@ measure("Copy 6 pictures of 4K elsewhere") {
         check("the picture is recorded", wait(10) { newestID() != before })
     }
 }
-measure("Copy a 4K picture from the drawer") {
+details("copied")
+measure("Copy a 4K picture from the drawer", settle: 14) {
     open()
     if let point = pointAtPicture() { click(point) }
     check("copying closes the drawer", wait { drawer() == nil })
 }
-measure("Annotate a 4K picture", settle: 5) {
+measure("Annotate a 4K picture", settle: 14) {
     open()
     _ = pointAtPicture()
     clickOn("标注")
@@ -355,7 +361,7 @@ measure("Annotate a 4K picture", settle: 5) {
     check("the annotated picture is recorded", wait(10) { newestID() != before })
     close()
 }
-measure("Edit a text", settle: 5) {
+measure("Edit a text", settle: 14) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.declareTypes([.string, .html], owner: nil)
     NSPasteboard.general.setString("bold text", forType: .string)
@@ -393,7 +399,7 @@ measure("Take a long screenshot", settle: 5) {
         print("      long picture: \(image.pixelsWide) x \(image.pixelsHigh)")
     }
 }
-measure("Open and close 30 times", settle: 6) {
+measure("Open and close 30 times", settle: 14) {
     for _ in 0..<30 { open(); close() }
 }
 details("end")

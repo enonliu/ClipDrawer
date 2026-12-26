@@ -8,12 +8,16 @@ public final class DrawerState: ObservableObject {
     @Published var isOpen = false
     /// Grows by one at every opening, so views can reset a search or refresh the date.
     @Published var openings = 0
+    /// A to-do being typed. It outlives the views, which are released while the drawer is closed.
+    var todoDraft = ""
     public init(open: Bool = false) { isOpen = open }
 }
 
 @MainActor
 public final class DrawerController {
     static let animation = 0.22
+    /// How long the closed drawer stays ready before its views and pictures are released.
+    static let keepReady = 10.0
 
     private var openedAt: TimeInterval = 0
     /// When the click outside that last closed it was made.
@@ -21,7 +25,10 @@ public final class DrawerController {
 
     public let state = DrawerState()
     let panel = DrawerPanel()
-    private let host: NSView
+    /// Only there while the drawer is open or was a moment ago.
+    private(set) var host: NSView?
+    private var unloading: DispatchWorkItem?
+    private var memoryPressure: (any DispatchSourceMemoryPressure)?
     private let model: AppModel
     private var trigger: ScrollTrigger?
     private var outsideClicks: Any?
@@ -31,25 +38,56 @@ public final class DrawerController {
 
     public init(model: AppModel) {
         self.model = model
-        var resized: () -> Void = {}
-        let host = NSHostingView(rootView: RootView(model: model, settings: model.settings, drawer: state) { resized() })
-        host.sizingOptions = []
-        self.host = host
         // The drawer slides inside this view, which cuts off what is still above the panel.
         let frame = NSView(frame: panel.contentLayoutRect)
         frame.wantsLayer = true
         frame.layer?.masksToBounds = true
-        host.frame = frame.bounds
-        host.autoresizingMask = [.width, .height]
-        frame.addSubview(host)
         panel.contentView = frame
-        resized = { [weak self] in self?.layout() }
         panel.onEscape = { [weak self] in self?.close() }
         model.closeDrawer = { [weak self] in self?.close() }
         model.settings.$theme.sink { [weak self] in self?.panel.appearance = $0.appearance }.store(in: &subscriptions)
     }
 
+    private func load() {
+        unloading?.cancel()
+        guard host == nil, let frame = panel.contentView else { return }
+        let host = NSHostingView(rootView: RootView(model: model, settings: model.settings, drawer: state) { [weak self] in
+            self?.layout()
+        })
+        host.sizingOptions = []
+        host.frame = frame.bounds
+        host.autoresizingMask = [.width, .height]
+        frame.addSubview(host)
+        self.host = host
+    }
+
+    /// The app spends nearly all its time closed, so then it keeps only its data.
+    func unload() {
+        guard !state.isOpen, let host else { return }
+        hiding?.cancel()
+        panel.orderOut(nil)
+        host.removeFromSuperview()
+        self.host = nil
+        model.drawerWasUnloaded()
+        // After SwiftUI has let go of its views, returns freed memory to the system.
+        DispatchQueue.main.async { malloc_zone_pressure_relief(nil, 0) }
+    }
+
+    private func unloadLater() {
+        unloading?.cancel()
+        let unload = DispatchWorkItem { [weak self] in self?.unload() }
+        unloading = unload
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keepReady, execute: unload)
+    }
+
     public func start() {
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.unload() }
+            Task { await Thumbnails.shared.clear() }
+        }
+        pressure.activate()
+        memoryPressure = pressure
         let trigger = ScrollTrigger { [weak self] screen in self?.open(on: screen) }
         trigger.start()
         self.trigger = trigger
@@ -76,6 +114,7 @@ public final class DrawerController {
         hiding?.cancel()
         self.screen = screen
         openedAt = ProcessInfo.processInfo.systemUptime
+        load()
         layout()
         model.reload()
         model.promoteDueTodos()
@@ -113,12 +152,13 @@ public final class DrawerController {
         let hide = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
         hiding = hide
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.animation, execute: hide)
+        unloadLater()
     }
 
     /// Core Animation only draws the movement: the drawer already stands in its final place. Moving it with
     /// a SwiftUI animation sometimes never started in a window just put on screen, and left it open but empty.
     private func slide(opening: Bool) {
-        guard let layer = host.layer else { return }
+        guard let layer = host?.layer else { return }
         layer.removeAnimation(forKey: "slide")
         let hidden = panel.frame.height
         let slide = CABasicAnimation(keyPath: "transform.translation.y")

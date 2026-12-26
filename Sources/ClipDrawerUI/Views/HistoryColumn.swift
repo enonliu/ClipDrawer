@@ -134,7 +134,7 @@ private struct HistoryRow: View {
 
     private func thumbnail(_ url: URL) -> some View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
-        return Thumbnail(url: url, fills: true)
+        return Thumbnail(url: url, size: DS.Size.thumbnail)
             .frame(width: DS.Size.thumbnail.width, height: DS.Size.thumbnail.height)
             .background(DS.Palette.field)
             .clipShape(shape)
