@@ -18,7 +18,7 @@ extension Mark.Tool {
         case .rect: return "rectangle"
         case .oval: return "circle"
         case .pen: return "pencil"
-        case .text: return "textformat"
+        case .text: return "t.square"
         case .mosaic: return "checkerboard.rectangle"
         }
     }

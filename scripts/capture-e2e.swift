@@ -194,6 +194,7 @@ for character in "a--b" {
     let units = Array(String(character).utf16)
     for down in [true, false] {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+        event?.flags = []
         event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         event?.post(tap: .cghidEventTap)
     }
@@ -213,10 +214,48 @@ if let picture = copied() {
           picture.pixelsWide == Int(500 * scale) && picture.pixelsHigh == Int(400 * scale), "\(picture.pixelsWide) x \(picture.pixelsHigh)")
     let line = color(picture, Int(200 * scale), Int(60 * scale))
     check("the box is in the picture", line[0] > 170 && line[1] < 130, "\(line)")
+    let red = (100..<170).reduce(0) { sum, x in sum + (240..<275).filter { y in
+        let p = color(picture, Int(CGFloat(x) * scale), Int(CGFloat(y) * scale))
+        return p[0] > 170 && p[1] < 130
+    }.count }
+    check("the text is in the picture", red > 40, "\(red) red pixels")
 }
 let history = (try? Data(contentsOf: support.appendingPathComponent("History/index.json")))
     .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
 check("the picture is in the history", history.first?["kind"] as? String == "image", "\(history)")
+
+// MARK: Save and share
+
+func savedFiles() -> [URL] {
+    ["Documents", "Desktop", "Downloads"].flatMap { folder in
+        (try? FileManager.default.contentsOfDirectory(at: .homeDirectory.appendingPathComponent(folder), includingPropertiesForKeys: nil)) ?? []
+    }.filter { $0.pathExtension == "png" && $0.lastPathComponent.hasPrefix("截图") }
+}
+
+key(0, [.maskCommand, .maskShift])
+wait { cover() != nil }
+pause(0.4)
+drag(CGPoint(x: 150, y: 250), CGPoint(x: 450, y: 450))
+clickOn("分享")
+pause(1.5)
+shoot("share")
+key(53)
+pause(0.6)
+check("closing the share menu keeps the screenshot", cover() != nil)
+clickOn("保存为文件")
+check("saving makes way for the file dialog", wait { cover() == nil })
+pause(2)
+shoot("save")
+key(53)
+check("cancelling the dialog brings the screenshot back", wait { cover() != nil })
+clickOn("保存为文件")
+pause(2.5)
+key(36)
+check("the file is saved", wait { savedFiles().count == 1 }, "\(savedFiles())")
+check("and the screenshot ends", wait { cover() == nil })
+window.makeKeyAndOrderFront(nil)
+NSApp.activate(ignoringOtherApps: true)
+pause(0.5)
 
 // MARK: Pin
 

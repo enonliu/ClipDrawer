@@ -22,21 +22,16 @@ final class PinnedImage {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.isMovableByWindowBackground = true
         panel.hasShadow = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.contentView = DraggableHost(rootView: PinnedImageView(image: image, copy: copy, save: save) { [weak self] in self?.close() })
+        panel.contentView = NSHostingView(rootView: PinnedImageView(image: image, copy: copy, save: save) { [weak self] in self?.close() })
         panel.setFrame(frame, display: true)
     }
 
     private func close() {
         panel.orderOut(nil)
         Self.open.removeAll { $0 === self }
-    }
-
-    private final class DraggableHost: NSHostingView<PinnedImageView> {
-        override var mouseDownCanMoveWindow: Bool { true }
     }
 }
 
@@ -49,6 +44,9 @@ private struct PinnedImageView: View {
 
     var body: some View {
         Image(nsImage: image).resizable()
+            .gesture(WindowDragGesture())
+            // The first drag moves it too, whichever app is in use.
+            .allowsWindowActivationEvents(true)
             .overlay(Rectangle().strokeBorder(.gray.opacity(0.5)))
             .overlay(alignment: .topTrailing) {
                 if hovering {
