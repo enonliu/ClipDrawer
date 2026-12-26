@@ -4,7 +4,7 @@
 
 ## 安装
 
-1. 从 GitHub Actions 的构建结果里下载 `ClipDrawer`，解压后把 `ClipDrawer.app` 拖进“应用程序”。
+1. 从仓库的 Releases 页面下载草稿“ClipDrawer 试用版”里的 `ClipDrawer.zip`，解压后把 `ClipDrawer.app` 拖进“应用程序”。
 2. 第一次打开会被 macOS 拦下，因为应用没有 Apple 开发者签名。到“系统设置 > 隐私与安全性”，在页面下方点“仍要打开”。
 
 ## 数据放在哪里

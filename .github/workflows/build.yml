@@ -35,3 +35,20 @@ jobs:
           name: snapshots
           path: snapshots
           if-no-files-found: ignore
+
+  # Keeps the latest build as a draft release, visible only to people who can write to the repository.
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v6
+      - run: |
+          (cd snapshots && zip -qr ../snapshots.zip .)
+          gh release view preview > /dev/null 2>&1 ||
+            gh release create preview --draft --prerelease --title "ClipDrawer 试用版" --notes "每次构建自动更新。"
+          gh release upload preview ClipDrawer/ClipDrawer.zip snapshots.zip --clobber

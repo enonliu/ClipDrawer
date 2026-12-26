@@ -117,9 +117,9 @@ public final class AppModel: ObservableObject {
         if scanning { rescan = true; return }
         scanning = true
         let folder = folder, started = generation
-        scanner.async {
+        scanner.async { [weak self] in
             let contents = Contents.scan(folder)
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.finishScan(contents, started: started) }
             }
         }
