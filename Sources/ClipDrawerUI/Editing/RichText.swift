@@ -79,14 +79,13 @@ public final class TextEditSession: ObservableObject {
         source = [item.sourceName.map { "来自 \($0)" }, DateLabel.ago(item.copiedAt, now: Date())]
             .compactMap { $0 }.joined(separator: " · ")
         initial = content
-        scroll = NSTextView.scrollableTextView()
+        scroll = FocusingTextView.inScrollView()
         view = scroll.documentView as! NSTextView
         view.isRichText = true
         view.importsGraphics = false
         view.allowsUndo = true
         // Shows colors chosen for a white page legibly in the dark theme, without changing them.
         view.usesAdaptiveColorMappingForDarkAppearance = true
-        view.keepTypingVerbatim()
         view.textStorage?.setAttributedString(content)
         if content.length == 0 { view.typingAttributes = [.font: RichText.baseFont] }
     }

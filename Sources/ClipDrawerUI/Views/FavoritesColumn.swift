@@ -148,7 +148,8 @@ struct InlineField: View {
             .textFieldStyle(.roundedBorder)
             .focused($focused)
             .onAppear {
-                focused = true
+                // Asked for while appearing, focus can end up in the search field instead.
+                DispatchQueue.main.async { focused = true }
                 InlineEditing.begin(id) { end(nil) }
             }
             .onDisappear { InlineEditing.end(id) }

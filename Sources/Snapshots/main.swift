@@ -15,7 +15,7 @@ func samplePNG(_ color: NSColor, _ label: String) -> Data {
 }
 
 @MainActor
-func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = nil, to url: URL) throws {
+func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = nil, onScreen: Bool = false, to url: URL) throws {
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                           backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
@@ -31,6 +31,16 @@ func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = n
     let end = Date().addingTimeInterval(1.5)
     while Date() < end {
         if let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
+    }
+    if onScreen {
+        // Colors adapted to the dark theme are applied when compositing, so only the screen has them.
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", url.path]
+        try capture.run()
+        capture.waitUntilExit()
+        window.orderOut(nil)
+        return
     }
     let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
     host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -106,7 +116,8 @@ func main() throws {
     try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
     if let item = model.history.first(where: { $0.kind == .text }) {
         model.edit(item)
-        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("text-edit.png"))
+        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, onScreen: true,
+                   to: output.appendingPathComponent("text-edit.png"))
         model.finishTextEdit()
     }
     if let item = model.history.first(where: { $0.kind == .image }) {

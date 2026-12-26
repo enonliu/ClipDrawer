@@ -158,7 +158,7 @@ struct AnnotationView: View {
             .foregroundStyle(Color(nsColor: session.color))
             .focused($textFocused)
             .onAppear {
-                textFocused = true
+                DispatchQueue.main.async { textFocused = true }
                 InlineEditing.begin(typingID) { session.undo() }
             }
             .onDisappear { InlineEditing.end(typingID) }

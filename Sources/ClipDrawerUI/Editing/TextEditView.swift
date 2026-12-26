@@ -146,14 +146,9 @@ private struct RichTextEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = session.scroll, view = session.view
-        scroll.drawsBackground = false
-        scroll.scrollerStyle = .overlay
-        scroll.autohidesScrollers = true
         view.delegate = context.coordinator
-        view.drawsBackground = false
         view.insertionPointColor = NSColor(DS.Palette.amber)
         view.textContainerInset = NSSize(width: 15, height: 14)
-        DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
         return scroll
     }
 
