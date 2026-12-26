@@ -183,6 +183,24 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Todo.title(from: "  买牛奶\n\n 和\t面包 "), "买牛奶 和 面包")
     }
 
+    func testOnlyRealEditsChangeTheEditTime() throws {
+        var todo = Todo(title: "a", order: 1, createdAt: Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(todo.lastEdited, todo.createdAt)
+        let later = Date(timeIntervalSince1970: 200)
+        todo.edit(at: later) { $0.title = "a"; $0.order = 2; $0.doneAt = later }
+        XCTAssertNil(todo.editedAt)
+        todo.edit(at: later) { $0.move(to: .waiting, today: "2026-12-26") }
+        XCTAssertEqual(todo.lastEdited, later)
+    }
+
+    func testTodoFilesWithoutAnEditTimeStillLoad() throws {
+        let old = """
+        {"id":"\(UUID().uuidString)","title":"a","group":"inbox","order":1,"createdAt":"2026-12-26T10:00:00Z"}
+        """
+        let todo = try JSON.decode(Todo.self, from: Data(old.utf8))
+        XCTAssertEqual(todo.lastEdited, todo.createdAt)
+    }
+
     func testDayRoundTrip() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!

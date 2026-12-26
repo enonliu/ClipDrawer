@@ -63,6 +63,15 @@ enum DateLabel {
         now.timeIntervalSince(date) < 60 ? "刚刚" : relative.localizedString(for: date, relativeTo: now)
     }
 
+    static func edited(_ date: Date, now: Date) -> String {
+        if now.timeIntervalSince(date) < 60 { return "刚刚编辑" }
+        let clock = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let time = String(format: "%02d:%02d", clock.hour ?? 0, clock.minute ?? 0)
+        let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
+        let year = sameYear ? "" : "\(Calendar.current.component(.year, from: date))年"
+        return "编辑于 \(year)\(day(date)) \(time)"
+    }
+
     static func day(_ date: Date) -> String {
         if Calendar.current.isDateInToday(date) { return "今天" }
         if Calendar.current.isDateInYesterday(date) { return "昨天" }
