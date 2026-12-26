@@ -87,6 +87,8 @@ func type(_ text: String) {
         let units = Array(String(character).utf16)
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+            // Otherwise the ⌘ of an earlier shortcut sticks to it.
+            event?.flags = []
             event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
             post(event)
         }
@@ -398,6 +400,28 @@ for round in 1...6 {
     let color = image?.colorAt(x: image!.pixelsWide / 50, y: image!.pixelsHigh / 2)
     // The desktop on CI is black, the dark drawer is a visible gray.
     check("launch \(round) shows the drawer", (color?.greenComponent ?? 0) > 0.05, "\(String(describing: color)) row \(String(describing: row))")
+}
+
+// TEMPORARY: which clicks reach the menu bar icon
+for up in [false, true] {
+    NSRunningApplication(processIdentifier: pid)?.terminate()
+    let old = pid
+    wait { kill(old, 0) != 0 }
+    defaults.set(up, forKey: "tmpUp"); defaults.synchronize()
+    launch(); pause(2)
+    let bar = attribute(AXUIElementCreateApplication(pid), "AXExtrasMenuBar") as! AXUIElement
+    let item = (attribute(bar, kAXChildrenAttribute) as! [AXUIElement])[0]
+    let place = find("ClipDrawer", in: bar)!
+    let p = CGPoint(x: place.midX, y: place.midY)
+    for hold in [0.05, 0.4] {
+        move(p); mouse(.leftMouseDown, p); pause(hold); mouse(.leftMouseUp, p)
+        print("      up=\(up) hold=\(hold) opens=\(wait(1.5) { drawer() != nil })")
+        key(escape); wait { drawer() == nil }
+    }
+    let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+    print("      up=\(up) press=\(result.rawValue) opens=\(wait(1.5) { drawer() != nil }) frame=\(place)")
+    shoot("icon-\(up)")
+    key(escape); wait { drawer() == nil }
 }
 
 print(failures == 0 ? "All passed." : "\(failures) failed.")
