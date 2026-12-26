@@ -155,7 +155,7 @@ public final class AppModel: ObservableObject {
     public func record(_ payload: ClipPayload) {
         attempt("记录剪贴板") { try historyStore.add(payload) }
         history = historyStore.items
-        if payload.kind == .image { FreedMemory.returnSoon() }
+        if payload.kind == .image || (payload.text?.utf8.count ?? 0) > 100_000 { FreedMemory.returnSoon() }
     }
 
     /// Keeps a screenshot like any copied picture, and copies it.

@@ -229,7 +229,8 @@ final class PasteboardMonitor {
 
     func start() {
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.check() }
+            // Without events AppKit does not empty its own pool, and a copy elsewhere brings none.
+            MainActor.assumeIsolated { autoreleasepool { self?.check() } }
         }
         timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
@@ -245,15 +246,17 @@ final class PasteboardMonitor {
         // The drawer takes the keyboard without becoming the frontmost app.
         let app = NSApplication.shared.keyWindow is DrawerPanel
             ? NSRunningApplication.current : NSWorkspace.shared.frontmostApplication
-        guard let raw = autoreleasepool(invoking: { RawClip.read(pasteboard) }) else { return }
+        guard let raw = RawClip.read(pasteboard) else { return }
         let bundleID = app?.bundleIdentifier, name = app?.localizedName
         // One serial queue keeps copies in the order they were made.
         converter.async { [weak self] in
-            guard var payload = raw.payload() else { return }
-            payload.sourceBundleID = bundleID
-            payload.sourceName = name
-            let finished = payload
-            DispatchQueue.main.async { self?.onCopy(finished) }
+            autoreleasepool {
+                guard var payload = raw.payload() else { return }
+                payload.sourceBundleID = bundleID
+                payload.sourceName = name
+                let finished = payload
+                DispatchQueue.main.async { autoreleasepool { self?.onCopy(finished) } }
+            }
         }
     }
 }
