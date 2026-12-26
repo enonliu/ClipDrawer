@@ -39,6 +39,13 @@ final class DrawerPanel: NSPanel {
     var acceptsKeyboard = true
     override var canBecomeKey: Bool { acceptsKeyboard }
 
+    /// Text fields share one hidden text view, which has substitutions of its own.
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        let editor = super.fieldEditor(createFlag, for: object)
+        (editor as? NSTextView)?.keepTypingVerbatim()
+        return editor
+    }
+
     override func sendEvent(_ event: NSEvent) {
         // Escape first belongs to an input method that is composing text.
         if event.type == .keyDown, event.keyCode == 53,
@@ -51,6 +58,7 @@ final class DrawerPanel: NSPanel {
 
     /// The menu bar shows another app's menus, so the editing shortcuts are handled here.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased()
         let action: Selector?
@@ -63,7 +71,7 @@ final class DrawerPanel: NSPanel {
         case ([.command, .shift], "z"): action = Selector(("redo:"))
         default: action = nil
         }
-        if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
-        return super.performKeyEquivalent(with: event)
+        guard let action else { return false }
+        return NSApp.sendAction(action, to: nil, from: self)
     }
 }

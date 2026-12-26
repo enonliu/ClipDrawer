@@ -12,6 +12,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var subscriptions: Set<AnyCancellable> = []
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        VerbatimTyping.registerForApp()
         let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer", isDirectory: true)
         do {
             model = try AppModel(settings: AppSettings(), supportDirectory: support)
@@ -45,7 +46,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    public func applicationWillTerminate(_ notification: Notification) { model?.saveNote() }
+    public func applicationWillTerminate(_ notification: Notification) { model?.drawerWillClose() }
 
     private func showStatusItem(_ visible: Bool) {
         if !visible {

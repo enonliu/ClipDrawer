@@ -1,0 +1,237 @@
+import AppKit
+import ClipDrawerCore
+import ImageIO
+import UniformTypeIdentifiers
+
+struct Mark: Equatable {
+    enum Tool: String, CaseIterable, Identifiable {
+        case arrow, rect, oval, text, mosaic
+        var id: String { rawValue }
+    }
+
+    var tool: Tool
+    /// Image pixels, measured from the top left corner.
+    var start: CGPoint
+    var end: CGPoint
+    var color: NSColor
+    /// Line width, or font size for text, in image pixels.
+    var size: CGFloat
+    var text = ""
+
+    var rect: CGRect {
+        CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
+    }
+
+    /// Draws into a context whose origin is the top left corner of the image.
+    func draw(in context: CGContext, mosaic: Mosaic) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setStrokeColor(color.cgColor)
+        context.setLineWidth(size)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        switch tool {
+        case .rect: context.stroke(rect)
+        case .oval: context.strokeEllipse(in: rect)
+        case .arrow:
+            let angle = atan2(end.y - start.y, end.x - start.x)
+            let head = min(size * 5, max(hypot(end.x - start.x, end.y - start.y) * 0.6, size))
+            func corner(_ turn: CGFloat) -> CGPoint {
+                CGPoint(x: end.x - head * cos(angle + turn), y: end.y - head * sin(angle + turn))
+            }
+            context.move(to: start)
+            context.addLine(to: end)
+            context.move(to: corner(0.5))
+            context.addLine(to: end)
+            context.addLine(to: corner(-0.5))
+            context.strokePath()
+        case .text:
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            (text as NSString).draw(at: start, withAttributes: Self.textAttributes(size: size, color: color))
+            NSGraphicsContext.restoreGraphicsState()
+        case .mosaic: mosaic.draw(over: rect, in: context)
+        }
+    }
+
+    static func textAttributes(size: CGFloat, color: NSColor) -> [NSAttributedString.Key: Any] {
+        [.font: NSFont.systemFont(ofSize: size, weight: .bold), .foregroundColor: color]
+    }
+}
+
+/// The whole image as a grid of flat color cells. A mosaic mark shows the cells it touches.
+struct Mosaic {
+    let cell: CGFloat
+    private let columns: Int
+    private let rows: Int
+    private let colors: [CGColor]
+    private let size: CGSize
+
+    init(_ image: CGImage) {
+        let size = CGSize(width: image.width, height: image.height)
+        let cell = max(16, (max(size.width, size.height) / 60).rounded())
+        let columns = Int((size.width / cell).rounded(.up)), rows = Int((size.height / cell).rounded(.up))
+        var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
+        pixels.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: columns, height: rows, bitsPerComponent: 8,
+                                    bytesPerRow: columns * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.interpolationQuality = .high
+            let height = size.height / cell
+            context?.draw(image, in: CGRect(x: 0, y: CGFloat(rows) - height, width: size.width / cell, height: height))
+        }
+        // Exact averages can be matched against rendered text to guess it. Noise spoils that.
+        var cells: [CGColor] = []
+        for index in 0..<(columns * rows) {
+            let shift = CGFloat.random(in: -0.06...0.06)
+            func part(_ offset: Int) -> CGFloat {
+                let value = CGFloat(pixels[index * 4 + offset]) / 255 + shift
+                return min(max(value, 0), 1)
+            }
+            // Cells are opaque, so nothing below shows through.
+            cells.append(CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1))
+        }
+        self.size = size
+        self.cell = cell
+        self.columns = columns
+        self.rows = rows
+        colors = cells
+    }
+
+    func draw(over rect: CGRect, in context: CGContext) {
+        let area = rect.intersection(CGRect(origin: .zero, size: size))
+        guard !area.isNull, area.width > 0, area.height > 0 else { return }
+        context.setShouldAntialias(false)
+        let lastColumn = min(Int(((area.maxX - 0.001) / cell).rounded(.down)), columns - 1)
+        let lastRow = min(Int(((area.maxY - 0.001) / cell).rounded(.down)), rows - 1)
+        for row in Int(area.minY / cell)...max(lastRow, Int(area.minY / cell)) {
+            for column in Int(area.minX / cell)...max(lastColumn, Int(area.minX / cell)) {
+                context.setFillColor(colors[row * columns + column])
+                context.fill(CGRect(x: CGFloat(column) * cell, y: CGFloat(row) * cell, width: cell, height: cell))
+            }
+        }
+    }
+}
+
+@MainActor
+public final class AnnotationSession: ObservableObject {
+    static let colors: [(name: String, color: NSColor)] = [
+        ("红", rgb(0xE5383B)), ("橙", rgb(0xF28C18)), ("黄", rgb(0xF6D13A)),
+        ("蓝", rgb(0x2E6FE8)), ("黑", rgb(0x1B1C1F)), ("白", rgb(0xFFFFFF)),
+    ]
+
+    private static func rgb(_ hex: Int) -> NSColor {
+        let red = CGFloat((hex >> 16) & 255), green = CGFloat((hex >> 8) & 255), blue = CGFloat(hex & 255)
+        return NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
+    }
+
+    static let widths: [(name: String, points: CGFloat)] = [("细", 2), ("中", 4), ("粗", 7)]
+    static let fontPoints: CGFloat = 22
+
+    let item: ClipItem
+    let image: CGImage
+    let mosaic: Mosaic
+    private let dpi: Double?
+
+    @Published private(set) var marks: [Mark] = []
+    @Published private(set) var drawing: Mark?
+    /// Where text is being typed, in image pixels.
+    @Published private(set) var typing: Mark?
+    @Published var typed = ""
+    @Published var tool = Mark.Tool.arrow { didSet { commitText() } }
+    @Published var colorIndex = 0
+    @Published var widthIndex = 1
+
+    var color: NSColor { Self.colors[colorIndex].color }
+    var size: CGSize { CGSize(width: image.width, height: image.height) }
+
+    init?(item: ClipItem, url: URL) {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int,
+              // Full size, turned the right way up.
+              let image = Images.thumbnail(url, maxPixels: max(width, height)) else { return nil }
+        self.item = item
+        self.image = image
+        mosaic = Mosaic(image)
+        dpi = info[kCGImagePropertyDPIWidth] as? Double
+    }
+
+    /// `scale` is image pixels per point on screen, so marks look the same size on any image.
+    func press(at point: CGPoint, scale: CGFloat) {
+        if tool == .text {
+            commitText()
+            typing = Mark(tool: .text, start: point, end: point, color: color, size: Self.fontPoints * scale)
+        } else {
+            drawing = Mark(tool: tool, start: point, end: point, color: color, size: Self.widths[widthIndex].points * scale)
+        }
+    }
+
+    func drag(to point: CGPoint) {
+        drawing?.end = CGPoint(x: min(max(point.x, 0), size.width), y: min(max(point.y, 0), size.height))
+    }
+
+    func release(scale: CGFloat) {
+        guard let mark = drawing else { return }
+        drawing = nil
+        // A plain click leaves nothing behind.
+        if mark.rect.width + mark.rect.height > 6 * scale { marks.append(mark) }
+    }
+
+    func commitText() {
+        guard var mark = typing else { return }
+        mark.text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        mark.color = color
+        typing = nil
+        typed = ""
+        if !mark.text.isEmpty { marks.append(mark) }
+    }
+
+    func undo() {
+        if typing != nil {
+            typing = nil
+            typed = ""
+        } else if !marks.isEmpty {
+            marks.removeLast()
+        }
+    }
+
+    /// One of each tool, for the interface snapshots.
+    public func addSamples() {
+        let w = size.width, h = size.height
+        func add(_ tool: Mark.Tool, _ from: CGPoint, _ to: CGPoint, size: CGFloat = 4, text: String = "") {
+            marks.append(Mark(tool: tool, start: from, end: to, color: color, size: size, text: text))
+        }
+        add(.mosaic, CGPoint(x: w * 0.05, y: h * 0.4), CGPoint(x: w * 0.3, y: h * 0.6))
+        add(.rect, CGPoint(x: w * 0.6, y: h * 0.1), CGPoint(x: w * 0.9, y: h * 0.35))
+        add(.oval, CGPoint(x: w * 0.6, y: h * 0.65), CGPoint(x: w * 0.9, y: h * 0.9))
+        add(.arrow, CGPoint(x: w * 0.4, y: h * 0.8), CGPoint(x: w * 0.58, y: h * 0.3))
+        add(.text, CGPoint(x: w * 0.1, y: h * 0.08), .zero, size: h * 0.1, text: "这里下降")
+    }
+
+    /// Mosaics first: they hide the image, never the marks made on it.
+    static func draw(_ marks: [Mark], mosaic: Mosaic, in context: CGContext) {
+        for mark in marks where mark.tool == .mosaic { mark.draw(in: context, mosaic: mosaic) }
+        for mark in marks where mark.tool != .mosaic { mark.draw(in: context, mosaic: mosaic) }
+    }
+
+    func export() -> ClipPayload? {
+        let space = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
+            ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        Self.draw(marks, mosaic: mosaic, in: context)
+        let output = NSMutableData()
+        guard let result = context.makeImage(),
+              let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        let properties: [CFString: Any] = dpi.map { [kCGImagePropertyDPIWidth: $0, kCGImagePropertyDPIHeight: $0] } ?? [:]
+        CGImageDestinationAddImage(destination, result, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return ClipPayload(png: output as Data, width: image.width, height: image.height)
+    }
+}

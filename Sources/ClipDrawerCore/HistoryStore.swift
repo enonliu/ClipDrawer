@@ -7,7 +7,7 @@ public final class HistoryStore {
     public let directory: URL
     public private(set) var limit: Int
 
-    private static let extensions = ["rtf", "html", "png"]
+    private static let extensions = ["rtf", "html", "png", "original.rtf", "original.html"]
     private var indexURL: URL { directory.appendingPathComponent("index.json") }
 
     public init(directory: URL, limit: Int) throws {
@@ -40,6 +40,9 @@ public final class HistoryStore {
         try write(payload.rtf, for: item.id, ext: "rtf")
         try write(payload.html, for: item.id, ext: "html")
         try write(payload.png, for: item.id, ext: "png")
+        // Copied afresh, so an earlier edit of the same entry no longer has an original.
+        try write(nil, for: item.id, ext: "original.rtf")
+        try write(nil, for: item.id, ext: "original.html")
         items.removeAll { $0.id == item.id }
         items.insert(item, at: 0)
         try trim()
@@ -53,6 +56,37 @@ public final class HistoryStore {
         var item = items.remove(at: index)
         item.copiedAt = date
         items.insert(item, at: 0)
+        try save()
+    }
+
+    /// Replaces the text of an entry in place. The first edit keeps what was copied.
+    public func edit(_ id: UUID, text: String, rtf: Data?, html: Data?) throws {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        if items[index].originalText == nil {
+            try write(data(id, ext: "rtf"), for: id, ext: "original.rtf")
+            try write(data(id, ext: "html"), for: id, ext: "original.html")
+            items[index].originalText = items[index].text ?? ""
+        }
+        try setText(text, rtf: rtf, html: html, at: index)
+    }
+
+    public func restoreOriginal(_ id: UUID) throws {
+        guard let index = items.firstIndex(where: { $0.id == id }), let text = items[index].originalText else { return }
+        try setText(text, rtf: data(id, ext: "original.rtf"), html: data(id, ext: "original.html"), at: index)
+        items[index].originalText = nil
+        try write(nil, for: id, ext: "original.rtf")
+        try write(nil, for: id, ext: "original.html")
+        try save()
+    }
+
+    private func setText(_ text: String, rtf: Data?, html: Data?, at index: Int) throws {
+        let id = items[index].id
+        try write(rtf, for: id, ext: "rtf")
+        try write(html, for: id, ext: "html")
+        items[index].text = text
+        items[index].hasRTF = rtf != nil
+        items[index].hasHTML = html != nil
+        items[index].fingerprint = ClipPayload(text: text).fingerprint
         try save()
     }
 
@@ -86,10 +120,16 @@ public final class HistoryStore {
     }
 
     public func removeAll() throws {
-        let ids = items.map(\.id)
         items = []
         try save()
-        ids.forEach(removeFiles)
+        // Also what an unreadable index left behind: it may hold passwords.
+        for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) {
+            let isBlob = UUID(uuidString: String(name.prefix(36))) != nil
+                && Self.extensions.contains { name.dropFirst(36) == ".\($0)" }
+            if isBlob || name.hasPrefix("index-unreadable-") {
+                try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            }
+        }
     }
 
     public func setLimit(_ newLimit: Int) throws {

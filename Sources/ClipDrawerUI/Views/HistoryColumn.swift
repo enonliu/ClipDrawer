@@ -9,8 +9,16 @@ struct HistoryColumn: View {
     private var items: [ClipItem] { model.history.filter { $0.matches(query) } }
 
     var body: some View {
+        if let session = model.textEdit {
+            TextEditView(model: model, session: session).id(ObjectIdentifier(session))
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         let now = Date()
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             ColumnHeader(title: "剪贴板历史", count: model.history.count) {
                 SearchField(prompt: "搜索历史", text: $query).frame(maxWidth: 172)
                 Menu {
@@ -58,8 +66,10 @@ private struct HistoryRow: View {
                 if hovering {
                     ActionCluster {
                         if item.kind == .text {
+                            TextAction(title: "编辑") { model.edit(item) }
                             IconButton("checkmark.circle", help: "转为待办") { animate { model.addTodo(from: item) } }
                         }
+                        if model.imageURL(item) != nil { TextAction(title: "标注") { model.annotate(item) } }
                         IconButton("trash", help: "删除") { animate { model.delete(item) } }
                     }
                     .padding(.trailing, DS.Space.s)
@@ -73,6 +83,8 @@ private struct HistoryRow: View {
             if model.canFavorite(item) {
                 Button(model.isFavorite(item) ? "取消收藏" : "收藏") { toggleFavorite() }
             }
+            if item.kind == .text { Button("编辑") { model.edit(item) } }
+            if model.imageURL(item) != nil { Button("标注") { model.annotate(item) } }
             if item.kind == .text { Button("转为待办") { animate { model.addTodo(from: item) } } }
             Divider()
             Button("删除", role: .destructive) { animate { model.delete(item) } }

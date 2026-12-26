@@ -15,7 +15,7 @@ func samplePNG(_ color: NSColor, _ label: String) -> Data {
 }
 
 @MainActor
-func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = nil, to url: URL) throws {
+func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = nil, onScreen: Bool = false, to url: URL) throws {
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                           backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
@@ -32,10 +32,23 @@ func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = n
     while Date() < end {
         if let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
     }
+    defer {
+        window.orderOut(nil)
+        // A view left alive would keep following the model and take the shared text editor away from the next one.
+        window.contentView = nil
+    }
+    if onScreen {
+        // The text view adapts copied colors to the dark theme itself, so look at the real result.
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", url.path]
+        try capture.run()
+        capture.waitUntilExit()
+        return
+    }
     let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
     host.cacheDisplay(in: host.bounds, to: bitmap)
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
-    window.orderOut(nil)
 }
 
 @MainActor
@@ -104,6 +117,20 @@ func main() throws {
     }
     if let report = model.todos.first(where: { $0.title == "看一下新的显示器" }) { model.setDone(report, true) }
     try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
+    if let item = model.history.first(where: { $0.kind == .text }) {
+        model.edit(item)
+        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, onScreen: true,
+                   to: output.appendingPathComponent("text-edit.png"))
+        model.finishTextEdit()
+    }
+    if let item = model.history.first(where: { $0.kind == .image }) {
+        model.annotate(item)
+        model.annotation?.addSamples()
+        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("annotate.png"))
+        model.finishAnnotation()
+        try FileManager.default.copyItem(at: model.imageURL(model.history[0])!,
+                                         to: output.appendingPathComponent("annotated-result.png"))
+    }
     if let note = model.notes.first { model.open(note) }
     try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
                theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))

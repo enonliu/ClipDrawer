@@ -97,15 +97,11 @@ struct PlainTextEditor: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        scroll.scrollerStyle = .overlay
-        scroll.autohidesScrollers = true
+        let scroll = FocusingTextView.inScrollView()
         let view = scroll.documentView as! NSTextView
         view.delegate = context.coordinator
         view.isRichText = false
         view.allowsUndo = true
-        view.drawsBackground = false
         view.font = .systemFont(ofSize: 14)
         view.textColor = NSColor(DS.Palette.text)
         view.insertionPointColor = NSColor(DS.Palette.amber)
@@ -114,12 +110,7 @@ struct PlainTextEditor: NSViewRepresentable {
         paragraph.lineSpacing = 5
         view.defaultParagraphStyle = paragraph
         view.typingAttributes[.paragraphStyle] = paragraph
-        view.isAutomaticQuoteSubstitutionEnabled = false
-        view.isAutomaticDashSubstitutionEnabled = false
-        view.isAutomaticTextReplacementEnabled = false
-        view.isAutomaticSpellingCorrectionEnabled = false
         view.string = text
-        DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
         return scroll
     }
 

@@ -20,8 +20,12 @@ public struct RootView: View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
                 if let message = model.errorMessage { errorBar(message) }
-                columns(width: geometry.size.width)
-                bottomBar
+                if let annotation = model.annotation {
+                    AnnotationView(model: model, session: annotation).id(ObjectIdentifier(annotation))
+                } else {
+                    columns(width: geometry.size.width)
+                }
+                bottomBar(panelHeight: geometry.size.height)
             }
             .overlay(alignment: .bottom) {
                 if let step = model.undoable {
@@ -86,7 +90,7 @@ public struct RootView: View {
             }
     }
 
-    private var bottomBar: some View {
+    private func bottomBar(panelHeight: CGFloat) -> some View {
         ZStack {
             Color.clear
             Capsule().fill(DS.Palette.strongHover).frame(width: 44, height: 4)
@@ -101,7 +105,8 @@ public struct RootView: View {
         .pointerStyle(.rowResize)
         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
             .onChanged { drag in
-                let start = heightAtDragStart ?? settings.panelHeight
+                // The setting may be taller than this screen allows, so start from what is shown.
+                let start = heightAtDragStart ?? panelHeight
                 heightAtDragStart = start
                 settings.panelHeight = max(start + drag.translation.height, DrawerController.minHeight)
                 onResize()

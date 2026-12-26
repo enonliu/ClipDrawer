@@ -87,6 +87,8 @@ func type(_ text: String) {
         let units = Array(String(character).utf16)
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+            // Otherwise the ⌘ of an earlier shortcut still applies, and the text is not typed.
+            event?.flags = []
             event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
             post(event)
         }
