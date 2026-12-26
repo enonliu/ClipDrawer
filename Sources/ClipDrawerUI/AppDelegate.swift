@@ -67,7 +67,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func statusItemClicked() {
-        if let file = fopen("/tmp/clipdebug", "a") { fputs("clicked now=\(ProcessInfo.processInfo.systemUptime) event=\(NSApp.currentEvent?.timestamp ?? 0)\n", file); fclose(file) }
         guard NSApp.currentEvent?.type == .rightMouseDown else { drawer.toggle(); return }
         drawer.close()
         let menu = NSMenu()
