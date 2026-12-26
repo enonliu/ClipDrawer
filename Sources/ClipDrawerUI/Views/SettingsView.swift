@@ -7,6 +7,7 @@ public struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var pasteboardStatus = Self.currentPasteboardStatus
+    @State private var canCapture = ScreenCapture.isAllowed
     @State private var message: String?
 
     public init(model: AppModel) {
@@ -35,6 +36,19 @@ public struct SettingsView: View {
                     ForEach(AppSettings.historyLimits, id: \.self) { Text("\($0) 条").tag($0) }
                 }
                 .onChange(of: settings.historyLimit) { model.applyHistoryLimit() }
+            }
+            Section("截图") {
+                ShortcutPicker(settings: settings)
+                if let problem = settings.captureShortcutProblem {
+                    Text(problem).font(.caption).foregroundStyle(.red)
+                }
+                LabeledContent("屏幕录制权限") {
+                    if canCapture {
+                        Text("已允许").foregroundStyle(.secondary)
+                    } else {
+                        Button("去系统设置打开…") { ScreenCapture.openSystemSettings() }
+                    }
+                }
             }
             Section("存储与同步") {
                 LabeledContent("笔记、待办和收藏") {
@@ -65,6 +79,7 @@ public struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             opensAtLogin = SMAppService.mainApp.status == .enabled
             pasteboardStatus = Self.currentPasteboardStatus
+            canCapture = ScreenCapture.isAllowed
         }
     }
 

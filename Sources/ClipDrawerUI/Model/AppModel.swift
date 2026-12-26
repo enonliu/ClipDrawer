@@ -157,6 +157,16 @@ public final class AppModel: ObservableObject {
         history = historyStore.items
     }
 
+    /// Keeps a screenshot like any copied picture, and copies it.
+    func addScreenshot(_ payload: ClipPayload) {
+        guard let png = payload.png else { return }
+        var payload = payload
+        payload.sourceBundleID = "com.enonliu.clipdrawer"
+        payload.sourceName = "截图"
+        record(payload)
+        PasteboardWriter.write(png: png, to: pasteboard)
+    }
+
     public func copy(_ item: ClipItem) {
         switch item.kind {
         case .text:
@@ -286,8 +296,8 @@ public final class AppModel: ObservableObject {
             errorMessage = "生成标注图片失败。"
             return
         }
-        payload.sourceBundleID = session.item.sourceBundleID
-        payload.sourceName = session.item.sourceName
+        payload.sourceBundleID = session.item?.sourceBundleID
+        payload.sourceName = session.item?.sourceName
         record(payload)
         PasteboardWriter.write(png: payload.png!, to: pasteboard)
         annotation = nil

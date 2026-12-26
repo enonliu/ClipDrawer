@@ -1,0 +1,179 @@
+import AppKit
+import SwiftUI
+
+/// The part of a screen chosen for a screenshot, in points from the screen's top left corner.
+enum Selection {
+    enum Grip: CaseIterable {
+        case topLeft, top, topRight, left, right, bottomLeft, bottom, bottomRight
+
+        /// Where it sits on the frame, from 0 to 1.
+        var unit: CGPoint {
+            switch self {
+            case .topLeft: return CGPoint(x: 0, y: 0)
+            case .top: return CGPoint(x: 0.5, y: 0)
+            case .topRight: return CGPoint(x: 1, y: 0)
+            case .left: return CGPoint(x: 0, y: 0.5)
+            case .right: return CGPoint(x: 1, y: 0.5)
+            case .bottomLeft: return CGPoint(x: 0, y: 1)
+            case .bottom: return CGPoint(x: 0.5, y: 1)
+            case .bottomRight: return CGPoint(x: 1, y: 1)
+            }
+        }
+
+        var position: FrameResizePosition {
+            switch self {
+            case .topLeft: return .topLeading
+            case .top: return .top
+            case .topRight: return .topTrailing
+            case .left: return .leading
+            case .right: return .trailing
+            case .bottomLeft: return .bottomLeading
+            case .bottom: return .bottom
+            case .bottomRight: return .bottomTrailing
+            }
+        }
+
+        func point(in rect: CGRect) -> CGPoint {
+            CGPoint(x: rect.minX + rect.width * unit.x, y: rect.minY + rect.height * unit.y)
+        }
+    }
+
+    static let reach: CGFloat = 7
+
+    /// The corner or edge near a point. The whole edge can be dragged, not only its middle.
+    static func grip(at point: CGPoint, of rect: CGRect) -> Grip? {
+        guard rect.insetBy(dx: -reach, dy: -reach).contains(point) else { return nil }
+        // On a small selection the nearer side wins.
+        let left = abs(point.x - rect.minX), right = abs(point.x - rect.maxX)
+        let top = abs(point.y - rect.minY), bottom = abs(point.y - rect.maxY)
+        let x: CGFloat = min(left, right) > reach ? 0.5 : left < right ? 0 : 1
+        let y: CGFloat = min(top, bottom) > reach ? 0.5 : top < bottom ? 0 : 1
+        return Grip.allCases.first { $0.unit == CGPoint(x: x, y: y) }
+    }
+
+    /// Dragging an edge past the opposite one turns the selection over.
+    static func resized(_ rect: CGRect, _ grip: Grip, to point: CGPoint, in bounds: CGSize) -> CGRect {
+        let point = clamped(point, in: bounds)
+        var from = CGPoint(x: rect.minX, y: rect.minY), to = CGPoint(x: rect.maxX, y: rect.maxY)
+        if grip.unit.x == 0 { from.x = point.x } else if grip.unit.x == 1 { to.x = point.x }
+        if grip.unit.y == 0 { from.y = point.y } else if grip.unit.y == 1 { to.y = point.y }
+        return between(from, to)
+    }
+
+    static func moved(_ rect: CGRect, by offset: CGSize, in bounds: CGSize) -> CGRect {
+        CGRect(x: min(max(rect.minX + offset.width, 0), bounds.width - rect.width),
+               y: min(max(rect.minY + offset.height, 0), bounds.height - rect.height), width: rect.width, height: rect.height)
+    }
+
+    static func between(_ a: CGPoint, _ b: CGPoint) -> CGRect {
+        CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
+
+    static func clamped(_ point: CGPoint, in bounds: CGSize) -> CGPoint {
+        CGPoint(x: min(max(point.x, 0), bounds.width), y: min(max(point.y, 0), bounds.height))
+    }
+
+    /// Moves the edges onto whole pixels, so the picture is as sharp as the screen.
+    static func aligned(_ rect: CGRect, scale: CGFloat) -> CGRect {
+        func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+        return between(CGPoint(x: snap(rect.minX), y: snap(rect.minY)), CGPoint(x: snap(rect.maxX), y: snap(rect.maxY)))
+    }
+
+    /// Where the toolbar goes: under the selection, above it when there is no room, or else inside it.
+    static func toolbarOrigin(for rect: CGRect, size: CGSize, in bounds: CGSize) -> CGPoint {
+        let gap: CGFloat = 10
+        let x = min(max(rect.maxX - size.width, gap), max(bounds.width - size.width - gap, gap))
+        if rect.maxY + gap + size.height <= bounds.height - gap { return CGPoint(x: x, y: rect.maxY + gap) }
+        if rect.minY - gap - size.height >= gap { return CGPoint(x: x, y: rect.minY - gap - size.height) }
+        return CGPoint(x: x, y: min(rect.maxY, bounds.height) - gap - size.height)
+    }
+}
+
+/// One screen while a screenshot is being made: its frozen picture, the selection and the marks.
+@MainActor
+final class CaptureSession: ObservableObject {
+    enum Action { case scroll, save, pin, share, cancel, done }
+
+    private enum Dragging {
+        case new(CGPoint), move(CGRect, CGPoint), resize(CGRect, Selection.Grip)
+        /// Marks are there already, so a new selection would lose them.
+        case nothing
+    }
+
+    let image: CGImage
+    /// The screen in points.
+    let bounds: CGSize
+    let scale: CGFloat
+    @Published private(set) var selection: CGRect?
+    /// nil while the selection itself is dragged around.
+    @Published private(set) var tool: Mark.Tool?
+    /// The page under the selection is live and being scrolled.
+    @Published var isScrolling = false
+    @Published private(set) var isDragging = false
+    private(set) lazy var annotation = AnnotationSession(screen: image, scale: scale)
+    private var dragging: Dragging?
+
+    /// Called when a selection starts here, so that other screens drop theirs.
+    var onSelect: () -> Void = {}
+    var perform: (Action) -> Void = { _ in }
+
+    init(image: CGImage, bounds: CGSize) {
+        self.image = image
+        self.bounds = bounds
+        scale = CGFloat(image.width) / bounds.width
+    }
+
+    var selectionInPixels: CGRect? {
+        selection.map {
+            CGRect(x: ($0.minX * scale).rounded(), y: ($0.minY * scale).rounded(),
+                   width: ($0.width * scale).rounded(), height: ($0.height * scale).rounded())
+        }
+    }
+
+    func drag(from start: CGPoint, to point: CGPoint) {
+        if dragging == nil {
+            isDragging = true
+            if let selection, let grip = Selection.grip(at: start, of: selection) {
+                dragging = .resize(selection, grip)
+            } else if let selection, selection.contains(start) {
+                dragging = .move(selection, start)
+            } else if selection != nil, !annotation.marks.isEmpty {
+                dragging = .nothing
+            } else {
+                dragging = .new(start)
+                onSelect()
+            }
+        }
+        switch dragging {
+        case .new(let start):
+            select(Selection.between(Selection.clamped(start, in: bounds), Selection.clamped(point, in: bounds)))
+        case .move(let rect, let start):
+            select(Selection.moved(rect, by: CGSize(width: point.x - start.x, height: point.y - start.y), in: bounds))
+        case .resize(let rect, let grip): select(Selection.resized(rect, grip, to: point, in: bounds))
+        case .nothing, nil: break
+        }
+    }
+
+    func endDrag() {
+        dragging = nil
+        isDragging = false
+        // A plain click chooses nothing.
+        if let selection, selection.width < 4 || selection.height < 4 { deselect() }
+    }
+
+    func select(_ rect: CGRect) { selection = Selection.aligned(rect, scale: scale) }
+
+    func deselect() {
+        selection = nil
+        tool = nil
+    }
+
+    /// Choosing the tool in use again goes back to dragging the selection.
+    func choose(_ tool: Mark.Tool) {
+        annotation.commitText()
+        self.tool = self.tool == tool ? nil : tool
+        if let tool = self.tool { annotation.tool = tool }
+    }
+
+    func undo() { annotation.undo() }
+}

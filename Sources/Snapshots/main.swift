@@ -128,6 +128,17 @@ func main() throws {
         try FileManager.default.copyItem(at: model.imageURL(model.history[0])!,
                                          to: output.appendingPathComponent("annotated-result.png"))
     }
+    let screenSize = NSSize(width: 1200, height: 675)
+    let screenPicture = NSBitmapImageRep(data: samplePNG(.systemIndigo, "屏幕"))!.cgImage!
+    let screen = CGContext(data: nil, width: 2400, height: 1350, bitsPerComponent: 8, bytesPerRow: 0,
+                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    screen.draw(screenPicture, in: CGRect(x: 0, y: 0, width: 2400, height: 1350))
+    for (name, selection, drawing) in [("select", CGRect(x: 200, y: 120, width: 560, height: 320), false),
+                                       ("draw", CGRect(x: 60, y: 40, width: 1080, height: 500), true),
+                                       ("low", CGRect(x: 500, y: 300, width: 600, height: 365), true)] {
+        try render(CapturePreview.view(screen: screen.makeImage()!, size: screenSize, selection: selection, drawing: drawing),
+                   size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-\(name).png"))
+    }
     if let note = model.notes.first { model.open(note) }
     try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
                theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))

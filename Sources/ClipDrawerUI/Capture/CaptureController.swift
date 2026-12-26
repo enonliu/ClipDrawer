@@ -1,0 +1,328 @@
+import AppKit
+import Carbon.HIToolbox
+import ClipDrawerCore
+import Combine
+import ScreenCaptureKit
+import SwiftUI
+
+/// Covers a screen while a screenshot is made, above the menu bar and the Dock but below menus.
+final class CapturePanel: DrawerPanel {
+    /// Returns false to let the key go on, for example to a text field.
+    var onReturn: () -> Bool = { false }
+
+    override init() {
+        super.init()
+        level = NSWindow.Level(NSWindow.Level.statusBar.rawValue + 1)
+        appearance = NSAppearance(named: .darkAqua)
+    }
+
+    /// Would otherwise be pushed below the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode)), onReturn() { return }
+        super.sendEvent(event)
+    }
+}
+
+/// Runs a screenshot from the shortcut to the finished picture.
+@MainActor
+final class CaptureController {
+    private struct Cover {
+        let screen: NSScreen
+        let panel: CapturePanel
+        let session: CaptureSession
+    }
+
+    private struct Scrolling {
+        let capture: ScrollCapture
+        let bar: CapturePanel
+        let escape: HotKey?
+    }
+
+    var closeDrawer: () -> Void = {}
+    private let model: AppModel
+    private var hotKey: HotKey?
+    private var covers: [Cover] = []
+    private var scrolling: Scrolling?
+    private var isStarting = false
+    /// Kept until the next time, because the chosen service works after the covers are gone.
+    private var sharing: Sharing?
+    private var subscriptions: Set<AnyCancellable> = []
+
+    init(model: AppModel) { self.model = model }
+
+    func start() {
+        let settings = model.settings
+        settings.$captureShortcut.combineLatest(settings.$isRecordingShortcut)
+            .sink { [weak self] in self?.listen(for: $1 ? nil : $0) }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.end() } }.store(in: &subscriptions)
+    }
+
+    private func listen(for shortcut: Shortcut?) {
+        hotKey?.cancel()
+        hotKey = nil
+        model.settings.captureShortcutProblem = nil
+        guard let shortcut else { return }
+        hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) { [weak self] in self?.begin() }
+        if hotKey == nil {
+            model.settings.captureShortcutProblem = "\(shortcut.title) 已被其他应用占用，请换一个。"
+        } else if shortcut.isUsedBySystem {
+            model.settings.captureShortcutProblem = "macOS 自己也在用 \(shortcut.title)，建议换一个。"
+        }
+    }
+
+    // MARK: Starting and ending
+
+    func begin() {
+        guard covers.isEmpty, !isStarting else { return }
+        guard ScreenCapture.isAllowed else { askForPermission(); return }
+        isStarting = true
+        Task {
+            defer { isStarting = false }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                var pictures: [(NSScreen, CGImage)] = []
+                for screen in NSScreen.screens where content.displays.contains(where: { $0.displayID == ScreenCapture.displayID(screen) }) {
+                    pictures.append((screen, try await ScreenCapture.picture(of: screen, in: content)))
+                }
+                // After the pictures, so that the drawer itself can be in them.
+                closeDrawer()
+                show(pictures)
+            } catch {
+                explain("截图失败", error.localizedDescription)
+            }
+        }
+    }
+
+    private func show(_ pictures: [(NSScreen, CGImage)]) {
+        for (screen, image) in pictures {
+            let session = CaptureSession(image: image, bounds: screen.frame.size)
+            let panel = CapturePanel()
+            let host = NSHostingView(rootView: CaptureView(session: session))
+            host.sizingOptions = []
+            panel.contentView = host
+            panel.setFrame(screen.frame, display: true)
+            panel.onEscape = { [weak self] in self?.end() }
+            panel.onReturn = { [weak self, weak session] in
+                guard let session, session.selection != nil, session.annotation.typing == nil else { return false }
+                self?.perform(.done, session)
+                return true
+            }
+            session.onSelect = { [weak self, weak session] in
+                for cover in self?.covers ?? [] where cover.session !== session { cover.session.deselect() }
+            }
+            session.perform = { [weak self, weak session] action in
+                if let session { self?.perform(action, session) }
+            }
+            covers.append(Cover(screen: screen, panel: panel, session: session))
+            panel.orderFrontRegardless()
+        }
+        let mouse = NSEvent.mouseLocation
+        (covers.first { NSMouseInRect(mouse, $0.screen.frame, false) } ?? covers.first)?.panel.makeKey()
+    }
+
+    private func end() {
+        stopScrolling()
+        for cover in covers { cover.panel.orderOut(nil) }
+        covers = []
+    }
+
+    // MARK: Toolbar
+
+    private func perform(_ action: CaptureSession.Action, _ session: CaptureSession) {
+        guard let cover = covers.first(where: { $0.session === session }) else { return }
+        switch action {
+        case .cancel: end()
+        case .scroll: startScrolling(cover)
+        case .save, .pin, .share, .done:
+            session.annotation.commitText()
+            guard let selection = session.selection, let pixels = session.selectionInPixels,
+                  let payload = session.annotation.export(crop: pixels), let png = payload.png else {
+                end()
+                explain("截图失败", "没能生成图片。")
+                return
+            }
+            switch action {
+            case .done:
+                end()
+                model.addScreenshot(payload)
+            case .pin:
+                end()
+                pin(payload, png, at: Self.onScreen(selection, cover.screen))
+            case .share: share(png, from: cover)
+            default: save(png)
+            }
+        }
+    }
+
+    /// Hides the covers while the file dialog is open, and brings them back if it is cancelled.
+    private func save(_ png: Data) {
+        for cover in covers { cover.panel.orderOut(nil) }
+        if Self.saveFile(png) {
+            end()
+        } else {
+            for cover in covers { cover.panel.orderFrontRegardless() }
+            covers.first { $0.session.selection != nil }?.panel.makeKey()
+        }
+    }
+
+    private static func saveFile(_ png: Data) -> Bool {
+        let previous = NSWorkspace.shared.frontmostApplication
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = fileName()
+        NSApp.activate()
+        defer { if previous != .current { previous?.activate() } }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        do {
+            try png.write(to: url, options: .atomic)
+            return true
+        } catch {
+            NSAlert(error: error).runModal()
+            return false
+        }
+    }
+
+    static func fileName(_ date: Date = Date()) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return "截图 \(format.string(from: date)).png"
+    }
+
+    private func pin(_ payload: ClipPayload, _ png: Data, at frame: NSRect) {
+        PinnedImage.show(png, frame: frame, copy: { [weak model] in model?.addScreenshot(payload) },
+                         save: { _ = Self.saveFile(png) })
+    }
+
+    private func share(_ png: Data, from cover: Cover) {
+        guard let view = cover.panel.contentView else { return }
+        do {
+            let sharing = try Sharing(png) { [weak self] in self?.end() }
+            self.sharing = sharing
+            let mouse = view.convert(cover.panel.mouseLocationOutsideOfEventStream, from: nil)
+            sharing.show(at: NSRect(x: mouse.x - 1, y: mouse.y - 1, width: 2, height: 2), of: view)
+        } catch {
+            end()
+            explain("分享失败", error.localizedDescription)
+        }
+    }
+
+    // MARK: Scrolling
+
+    private func startScrolling(_ cover: Cover) {
+        guard scrolling == nil, let selection = cover.session.selection else { return }
+        let screen = cover.screen, scale = screen.backingScaleFactor
+        let capture = ScrollCapture(scale: scale)
+        let bar = CapturePanel()
+        bar.acceptsKeyboard = false
+        let host = NSHostingView(rootView: ScrollCaptureBar(capture: capture) { [weak self] in self?.endScrolling($0) })
+        host.sizingOptions = []
+        bar.contentView = host
+        let origin = Selection.toolbarOrigin(for: selection, size: ScrollCaptureBar.size, in: screen.frame.size)
+        bar.setFrame(Self.onScreen(CGRect(origin: origin, size: ScrollCaptureBar.size).insetBy(dx: -14, dy: -14), screen), display: true)
+
+        // The page below becomes live: it gets the scrolling, the clicks and the keyboard.
+        for cover in covers {
+            cover.session.isScrolling = true
+            cover.panel.ignoresMouseEvents = true
+            cover.panel.acceptsKeyboard = false
+            cover.panel.orderOut(nil)
+            cover.panel.orderFrontRegardless()
+        }
+        bar.orderFrontRegardless()
+        scrolling = Scrolling(capture: capture, bar: bar,
+                              escape: HotKey(keyCode: UInt16(kVK_Escape), modifiers: 0) { [weak self] in self?.end() })
+        var filter: SCContentFilter?
+        capture.start {
+            if filter == nil { filter = try await ScreenCapture.filterWithoutOurWindows(for: screen) }
+            return try await ScreenCapture.picture(filter!, of: selection, scale: scale)
+        }
+    }
+
+    private func endScrolling(_ action: CaptureSession.Action) {
+        guard let capture = scrolling?.capture else { return }
+        guard action != .cancel else { end(); return }
+        Task {
+            let payload = await capture.finish()
+            // Cancelled with Escape while the picture was being made.
+            guard scrolling?.capture === capture else { return }
+            end()
+            guard let payload, let png = payload.png else { explain("截图失败", "没能生成图片。"); return }
+            // Too much work to lose to a cancelled dialog: the picture is also kept in the history.
+            if action == .save, Self.saveFile(png) { return }
+            model.addScreenshot(payload)
+        }
+    }
+
+    private func stopScrolling() {
+        scrolling?.capture.stop()
+        scrolling?.escape?.cancel()
+        scrolling?.bar.orderOut(nil)
+        scrolling = nil
+    }
+
+    // MARK: Helpers
+
+    /// From points below the top left corner of a screen to AppKit's coordinates.
+    static func onScreen(_ rect: CGRect, _ screen: NSScreen) -> NSRect {
+        NSRect(x: screen.frame.minX + rect.minX, y: screen.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    private func askForPermission() {
+        // The first time macOS shows its own question.
+        let asked = "askedForScreenCapture"
+        guard UserDefaults.standard.bool(forKey: asked) else {
+            UserDefaults.standard.set(true, forKey: asked)
+            CGRequestScreenCaptureAccess()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "截图需要“屏幕录制”权限"
+        alert.informativeText = "请在“系统设置 > 隐私与安全性 > 录屏与系统录音”里打开 ClipDrawer，然后重新打开 ClipDrawer。\n\n如果开关已经是打开的，说明 ClipDrawer 更新过：请选中它，点“−”移除，再重新添加。"
+        alert.addButton(withTitle: "打开系统设置")
+        alert.addButton(withTitle: "取消")
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn { ScreenCapture.openSystemSettings() }
+    }
+
+    private func explain(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        NSApp.activate()
+        alert.runModal()
+    }
+}
+
+/// The system's share menu for one picture.
+@MainActor
+private final class Sharing: NSObject, NSSharingServicePickerDelegate {
+    private let picker: NSSharingServicePicker
+    private let onChoose: () -> Void
+
+    init(_ png: Data, onChoose: @escaping () -> Void) throws {
+        // Shared as a file, so it arrives with a name. The previous one is no longer needed.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ClipDrawer-Share", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(CaptureController.fileName())
+        try png.write(to: file)
+        picker = NSSharingServicePicker(items: [file])
+        self.onChoose = onChoose
+        super.init()
+        picker.delegate = self
+    }
+
+    func show(at rect: NSRect, of view: NSView) { picker.show(relativeTo: rect, of: view, preferredEdge: .minY) }
+
+    func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        // nil when the menu was dismissed: the screenshot goes on.
+        guard service != nil else { return }
+        // The service opens a window of its own, which the covers would hide.
+        NSApp.activate()
+        DispatchQueue.main.async { [self] in onChoose() }
+    }
+}

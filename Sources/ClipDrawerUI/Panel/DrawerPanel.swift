@@ -20,7 +20,7 @@ enum InlineEditing {
 
 /// Takes the keyboard without making ClipDrawer the active app, so after the drawer closes
 /// ⌘V goes to the app the user was in.
-final class DrawerPanel: NSPanel {
+class DrawerPanel: NSPanel {
     var onEscape: () -> Void = {}
 
     init() {

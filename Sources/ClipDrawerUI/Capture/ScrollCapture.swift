@@ -1,0 +1,125 @@
+import AppKit
+import ClipDrawerCore
+import ScreenCaptureKit
+import SwiftUI
+
+/// Watches a region while the person scrolls it, and joins what goes by into one tall picture.
+@MainActor
+final class ScrollCapture: ObservableObject {
+    @Published private(set) var size = CGSize.zero
+    @Published private(set) var message = "请慢慢向下滚动页面"
+    @Published private(set) var isFinishing = false
+
+    private let joiner = Joiner()
+    private let scale: CGFloat
+    private var loop: Task<Void, Never>?
+
+    init(scale: CGFloat) { self.scale = scale }
+
+    /// `takePicture` returns the region as it is now.
+    func start(_ takePicture: @escaping @MainActor () async throws -> CGImage) {
+        loop = Task { [weak self, joiner] in
+            while !Task.isCancelled {
+                do {
+                    let image = try await takePicture()
+                    let (outcome, size) = await joiner.add(image)
+                    guard !Task.isCancelled else { return }
+                    self?.show(outcome, size)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self?.message = "截取失败：\(error.localizedDescription)"
+                }
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+    }
+
+    private func show(_ outcome: ScrollStitcher.Outcome, _ size: CGSize) {
+        self.size = size
+        switch outcome {
+        case .extended: message = "继续滚动，截够后点完成"
+        case .lost: message = "滚动太快，请往回滚一点"
+        case .full: message = "已到最大长度，请点完成"
+        case .unchanged: break
+        }
+    }
+
+    func stop() { loop?.cancel() }
+
+    func finish() async -> ClipPayload? {
+        isFinishing = true
+        stop()
+        return await joiner.payload(dpi: 72 * scale)
+    }
+
+    /// Does the pixel work off the main thread.
+    private actor Joiner {
+        private var stitcher: ScrollStitcher?
+
+        func add(_ image: CGImage) -> (ScrollStitcher.Outcome, CGSize) {
+            var outcome = ScrollStitcher.Outcome.unchanged
+            if let frame = ScrollFrame(image) {
+                if stitcher == nil {
+                    // Keeps the joined picture under about 160 MB in memory.
+                    stitcher = ScrollStitcher(first: frame, maxHeight: min(24_000, 40_000_000 / frame.width))
+                } else {
+                    outcome = stitcher!.add(frame)
+                }
+            }
+            return (outcome, stitcher.map { CGSize(width: $0.width, height: $0.height) } ?? .zero)
+        }
+
+        func payload(dpi: Double) -> ClipPayload? {
+            guard let stitcher, let provider = CGDataProvider(data: Data(stitcher.pixels) as CFData),
+                  let image = CGImage(width: stitcher.width, height: stitcher.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                      bytesPerRow: stitcher.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+            else { return nil }
+            return Images.payload(from: image, dpi: dpi)
+        }
+    }
+}
+
+extension ScrollFrame {
+    init?(_ image: CGImage) {
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        self.init(width: width, height: height, pixels: pixels)
+    }
+}
+
+struct ScrollCaptureBar: View {
+    @ObservedObject var capture: ScrollCapture
+    let perform: (CaptureSession.Action) -> Void
+    static let size = CGSize(width: 440, height: 44)
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(capture.isFinishing ? "正在生成图片…" : capture.message).font(DS.Typeface.body).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(verbatim: "\(Int(capture.size.width)) × \(Int(capture.size.height))")
+                .font(DS.Typeface.caption.monospacedDigit()).foregroundStyle(DS.Palette.secondaryText)
+                .padding(.trailing, 6)
+            CaptureButton(symbol: "square.and.arrow.down", help: "保存为文件") { perform(.save) }
+            CaptureButton(symbol: "xmark", help: "取消（Esc）", tint: Color(red: 0.94, green: 0.36, blue: 0.34)) { perform(.cancel) }
+            CaptureButton(symbol: "checkmark", help: "完成并复制", tint: CaptureView.frameColor) { perform(.done) }
+        }
+        .disabled(capture.isFinishing)
+        .foregroundStyle(DS.Palette.text)
+        .padding(.leading, 18).padding(.trailing, 10)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .captureSurface()
+        // Room for the shadow.
+        .padding(14)
+        .environment(\.colorScheme, .dark)
+    }
+}

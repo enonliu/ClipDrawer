@@ -1,0 +1,160 @@
+import AppKit
+import ClipDrawerCore
+import XCTest
+@testable import ClipDrawerUI
+
+@MainActor
+final class CaptureTests: XCTestCase {
+    private let bounds = CGSize(width: 400, height: 300)
+
+    /// A 2x screen whose pixels tell where they are: red grows to the right, green downwards.
+    private func screen() -> CGImage {
+        var pixels = [UInt8](repeating: 255, count: 800 * 600 * 4)
+        for y in 0..<600 { for x in 0..<800 {
+            pixels[(y * 800 + x) * 4] = UInt8(x / 4)
+            pixels[(y * 800 + x) * 4 + 1] = UInt8(y / 4)
+            pixels[(y * 800 + x) * 4 + 2] = 0
+        } }
+        return CGImage(width: 800, height: 600, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 3200,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                       provider: CGDataProvider(data: Data(pixels) as CFData)!, decode: nil,
+                       shouldInterpolate: false, intent: .defaultIntent)!
+    }
+
+    private func session() -> CaptureSession { CaptureSession(image: screen(), bounds: bounds) }
+
+    private func drag(_ session: CaptureSession, _ from: CGPoint, _ to: CGPoint) {
+        session.drag(from: from, to: from)
+        session.drag(from: from, to: to)
+        session.endDrag()
+    }
+
+    private func pixel(_ rep: NSBitmapImageRep, _ x: Int, _ y: Int) -> [Int] {
+        var value = [0, 0, 0, 0]
+        rep.getPixel(&value, atX: x, y: y)
+        return value
+    }
+
+    func testSelectingMovingAndResizing() {
+        let session = session()
+        drag(session, CGPoint(x: 200, y: 150), CGPoint(x: 100, y: 50))
+        XCTAssertEqual(session.selection, CGRect(x: 100, y: 50, width: 100, height: 100))
+        drag(session, CGPoint(x: 150, y: 100), CGPoint(x: 600, y: 110))
+        XCTAssertEqual(session.selection, CGRect(x: 300, y: 60, width: 100, height: 100), "stays on the screen")
+        drag(session, CGPoint(x: 300, y: 60), CGPoint(x: 280, y: 30))
+        XCTAssertEqual(session.selection, CGRect(x: 280, y: 30, width: 120, height: 130))
+        drag(session, CGPoint(x: 340, y: 160), CGPoint(x: 10, y: 10))
+        XCTAssertEqual(session.selection, CGRect(x: 280, y: 10, width: 120, height: 20), "an edge can pass the opposite one")
+        drag(session, CGPoint(x: 50, y: 200), CGPoint(x: 90, y: 280))
+        XCTAssertEqual(session.selection, CGRect(x: 50, y: 200, width: 40, height: 80), "dragging elsewhere starts anew")
+        drag(session, CGPoint(x: 300, y: 50), CGPoint(x: 301, y: 50))
+        XCTAssertNil(session.selection, "a click chooses nothing")
+    }
+
+    func testMarksSurviveADragOutside() {
+        let session = session()
+        session.select(CGRect(x: 100, y: 100, width: 100, height: 100))
+        session.choose(.rect)
+        session.annotation.press(at: CGPoint(x: 220, y: 220), scale: 2)
+        session.annotation.drag(to: CGPoint(x: 300, y: 300))
+        session.annotation.release(scale: 2)
+        drag(session, CGPoint(x: 10, y: 10), CGPoint(x: 50, y: 50))
+        XCTAssertEqual(session.selection, CGRect(x: 100, y: 100, width: 100, height: 100))
+        XCTAssertEqual(session.annotation.marks.count, 1)
+        session.choose(.rect)
+        XCTAssertNil(session.tool, "choosing the tool again puts it away")
+    }
+
+    func testExportIsTheSelectionInFullSharpness() throws {
+        let session = session()
+        session.select(CGRect(x: 100, y: 50, width: 120, height: 80))
+        session.choose(.rect)
+        session.annotation.press(at: CGPoint(x: 240, y: 140), scale: 2)
+        session.annotation.drag(to: CGPoint(x: 400, y: 220))
+        session.annotation.release(scale: 2)
+        let payload = try XCTUnwrap(session.annotation.export(crop: session.selectionInPixels))
+        XCTAssertEqual([payload.width, payload.height], [240, 160])
+        let data = try XCTUnwrap(payload.png), rep = try XCTUnwrap(NSBitmapImageRep(data: data))
+        XCTAssertEqual(rep.size.width, 120, accuracy: 0.5, "pastes at the size it had on screen")
+        for (x, y) in [(2, 2), (230, 150), (100, 6)] {
+            XCTAssertEqual(pixel(rep, x, y)[0], (x + 200) / 4, accuracy: 3, "\(x),\(y)")
+            XCTAssertEqual(pixel(rep, x, y)[1], (y + 100) / 4, accuracy: 3, "\(x),\(y)")
+        }
+        let line = pixel(rep, 100, 40)
+        XCTAssertTrue(line[0] > 180 && line[2] > 30, "the mark is where it was drawn, got \(line)")
+    }
+
+    func testFreehandLines() {
+        let session = AnnotationSession(screen: screen(), scale: 1)
+        session.tool = .pen
+        session.press(at: CGPoint(x: 100, y: 100), scale: 1)
+        // A circle ends where it began, and is still not a click.
+        for step in 0...40 {
+            let angle = Double(step) / 40 * 2 * .pi
+            session.drag(to: CGPoint(x: 60 + 40 * cos(angle), y: 100 + 40 * sin(angle)))
+        }
+        session.release(scale: 1)
+        XCTAssertEqual(session.marks.count, 1)
+        XCTAssertEqual(session.marks[0].rect.width, 80, accuracy: 1)
+        session.press(at: CGPoint(x: 5, y: 5), scale: 1)
+        session.release(scale: 1)
+        XCTAssertEqual(session.marks.count, 1)
+    }
+
+    func testToolbarStaysOnScreen() {
+        let size = CGSize(width: 200, height: 44)
+        func origin(_ rect: CGRect) -> CGPoint { Selection.toolbarOrigin(for: rect, size: size, in: bounds) }
+        XCTAssertEqual(origin(CGRect(x: 100, y: 50, width: 200, height: 100)), CGPoint(x: 100, y: 160))
+        XCTAssertEqual(origin(CGRect(x: 0, y: 200, width: 50, height: 90)), CGPoint(x: 10, y: 146), "above")
+        XCTAssertEqual(origin(CGRect(x: 0, y: 0, width: 400, height: 300)), CGPoint(x: 190, y: 246), "inside")
+    }
+
+    func testAScreenshotIsCopiedAndKept() throws {
+        let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: support) }
+        let suite = "clipdrawer.tests.\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pasteboard = NSPasteboard(name: .init(suite))
+        let model = try AppModel(settings: AppSettings(defaults: defaults), supportDirectory: support, pasteboard: pasteboard)
+        let payload = try XCTUnwrap(Images.payload(from: screen(), dpi: 144))
+        model.addScreenshot(payload)
+        XCTAssertEqual(model.history.map(\.kind), [.image])
+        XCTAssertEqual(model.history[0].sourceName, "截图")
+        XCTAssertEqual(pasteboard.data(forType: .png), payload.png)
+    }
+
+    func testTheShortcutIsRemembered() throws {
+        let suite = "clipdrawer.tests.\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(AppSettings(defaults: defaults).captureShortcut?.title, "⇧⌘A")
+        let other = Shortcut(keyCode: 7, flags: [.control, .option, .capsLock], key: "X")
+        AppSettings(defaults: defaults).captureShortcut = other
+        XCTAssertEqual(AppSettings(defaults: defaults).captureShortcut, other)
+        XCTAssertEqual(other.title, "⌃⌥X")
+        AppSettings(defaults: defaults).captureShortcut = nil
+        XCTAssertNil(AppSettings(defaults: defaults).captureShortcut, "removed stays removed")
+    }
+
+    func testWhichKeysCanBeAShortcut() throws {
+        func event(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                           context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                                           isARepeat: false, keyCode: code))
+        }
+        XCTAssertNil(Shortcut(try event(0, "a", [])))
+        XCTAssertNil(Shortcut(try event(0, "A", .shift)))
+        XCTAssertEqual(Shortcut(try event(0, "a", [.command, .shift])), .capture)
+        XCTAssertEqual(Shortcut(try event(122, "\u{F704}", .function))?.title, "F1")
+        XCTAssertTrue(Shortcut(keyCode: 21, flags: [.command, .shift], key: "4").isUsedBySystem, "⌘⇧4")
+        XCTAssertFalse(Shortcut.capture.isUsedBySystem)
+    }
+
+    func testHotKeysCanBeTakenAndReleased() {
+        for _ in 0..<2 {
+            let key = HotKey(keyCode: 105, modifiers: Shortcut(keyCode: 105, flags: [.control, .option], key: "").carbonModifiers) {}
+            XCTAssertNotNil(key)
+            key?.cancel()
+        }
+    }
+}

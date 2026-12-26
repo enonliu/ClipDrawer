@@ -1,0 +1,233 @@
+import SwiftUI
+
+/// Covers a screen with its frozen picture, dimmed around the selection.
+struct CaptureView: View {
+    @ObservedObject var session: CaptureSession
+    @State private var pointer: CGPoint?
+
+    static let frameColor = Color(red: 0.33, green: 0.76, blue: 0.47)
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if !session.isScrolling {
+                Image(decorative: session.image, scale: 1).resizable()
+                    .frame(width: session.bounds.width, height: session.bounds.height)
+            }
+            dimming
+            if !session.isScrolling { selecting }
+            if let selection = session.selection {
+                if !session.isScrolling {
+                    AnnotationCanvas(session: session.annotation, fit: 1 / session.scale, area: selection,
+                                     margin: Selection.reach)
+                        .allowsHitTesting(session.tool != nil)
+                }
+                frame(selection)
+                if !session.isScrolling && !session.isDragging { toolbar(selection) }
+            } else if !session.isScrolling {
+                Text("拖动选择截图区域，按 Esc 取消")
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(height: 32)
+                    .background(.black.opacity(0.65), in: Capsule())
+                    .position(x: session.bounds.width / 2, y: 90)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: session.bounds.width, height: session.bounds.height, alignment: .topLeading)
+        .environment(\.colorScheme, .dark)
+        .ignoresSafeArea()
+    }
+
+    private var dimming: some View {
+        Path { path in
+            path.addRect(CGRect(origin: .zero, size: session.bounds))
+            if let selection = session.selection { path.addRect(selection) }
+        }
+        .fill(.black.opacity(0.45), style: FillStyle(eoFill: true))
+        .allowsHitTesting(false)
+    }
+
+    private var selecting: some View {
+        Color.clear.contentShape(Rectangle())
+            .pointerStyle(pointerStyle)
+            .onContinuousHover { phase in
+                if case .active(let point) = phase { pointer = point } else { pointer = nil }
+            }
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { session.drag(from: $0.startLocation, to: $0.location) }
+                .onEnded { _ in session.endDrag() })
+            .accessibilityLabel("截图区域")
+    }
+
+    private var pointerStyle: PointerStyle {
+        guard let selection = session.selection, let pointer else { return .rectSelection }
+        if let grip = Selection.grip(at: pointer, of: selection) { return .frameResize(position: grip.position) }
+        return selection.contains(pointer) ? .grabIdle : .rectSelection
+    }
+
+    private func frame(_ selection: CGRect) -> some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle().strokeBorder(Self.frameColor, lineWidth: 2)
+                .frame(width: selection.width + 4, height: selection.height + 4)
+                .offset(x: selection.minX - 2, y: selection.minY - 2)
+            if !session.isScrolling {
+                ForEach(Selection.Grip.allCases, id: \.self) { grip in
+                    RoundedRectangle(cornerRadius: 1.5).fill(Self.frameColor).frame(width: 7, height: 7)
+                        .position(grip.point(in: selection.insetBy(dx: -1, dy: -1)))
+                }
+                if let pixels = session.selectionInPixels {
+                    Text(verbatim: "\(Int(pixels.width)) × \(Int(pixels.height))")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white)
+                        .shadow(color: .black, radius: 2).fixedSize()
+                        // Inside the selection when it touches the top of the screen.
+                        .offset(x: selection.minX + 4, y: selection.minY >= 24 ? selection.minY - 22 : selection.minY + 6)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func toolbar(_ selection: CGRect) -> some View {
+        let size = CGSize(width: CaptureToolbar.width, height: CaptureToolbar.height(options: session.tool != nil))
+        let origin = Selection.toolbarOrigin(for: selection, size: size, in: session.bounds)
+        // Above the selection the options go on top, so that the buttons stay where they were.
+        return CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: origin.y < selection.minY)
+            .frame(width: size.width, height: size.height)
+            .offset(x: origin.x, y: origin.y)
+    }
+}
+
+struct CaptureToolbar: View {
+    @ObservedObject var session: CaptureSession
+    @ObservedObject var annotation: AnnotationSession
+    let optionsOnTop: Bool
+
+    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .mosaic, .text]
+    private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38, gap: CGFloat = 6
+    static let width = 13 * button + 2 * 13 + 20
+    static func height(options shown: Bool) -> CGFloat { shown ? bar + gap + options : bar }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: Self.gap) {
+            if session.tool != nil && optionsOnTop { options }
+            buttons
+            if session.tool != nil && !optionsOnTop { options }
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.tools) { tool in
+                CaptureButton(symbol: tool.symbol, help: tool.title, isOn: session.tool == tool) { session.choose(tool) }
+            }
+            divider
+            CaptureButton(symbol: "arrow.up.and.down.square", help: "长截图：滚动页面，拼成一张") { session.perform(.scroll) }
+            divider
+            CaptureButton(symbol: "arrow.uturn.backward", help: "撤销一步") { session.undo() }
+                // While typing, ⌘Z belongs to the text field.
+                .keyboardShortcut(annotation.typing == nil ? KeyboardShortcut("z") : nil)
+                .disabled(annotation.marks.isEmpty && annotation.typing == nil)
+            CaptureButton(symbol: "square.and.arrow.down", help: "保存为文件") { session.perform(.save) }
+            CaptureButton(symbol: "pin", help: "钉在屏幕上") { session.perform(.pin) }
+            CaptureButton(symbol: "square.and.arrow.up", help: "分享") { session.perform(.share) }
+            CaptureButton(symbol: "xmark", help: "取消（Esc）", tint: Color(red: 0.94, green: 0.36, blue: 0.34)) { session.perform(.cancel) }
+            CaptureButton(symbol: "checkmark", help: "完成并复制（回车）", tint: CaptureView.frameColor) { session.perform(.done) }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: Self.width, height: Self.bar)
+        .captureSurface()
+    }
+
+    private var divider: some View {
+        Rectangle().fill(DS.Palette.line).frame(width: 1, height: Self.bar).frame(width: 13)
+    }
+
+    private var options: some View {
+        HStack(spacing: 4) {
+            if session.tool != .mosaic {
+                if session.tool != .text {
+                    ForEach(AnnotationSession.widths.indices, id: \.self) { index in
+                        let option = AnnotationSession.widths[index], on = annotation.widthIndex == index
+                        Button { annotation.widthIndex = index } label: {
+                            Circle().fill(on ? DS.Palette.text : DS.Palette.secondaryText)
+                                .frame(width: option.points + 4, height: option.points + 4)
+                                .frame(width: 26, height: 26)
+                                .background(on ? DS.Palette.strongHover : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                    Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)
+                }
+                ForEach(AnnotationSession.colors.indices, id: \.self) { index in
+                    let option = AnnotationSession.colors[index], on = annotation.colorIndex == index
+                    Button { annotation.colorIndex = index } label: {
+                        Circle().fill(Color(nsColor: option.color))
+                            .overlay(Circle().strokeBorder(.white.opacity(0.25)))
+                            .padding(5)
+                            .overlay(Circle().strokeBorder(on ? DS.Palette.text : .clear, lineWidth: 2).padding(1))
+                            .frame(width: 26, height: 26).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            } else {
+                Text("拖动选择要遮住的地方").font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
+            }
+        }
+        .padding(.horizontal, 10).frame(height: Self.options)
+        .captureSurface()
+    }
+}
+
+struct CaptureButton: View {
+    let symbol: String
+    let help: String
+    var isOn = false
+    var tint: Color?
+    let action: () -> Void
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(tint ?? (isOn ? CaptureView.frameColor : DS.Palette.text))
+                .opacity(isEnabled ? 1 : 0.35)
+                .frame(width: 30, height: 30)
+                .background(isOn || hovering ? DS.Palette.strongHover : .clear,
+                            in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+extension View {
+    /// The dark bar that holds the screenshot buttons, whatever the theme: it lies on arbitrary content.
+    func captureSurface() -> some View {
+        background(DS.Palette.panel, in: Capsule())
+            .overlay(Capsule().strokeBorder(DS.Palette.line))
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+    }
+}
+
+/// The screenshot interface on a made-up screen, for the interface snapshots.
+public enum CapturePreview {
+    @MainActor
+    public static func view(screen: CGImage, size: CGSize, selection: CGRect, drawing: Bool) -> some View {
+        let session = CaptureSession(image: screen, bounds: size)
+        session.select(selection)
+        if drawing {
+            session.choose(.rect)
+            session.annotation.addSamples()
+        }
+        return CaptureView(session: session)
+    }
+}

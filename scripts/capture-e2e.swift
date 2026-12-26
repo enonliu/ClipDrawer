@@ -1,0 +1,265 @@
+// Takes screenshots with the packaged app, using real mouse, scroll and keyboard events.
+// Usage: swiftc scripts/capture-e2e.swift -o capture-e2e && ./capture-e2e dist/ClipDrawer.app <folder for screenshots>
+// It clears the app's settings and data first, so it refuses to run outside CI.
+// The app runs as a child process, because then macOS asks whether the parent may record the screen.
+import AppKit
+
+guard ProcessInfo.processInfo.environment["CI"] != nil else { fatalError("This erases ClipDrawer's data. Only for CI.") }
+let binary = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("Contents/MacOS/ClipDrawer")
+let shots = URL(fileURLWithPath: CommandLine.arguments[2])
+let bundleID = "com.enonliu.clipdrawer"
+let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer")
+try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
+
+func pause(_ seconds: Double) {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        if let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
+    }
+}
+
+@discardableResult
+func wait(_ seconds: Double = 5, until done: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(seconds)
+    while !done(), Date() < end { pause(0.05) }
+    return done()
+}
+
+var failures = 0
+func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+    print(ok ? "ok    \(what)" : "FAIL  \(what)  \(detail())")
+    if !ok { failures += 1; shoot("fail-\(failures)") }
+}
+
+func shoot(_ name: String) {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    task.arguments = ["-x", shots.appendingPathComponent("capture-e2e-\(name).png").path]
+    try? task.run()
+    task.waitUntilExit()
+}
+
+func mouse(_ type: CGEventType, _ point: CGPoint) {
+    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+}
+
+func click(_ point: CGPoint) {
+    mouse(.mouseMoved, point); pause(0.2)
+    mouse(.leftMouseDown, point); pause(0.05)
+    mouse(.leftMouseUp, point); pause(0.4)
+}
+
+func drag(_ from: CGPoint, _ to: CGPoint) {
+    mouse(.mouseMoved, from); pause(0.2)
+    mouse(.leftMouseDown, from); pause(0.1)
+    for step in 1...12 {
+        let t = CGFloat(step) / 12
+        mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+        pause(0.02)
+    }
+    mouse(.leftMouseUp, to); pause(0.4)
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+    }
+}
+
+let app = Process()
+
+func windows(_ wanted: (CGRect) -> Bool) -> [CGRect] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { info in
+        guard info[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds), wanted(frame) else { return nil }
+        return frame
+    }
+}
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    AXUIElementCopyAttributeValue(element, name as CFString, &value)
+    return value
+}
+
+func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGRect? {
+    let element = element ?? AXUIElementCreateApplication(app.processIdentifier)
+    for name in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute] {
+        if let value = attribute(element, name) as? String, value.hasPrefix(text),
+           let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute) {
+            var origin = CGPoint.zero, extent = CGSize.zero
+            AXValueGetValue(position as! AXValue, .cgPoint, &origin)
+            AXValueGetValue(size as! AXValue, .cgSize, &extent)
+            if extent.width > 0 { return CGRect(origin: origin, size: extent) }
+        }
+    }
+    guard depth < 40 else { return nil }
+    let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    return children.lazy.compactMap { find(text, in: $0, depth: depth + 1) }.first
+}
+
+func clickOn(_ text: String) {
+    var frame: CGRect?
+    wait(3) { frame = find(text); return frame != nil }
+    guard let frame else { check("found the button \(text)", false); return }
+    click(CGPoint(x: frame.midX, y: frame.midY))
+}
+
+func copied() -> NSBitmapImageRep? { NSPasteboard.general.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) } }
+
+func color(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) -> [Int] {
+    var value = [0, 0, 0, 0]
+    image.getPixel(&value, atX: x, y: y)
+    return value
+}
+
+/// Every 40 points another number, so that no two parts of the page look the same.
+final class Page: NSView {
+    override var isFlipped: Bool { true }
+    override func draw(_ dirty: NSRect) {
+        NSColor.white.setFill()
+        dirty.fill()
+        for line in 0..<Int(bounds.height / 40) {
+            NSColor(calibratedHue: CGFloat(line * 37 % 100) / 100, saturation: 0.7, brightness: 0.8, alpha: 1).setFill()
+            NSRect(x: 0, y: line * 40, width: 30, height: 40).fill()
+            "Line \(line) of the page, \(line * 7919 % 1000)".draw(at: NSPoint(x: 40, y: line * 40 + 10),
+                                                               withAttributes: [.font: NSFont.systemFont(ofSize: 15)])
+        }
+    }
+}
+
+// MARK: A page to photograph
+
+NSApplication.shared.setActivationPolicy(.regular)
+let screen = NSScreen.screens[0], scale = screen.backingScaleFactor
+let window = NSWindow(contentRect: NSRect(x: 100, y: screen.frame.height - 600, width: 500, height: 400), styleMask: .borderless,
+                      backing: .buffered, defer: false)
+let scroller = NSScrollView(frame: window.contentView!.bounds)
+let page = Page(frame: NSRect(x: 0, y: 0, width: 500, height: 2000))
+scroller.documentView = page
+scroller.hasVerticalScroller = false
+window.contentView!.addSubview(scroller)
+NSApp.finishLaunching()
+NSApp.activate(ignoringOtherApps: true)
+window.makeKeyAndOrderFront(nil)
+// The window in points from the top left corner of the screen.
+let area = CGRect(x: 100, y: 200, width: 500, height: 400)
+pause(0.5)
+
+// MARK: Launch
+
+let defaults = UserDefaults(suiteName: bundleID)!
+defaults.removePersistentDomain(forName: bundleID)
+defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
+defaults.synchronize()
+try? FileManager.default.removeItem(at: support)
+app.executableURL = binary
+try app.run()
+pause(3)
+print("this process may record the screen: \(CGPreflightScreenCaptureAccess()), accessibility: \(AXIsProcessTrusted()), scale \(scale)")
+window.makeKeyAndOrderFront(nil)
+
+func cover() -> CGRect? { windows { $0.width >= screen.frame.width && $0.height >= screen.frame.height }.first }
+
+// MARK: Screenshot
+
+key(0, [.maskCommand, .maskShift])
+guard wait(8, until: { cover() != nil }) else {
+    check("⌘⇧A covers the screen", false)
+    app.terminate()
+    exit(1)
+}
+check("⌘⇧A covers the screen", true)
+pause(0.5)
+shoot("start")
+key(53)
+check("Escape ends it", wait { cover() == nil })
+
+key(0, [.maskCommand, .maskShift])
+wait { cover() != nil }
+pause(0.4)
+drag(CGPoint(x: area.minX, y: area.minY), CGPoint(x: area.maxX, y: area.maxY))
+shoot("selected")
+clickOn("方框")
+drag(CGPoint(x: area.minX + 100, y: area.minY + 60), CGPoint(x: area.minX + 300, y: area.minY + 180))
+clickOn("画笔")
+drag(CGPoint(x: area.minX + 320, y: area.minY + 60), CGPoint(x: area.minX + 460, y: area.minY + 180))
+clickOn("文字")
+click(CGPoint(x: area.minX + 100, y: area.minY + 240))
+for character in "a--b" {
+    let units = Array(String(character).utf16)
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+        event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        event?.post(tap: .cghidEventTap)
+    }
+    pause(0.05)
+}
+pause(0.3)
+shoot("marked")
+NSPasteboard.general.clearContents()
+key(36)
+pause(0.4)
+check("Return first ends the typing", cover() != nil)
+key(36)
+check("Return finishes", wait { cover() == nil && copied() != nil })
+if let picture = copied() {
+    try? NSPasteboard.general.data(forType: .png)?.write(to: shots.appendingPathComponent("capture-e2e-result.png"))
+    check("the picture has the size of the selection",
+          picture.pixelsWide == Int(500 * scale) && picture.pixelsHigh == Int(400 * scale), "\(picture.pixelsWide) x \(picture.pixelsHigh)")
+    let line = color(picture, Int(200 * scale), Int(60 * scale))
+    check("the box is in the picture", line[0] > 170 && line[1] < 130, "\(line)")
+}
+let history = (try? Data(contentsOf: support.appendingPathComponent("History/index.json")))
+    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+check("the picture is in the history", history.first?["kind"] as? String == "image", "\(history)")
+
+// MARK: Pin
+
+key(0, [.maskCommand, .maskShift])
+wait { cover() != nil }
+pause(0.4)
+drag(CGPoint(x: 700, y: 250), CGPoint(x: 900, y: 400))
+clickOn("钉在屏幕上")
+func pinned() -> CGRect? { windows { abs($0.width - 200) < 3 && abs($0.height - 150) < 3 }.first }
+check("the picture is pinned where it was taken", wait { pinned().map { abs($0.minX - 700) < 3 && abs($0.minY - 250) < 3 } == true },
+      "\(windows { _ in true })")
+drag(CGPoint(x: 800, y: 330), CGPoint(x: 850, y: 380))
+check("a pinned picture can be dragged", pinned().map { abs($0.minX - 750) < 8 } == true, "\(String(describing: pinned()))")
+shoot("pinned")
+
+// MARK: Scrolling
+
+key(0, [.maskCommand, .maskShift])
+wait { cover() != nil }
+pause(0.4)
+drag(CGPoint(x: area.minX, y: area.minY), CGPoint(x: area.maxX, y: area.maxY))
+clickOn("长截图")
+pause(1)
+let middle = CGPoint(x: area.midX, y: area.midY)
+mouse(.mouseMoved, middle)
+for _ in 0..<40 {
+    CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -20, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+    pause(0.08)
+}
+pause(1)
+let scrolled = scroller.contentView.bounds.minY
+check("the page below can be scrolled", scrolled > 300, "\(scrolled)")
+shoot("scrolling")
+NSPasteboard.general.clearContents()
+clickOn("完成并复制")
+check("the long picture is copied", wait(10) { copied() != nil })
+if let picture = copied() {
+    try? NSPasteboard.general.data(forType: .png)?.write(to: shots.appendingPathComponent("capture-e2e-long.png"))
+    check("it holds everything that went by", picture.pixelsHigh == Int((400 + scrolled) * scale),
+          "\(picture.pixelsHigh) instead of \(Int((400 + scrolled) * scale))")
+}
+check("the app is still running", app.isRunning)
+
+print(failures == 0 ? "All passed." : "\(failures) failed.")
+app.terminate()
+exit(failures == 0 ? 0 : 1)

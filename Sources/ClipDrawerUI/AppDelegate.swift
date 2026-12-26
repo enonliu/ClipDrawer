@@ -7,6 +7,7 @@ import SwiftUI
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var model: AppModel!
     private var drawer: DrawerController!
+    private var capture: CaptureController!
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var subscriptions: Set<AnyCancellable> = []
@@ -26,6 +27,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         drawer = DrawerController(model: model)
         drawer.handlesClick = { [weak self] in self?.statusItem?.button?.window?.frame.contains($0) == true }
         model.openSettings = { [weak self] in self?.showSettings() }
+        capture = CaptureController(model: model)
+        capture.closeDrawer = { [weak self] in self?.drawer.close() }
+        capture.start()
         let settings = model.settings
         settings.$showsMenuBarIcon.sink { [weak self] in self?.showStatusItem($0) }.store(in: &subscriptions)
         settings.$theme.sink { NSApp.appearance = $0.appearance }.store(in: &subscriptions)
@@ -68,6 +72,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         drawer.close()
         let menu = NSMenu()
         menu.addItem(withTitle: "打开面板", action: #selector(openDrawer), keyEquivalent: "").target = self
+        let shot = menu.addItem(withTitle: "截图", action: #selector(takeScreenshot), keyEquivalent: "")
+        shot.target = self
+        if let shortcut = model.settings.captureShortcut, shortcut.key.count == 1 {
+            shot.keyEquivalent = shortcut.key.lowercased()
+            shot.keyEquivalentModifierMask = shortcut.flags
+        }
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 ClipDrawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
@@ -75,6 +85,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
         }
     }
+
+    @objc private func takeScreenshot() { capture.begin() }
 
     @objc private func openDrawer() { drawer.toggle() }
 

@@ -70,6 +70,16 @@ enum Images {
         return ClipPayload(png: output as Data, width: image.width, height: image.height)
     }
 
+    static func payload(from image: CGImage, dpi: Double?) -> ClipPayload? {
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        let properties: [CFString: Any] = dpi.map { [kCGImagePropertyDPIWidth: $0, kCGImagePropertyDPIHeight: $0] } ?? [:]
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return ClipPayload(png: output as Data, width: image.width, height: image.height)
+    }
+
     /// A copied TIFF often holds the same picture at normal and at Retina size.
     private static func largestImage(_ source: CGImageSource) -> (Int, CGImage)? {
         (0..<CGImageSourceGetCount(source))
