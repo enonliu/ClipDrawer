@@ -56,7 +56,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             item.button?.image = MenuBarIcon.make()
             item.button?.target = self
             item.button?.action = #selector(statusItemClicked)
-            item.button?.sendAction(on: UserDefaults.standard.bool(forKey: "tmpUp") ? [.leftMouseUp, .rightMouseUp] : [.leftMouseDown, .rightMouseDown])
+            item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
             statusItem = item
         }
     }
