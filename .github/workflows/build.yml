@@ -25,6 +25,10 @@ jobs:
           kill $pid
       - name: Render the interface
         run: swift run Snapshots snapshots
+      - name: Use the app with real mouse and keyboard events
+        run: |
+          swiftc scripts/e2e.swift -o .build/e2e
+          .build/e2e dist/ClipDrawer.app snapshots || echo "::warning::e2e failed"
       - uses: actions/upload-artifact@v6
         with:
           name: ClipDrawer

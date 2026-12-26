@@ -1,0 +1,363 @@
+// Drives the packaged app with real mouse, scroll and keyboard events and checks what it does.
+// Usage: swiftc scripts/e2e.swift -o e2e && ./e2e dist/ClipDrawer.app <folder for screenshots>
+// It clears the app's settings and data first, so it refuses to run outside CI.
+import AppKit
+import ApplicationServices
+
+guard ProcessInfo.processInfo.environment["CI"] != nil else { fatalError("This erases ClipDrawer's data. Only for CI.") }
+let appURL = URL(fileURLWithPath: CommandLine.arguments[1])
+let shots = URL(fileURLWithPath: CommandLine.arguments[2])
+let bundleID = "com.enonliu.clipdrawer"
+let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer")
+try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
+
+func pause(_ seconds: Double) {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        if let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
+    }
+}
+
+@discardableResult
+func wait(_ seconds: Double = 4, until done: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(seconds)
+    while !done(), Date() < end { pause(0.05) }
+    return done()
+}
+
+var failures = 0
+func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+    print(ok ? "ok    \(what)" : "FAIL  \(what)  \(detail())")
+    if !ok { failures += 1; shoot("fail-\(failures)") }
+}
+
+func shoot(_ name: String) {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    task.arguments = ["-x", shots.appendingPathComponent("e2e-\(name).png").path]
+    try? task.run()
+    task.waitUntilExit()
+}
+
+// MARK: Input. Points are measured from the top left of the main screen.
+
+func post(_ event: CGEvent?) { event?.post(tap: .cghidEventTap) }
+
+func mouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left) {
+    post(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button))
+}
+
+func move(_ point: CGPoint) { mouse(.mouseMoved, point); pause(0.15) }
+
+func click(_ point: CGPoint) {
+    move(point)
+    mouse(.leftMouseDown, point)
+    pause(0.05)
+    mouse(.leftMouseUp, point)
+}
+
+func drag(_ from: CGPoint, _ to: CGPoint) {
+    move(from)
+    mouse(.leftMouseDown, from)
+    pause(0.4)
+    for step in 1...20 {
+        let t = CGFloat(step) / 20
+        mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t))
+        pause(0.03)
+    }
+    pause(0.4)
+    mouse(.leftMouseUp, to)
+    pause(0.8)
+}
+
+func scroll(_ lines: Int32) {
+    post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0))
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+        event?.flags = flags
+        post(event)
+    }
+}
+
+func type(_ text: String) {
+    for character in text {
+        let units = Array(String(character).utf16)
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+            event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            post(event)
+        }
+        pause(0.03)
+    }
+}
+
+let escape: CGKeyCode = 53, enter: CGKeyCode = 36, keyV: CGKeyCode = 9, keyZ: CGKeyCode = 6
+
+// MARK: Looking at the app
+
+var pid: pid_t = 0
+
+func windows(_ wanted: (CGRect, Int) -> Bool) -> [CGRect] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { info in
+        guard info[kCGWindowOwnerPID as String] as? pid_t == pid,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds),
+              wanted(frame, info[kCGWindowLayer as String] as? Int ?? 0) else { return nil }
+        return frame
+    }
+}
+
+func drawer() -> CGRect? { windows { frame, _ in frame.height >= 200 && frame.width > 700 }.first }
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    AXUIElementCopyAttributeValue(element, name as CFString, &value)
+    return value
+}
+
+/// Where the first element with this text, label or hint is.
+func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGRect? {
+    let element = element ?? AXUIElementCreateApplication(pid)
+    for name in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute] {
+        if let value = attribute(element, name) as? String, value == text,
+           let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute) {
+            var origin = CGPoint.zero, extent = CGSize.zero
+            AXValueGetValue(position as! AXValue, .cgPoint, &origin)
+            AXValueGetValue(size as! AXValue, .cgSize, &extent)
+            if extent.width > 0 { return CGRect(origin: origin, size: extent) }
+        }
+    }
+    guard depth < 40 else { return nil }
+    let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    return children.lazy.compactMap { find(text, in: $0, depth: depth + 1) }.first
+}
+
+func center(_ text: String) -> CGPoint? {
+    var frame: CGRect?
+    wait(3) { frame = find(text); return frame != nil }
+    if frame == nil { print("      not on screen: \(text)") }
+    return frame.map { CGPoint(x: $0.midX, y: $0.midY) }
+}
+
+func clickOn(_ text: String) { if let point = center(text) { click(point); pause(0.4) } }
+
+func json(_ path: String) -> [[String: Any]] {
+    let url = support.appendingPathComponent(path)
+    if url.pathExtension == "json" {
+        return (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+    }
+    let files = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
+    return files.filter { $0.pathExtension == "json" }
+        .compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
+}
+
+func history() -> [String] { json("History/index.json").map { $0["text"] as? String ?? "(\($0["kind"] ?? "?"))" } }
+
+func todoTitles() -> [String] {
+    json("Data/Todos").sorted { ($0["order"] as? Double ?? 0) < ($1["order"] as? Double ?? 0) }.compactMap { $0["title"] as? String }
+}
+
+// MARK: The app the person was working in
+
+NSApplication.shared.setActivationPolicy(.regular)
+let screen = NSScreen.screens[0].frame
+let host = NSWindow(contentRect: NSRect(x: screen.midX - 200, y: 60, width: 400, height: 140), styleMask: [.titled],
+                    backing: .buffered, defer: false)
+host.title = "Host"
+let editor = NSTextView(frame: host.contentView!.bounds)
+host.contentView!.addSubview(editor)
+let menu = NSMenu(), editItem = NSMenuItem(), edit = NSMenu(title: "Edit")
+edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+editItem.submenu = edit
+menu.addItem(NSMenuItem())
+menu.addItem(editItem)
+NSApp.mainMenu = menu
+NSApp.finishLaunching()
+
+func focusHost() {
+    NSApp.activate(ignoringOtherApps: true)
+    host.makeKeyAndOrderFront(nil)
+    host.makeFirstResponder(editor)
+    pause(0.4)
+}
+
+func copyText(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    pause(0.8)
+}
+
+print("may post events: \(CGPreflightPostEventAccess()), accessibility: \(AXIsProcessTrusted()), screen: \(screen)")
+
+// MARK: Launch
+
+let defaults = UserDefaults(suiteName: bundleID)!
+defaults.removePersistentDomain(forName: bundleID)
+// Skips the first-launch question.
+defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
+defaults.synchronize()
+try? FileManager.default.removeItem(at: support)
+let configuration = NSWorkspace.OpenConfiguration()
+configuration.activates = false
+NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { app, error in
+    if let error { print("launch: \(error)") }
+    DispatchQueue.main.async { pid = app?.processIdentifier ?? -1 }
+}
+wait(15) { pid != 0 }
+check("the app launches", pid > 0)
+pause(1.5)
+check("the drawer starts hidden", drawer() == nil)
+focusHost()
+
+// MARK: Recording
+
+for text in ["first copy", "second copy", "third copy"] { copyText(text) }
+check("copies are recorded", history() == ["third copy", "second copy", "first copy"], "\(history())")
+
+// MARK: Opening by scrolling
+
+let top = CGPoint(x: screen.midX, y: 0)
+move(CGPoint(x: screen.midX, y: 300))
+for _ in 0..<3 { scroll(-3); pause(0.05) }
+pause(0.4)
+check("scrolling elsewhere does not open it", drawer() == nil)
+move(top)
+print("      pointer at \(NSEvent.mouseLocation)")
+for _ in 0..<3 { scroll(3); pause(0.05) }
+pause(0.4)
+check("scrolling up at the top does not open it", drawer() == nil)
+move(CGPoint(x: screen.midX, y: 300))
+move(top)
+for _ in 0..<3 { scroll(-3); pause(0.05) }
+check("scrolling down at the top opens it", wait { drawer() != nil })
+pause(0.5)
+shoot("open")
+check("the app in use stays active", NSApp.isActive)
+key(escape)
+check("Escape closes it", wait { drawer() == nil })
+check("the keyboard returns to the app in use", wait { host.isKeyWindow })
+
+func open() {
+    if drawer() != nil { return }
+    move(CGPoint(x: screen.midX, y: 300))
+    move(top)
+    for _ in 0..<3 { scroll(-3); pause(0.05) }
+    wait { drawer() != nil }
+    pause(0.5)
+}
+
+// MARK: Copy and paste
+
+open()
+if let point = center("first copy") {
+    move(point)
+    mouse(.leftMouseDown, point)
+    mouse(.leftMouseUp, point)
+    // As fast as a person could follow the click.
+    pause(0.12)
+    key(keyV, .maskCommand)
+}
+pause(1)
+check("⌘V right after a click pastes into the app in use", editor.string == "first copy", "'\(editor.string)'")
+check("the entry moves to the top and is not recorded twice",
+      history() == ["first copy", "third copy", "second copy"], "\(history())")
+
+// MARK: Closing by a click elsewhere, and the menu bar icon
+
+open()
+click(CGPoint(x: screen.midX, y: screen.height - 110))
+check("a click elsewhere closes it", wait { drawer() == nil })
+
+let icons = windows { frame, _ in frame.minY < 5 && frame.height < 60 && frame.width < 100 }
+let icon = icons.first.map { CGPoint(x: $0.midX, y: $0.midY) }
+    ?? (attribute(AXUIElementCreateApplication(pid), "AXExtrasMenuBar").flatMap { find("ClipDrawer", in: ($0 as! AXUIElement)) })
+        .map { CGPoint(x: $0.midX, y: $0.midY) }
+print("      menu bar icon: \(String(describing: icon)), windows \(icons)")
+if let icon {
+    click(icon)
+    check("the menu bar icon opens it", wait { drawer() != nil })
+    pause(0.6)
+    click(icon)
+    pause(1)
+    check("the menu bar icon closes it again", drawer() == nil)
+}
+
+// MARK: Star
+
+focusHost()
+open()
+if let point = center("second copy") {
+    move(point)
+    pause(0.4)
+    shoot("hover")
+    // The app icon at the left end of the row turns into the star.
+    if let row = find("second copy") { click(CGPoint(x: row.minX - 26, y: row.midY + 8)) }
+    pause(0.8)
+    check("the star adds a favorite", json("Data/Favorites").compactMap { $0["text"] as? String } == ["second copy"],
+          "\(json("Data/Favorites"))")
+    check("the drawer stays open after starring", drawer() != nil)
+}
+
+// MARK: To-dos
+
+for title in ["todo 1", "买牛奶", "todo 3"] {
+    clickOn("记一件事，按回车")
+    type(title)
+    key(enter)
+    pause(0.5)
+}
+check("to-dos are typed in the drawer", todoTitles() == ["todo 1", "买牛奶", "todo 3"], "\(todoTitles())")
+shoot("todos")
+if let from = center("todo 1"), let to = center("买牛奶") {
+    drag(from, to)
+    check("dragging a to-do down one place", todoTitles() == ["买牛奶", "todo 1", "todo 3"], "\(todoTitles())")
+    shoot("dragged")
+}
+if let row = center("todo 3") {
+    for (type, count) in [(CGEventType.leftMouseDown, 1), (.leftMouseUp, 1), (.leftMouseDown, 2), (.leftMouseUp, 2)] {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: row, mouseButton: .left)
+        event?.setIntegerValueField(.mouseEventClickState, value: Int64(count))
+        post(event)
+    }
+    pause(0.6)
+    shoot("renaming")
+    type(" changed")
+    key(escape)
+    pause(0.5)
+    check("Escape cancels a rename", todoTitles().contains("todo 3"), "\(todoTitles())")
+    check("and leaves the drawer open", drawer() != nil)
+}
+
+// MARK: Notes
+
+clickOn("新建笔记")
+pause(0.4)
+type("hello 你好")
+key(keyZ, .maskCommand)
+pause(0.3)
+type("note")
+pause(1)
+let notes = (try? FileManager.default.contentsOfDirectory(at: support.appendingPathComponent("Data/Notes"),
+                                                          includingPropertiesForKeys: nil)) ?? []
+check("undo and typing in a note, saved by itself", notes.count == 1 && (try? String(contentsOf: notes[0], encoding: .utf8)) == "note",
+      "\(notes.map { (try? String(contentsOf: $0, encoding: .utf8)) ?? "?" })")
+shoot("note")
+key(escape)
+wait { drawer() == nil }
+
+// MARK: Under load
+
+for index in 0..<60 { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("bulk \(index)", forType: .string); pause(0.55) }
+pause(1)
+check("the oldest entries are dropped", history().count == 50 && history().first == "bulk 59", "\(history().count) \(history().first ?? "")")
+for _ in 0..<15 { open(); key(escape); pause(0.1) }
+wait { drawer() == nil }
+check("still running after opening and closing repeatedly", kill(pid, 0) == 0 && drawer() == nil)
+
+print(failures == 0 ? "All passed." : "\(failures) failed.")
+if let app = NSRunningApplication(processIdentifier: pid) { app.terminate() }
+exit(failures == 0 ? 0 : 1)

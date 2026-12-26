@@ -11,6 +11,8 @@ enum DS {
         static let popover = dynamic(light: 0xFFFFFF, dark: 0x3A3B41)
         static let text = dynamic(light: 0x1B1C1F, dark: 0xF2F2F4)
         static let secondaryText = dynamic(light: 0x5A5D64, dark: 0xA9ABB2)
+        /// Details that should stay out of the way, such as timestamps.
+        static let faintText = dynamic(light: 0x686B72, dark: 0x85878F)
         /// Reserved for favorites and the single primary action of a screen.
         static let amber = dynamic(light: 0xC77F00, dark: 0xF6BC45)
         static let field = overlay(light: 0.065, dark: 0.08)
@@ -76,6 +78,7 @@ enum DS {
         static let bodyStrong = Font.system(size: 13, weight: .semibold)
         static let section = Font.system(size: 12, weight: .semibold)
         static let caption = Font.system(size: 11.5)
+        static let timestamp = Font.system(size: 10.5)
     }
 
     enum Motion {

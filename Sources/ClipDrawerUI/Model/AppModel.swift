@@ -353,19 +353,19 @@ public final class AppModel: ObservableObject {
     public func rename(_ todo: Todo, to text: String) {
         let title = Todo.title(from: text)
         guard !title.isEmpty else { return }
-        updateTodo(todo.id) { $0.title = title }
+        updateTodo(todo.id) { $0.edit { $0.title = title } }
     }
 
     public func setDue(_ todo: Todo, _ day: String?) {
         let today = today
-        updateTodo(todo.id) { $0.setDue(day, today: today) }
+        updateTodo(todo.id) { $0.edit { $0.setDue(day, today: today) } }
     }
 
     public func moveTodo(_ id: UUID, to group: TodoGroup, onto target: UUID? = nil) {
         guard id != target, todos.contains(where: { $0.id == id }) else { return }
         let changes = Ordering.changes(moving: id, onto: target, in: todos(in: group))
         let today = today
-        updateTodo(id) { $0.move(to: group, today: today) }
+        updateTodo(id) { $0.edit { $0.move(to: group, today: today) } }
         for (id, order) in changes { updateTodo(id) { $0.order = order } }
     }
 

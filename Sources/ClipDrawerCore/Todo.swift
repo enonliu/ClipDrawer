@@ -10,6 +10,8 @@ public struct Todo: FolderRecord {
     /// A calendar day, "2026-12-26", without a time or time zone.
     public var due: String?
     public var createdAt: Date
+    /// When the title, group or date last changed. Missing until the first change.
+    public var editedAt: Date?
     public var doneAt: Date?
 
     public init(id: UUID = UUID(), title: String, group: TodoGroup = .inbox, order: Double,
@@ -21,6 +23,16 @@ public struct Todo: FolderRecord {
         self.due = due
         self.createdAt = createdAt
         self.doneAt = doneAt
+    }
+
+    public var lastEdited: Date { editedAt ?? createdAt }
+
+    /// Applies a change made by the user, and stamps it when the title, group or date really changed.
+    /// Reordering and checking off are not edits.
+    public mutating func edit(at now: Date = Date(), _ change: (inout Todo) -> Void) {
+        let before = self
+        change(&self)
+        if title != before.title || group != before.group || due != before.due { editedAt = now }
     }
 
     /// True when the day has come and the item is still waiting in another group.
