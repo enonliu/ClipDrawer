@@ -3,6 +3,11 @@ import Combine
 import QuartzCore
 import SwiftUI
 
+func debugLog(_ format: String, _ arguments: CVarArg...) {
+    let line = String(format: format, arguments: arguments) + "\n"
+    let file = fopen("/tmp/clipdebug", "a"); fputs(line, file); fclose(file)
+}
+
 @MainActor
 public final class DrawerState: ObservableObject {
     @Published var isOpen = false
@@ -62,7 +67,7 @@ public final class DrawerController {
     public func toggle() {
         if state.isOpen { close(); return }
         let now = ProcessInfo.processInfo.systemUptime
-        NSLog("DEBUG toggle now=%f closed=%f event=%@", now, closedByClickAt, NSApp.currentEvent.map { "\($0)" } ?? "nil")
+        debugLog("DEBUG toggle now=%f closed=%f event=%@", now, closedByClickAt, NSApp.currentEvent.map { "\($0)" } ?? "nil")
         // The same click on the menu bar icon may already have closed it as a click outside. The two arrive
         // right after each other; the time in the event cannot tell, because the icon's action can come
         // while the current event is still an earlier one.
@@ -94,7 +99,7 @@ public final class DrawerController {
                 MainActor.assumeIsolated {
                     // The click on the menu bar icon that opened the drawer can also arrive here, afterwards.
                     guard let self else { return }
-                    NSLog("DEBUG outside at=%f opened=%f", clickedAt, self.openedAt)
+                    debugLog("DEBUG outside at=%f opened=%f", clickedAt, self.openedAt)
                     guard clickedAt > self.openedAt else { return }
                     self.closedByClickAt = ProcessInfo.processInfo.systemUptime
                     self.close()

@@ -299,8 +299,15 @@ let icon = icons.first.map { CGPoint(x: $0.midX, y: $0.midY) }
         .map { CGPoint(x: $0.midX, y: $0.midY) }
 print("      menu bar icon: \(String(describing: icon)), windows \(icons)")
 if let icon {
+    func debug(_ what: String) {
+        print("      DEBUG \(what) up=\(ProcessInfo.processInfo.systemUptime) drawer=\(drawer() != nil)\n" + ((try? String(contentsOfFile: "/tmp/clipdebug", encoding: .utf8)) ?? ""))
+    }
+    debug("before")
+    shoot("icon")
     click(icon)
     check("the menu bar icon opens it", wait { drawer() != nil })
+    debug("after")
+    if drawer() == nil { click(icon); wait { drawer() != nil }; debug("second click") }
     pause(0.6)
     click(icon)
     pause(1)

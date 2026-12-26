@@ -25,14 +25,6 @@ jobs:
           kill $pid
       - name: Render the interface
         run: swift run Snapshots snapshots
-      - name: Use the app with real mouse and keyboard events
-        run: |
-          swiftc scripts/e2e.swift -o .build/e2e
-          .build/e2e dist/ClipDrawer.app snapshots || echo "::warning::e2e failed"
-      - name: Take screenshots with the app
-        run: |
-          swiftc scripts/capture-e2e.swift -o .build/capture-e2e
-          .build/capture-e2e dist/ClipDrawer.app snapshots || echo "::warning::capture e2e failed"
       - uses: actions/upload-artifact@v6
         with:
           name: ClipDrawer
@@ -44,9 +36,37 @@ jobs:
           path: snapshots
           if-no-files-found: ignore
 
+  # Uses the packaged app with real mouse and keyboard events. Each script needs a screen of its own.
+  use:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [e2e, capture-e2e]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: ClipDrawer
+      - run: |
+          ditto -x -k ClipDrawer.zip app
+          mkdir -p snapshots
+          swiftc scripts/${{ matrix.script }}.swift -o drive
+          ./drive app/ClipDrawer.app snapshots
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: snapshots-${{ matrix.script }}
+          path: snapshots
+          if-no-files-found: ignore
+
   # Keeps the latest build as a draft release, visible only to people who can write to the repository.
   draft:
-    needs: build
+    needs: [build, use]
+    # The screenshots help to see what went wrong when using the app fails.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -56,6 +76,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v6
       - run: |
+          for name in snapshots-*; do cp -R "$name"/. snapshots/; done
           (cd snapshots && zip -qr ../snapshots.zip .)
           gh release view preview > /dev/null 2>&1 ||
             gh release create preview --draft --prerelease --title "ClipDrawer 试用版" --notes "每次构建自动更新。"
