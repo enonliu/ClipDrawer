@@ -44,7 +44,10 @@ func shoot(_ name: String) {
 func post(_ event: CGEvent?) { event?.post(tap: .cghidEventTap) }
 
 func mouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left) {
-    post(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button))
+    let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
+    // ⌘ from the last shortcut would stay, and ⌘-click on a menu bar icon only moves the icon.
+    event?.flags = []
+    post(event)
 }
 
 func move(_ point: CGPoint) { mouse(.mouseMoved, point); pause(0.15) }
@@ -307,11 +310,11 @@ if let icon {
     click(icon)
     check("the menu bar icon opens it", wait { drawer() != nil })
     debug("after")
-    if drawer() == nil { click(icon); wait { drawer() != nil }; debug("second click") }
     pause(0.6)
     click(icon)
     pause(1)
     check("the menu bar icon closes it again", drawer() == nil)
+    debug("closed")
 }
 
 // MARK: Star
