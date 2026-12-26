@@ -6,7 +6,10 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
 
     public var id: UUID
     public var kind: Kind
+    /// Of a very long text only the beginning. `HistoryStore.text(of:)` has all of it.
     public var text: String?
+    /// The whole text is in a file next to the index, so that it need not stay in memory.
+    public var isCut: Bool?
     public var hasRTF: Bool
     public var hasHTML: Bool
     public var paths: [String]

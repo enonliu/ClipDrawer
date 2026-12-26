@@ -24,6 +24,42 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try HistoryStore(directory: dir, limit: 3).items.map(\.text), ["t5", "t4", "t3"])
     }
 
+    func testLongTextsStayOnDisk() throws {
+        let long = String(repeating: "一行日志 with -- dashes\n", count: 20_000), other = long + "end"
+        var store = try HistoryStore(directory: dir, limit: 5)
+        let item = try store.add(ClipPayload(text: long, rtf: Data("rtf".utf8)))
+        XCTAssertEqual(item.text?.count, HistoryStore.beginning)
+        XCTAssertLessThan(try Data(contentsOf: dir.appendingPathComponent("index.json")).count, 60_000)
+        store = try HistoryStore(directory: dir, limit: 5)
+        XCTAssertEqual(store.text(of: store.items[0]), long)
+        XCTAssertEqual(try store.add(ClipPayload(text: long)).id, item.id)
+        XCTAssertEqual(store.items.count, 1)
+
+        try store.edit(item.id, text: other, rtf: nil, html: nil)
+        XCTAssertEqual(store.text(of: store.items[0]), other)
+        try store.edit(item.id, text: "short", rtf: nil, html: nil)
+        XCTAssertEqual(store.text(of: store.items[0]), "short")
+        try store.restoreOriginal(item.id)
+        XCTAssertEqual(store.text(of: store.items[0]), long)
+
+        let removed = try XCTUnwrap(store.snapshot(item.id))
+        try store.remove(item.id)
+        XCTAssertEqual(try names(dir), ["index.json"])
+        try store.restore(removed)
+        XCTAssertEqual(store.text(of: store.items[0]), long)
+    }
+
+    func testLongTextsOfAnOlderIndexMoveToFiles() throws {
+        let long = String(repeating: "x", count: 100_000)
+        try HistoryStore(directory: dir, limit: 5).add(ClipPayload(text: "y"))
+        let index = dir.appendingPathComponent("index.json")
+        let old = try String(contentsOf: index, encoding: .utf8).replacingOccurrences(of: "\"text\" : \"y\"", with: "\"text\" : \"\(long)\"")
+        try Data(old.utf8).write(to: index)
+        let store = try HistoryStore(directory: dir, limit: 5)
+        XCTAssertEqual(store.items[0].text?.count, HistoryStore.beginning)
+        XCTAssertEqual(store.text(of: store.items[0]), long)
+    }
+
     func testCopyingAgainMovesUpInsteadOfDuplicating() throws {
         let store = try HistoryStore(directory: dir, limit: 10)
         let first = try store.add(ClipPayload(text: "a", rtf: Data("rtf".utf8)))

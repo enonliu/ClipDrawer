@@ -177,7 +177,11 @@ public final class AppModel: ObservableObject {
     public func copy(_ item: ClipItem) {
         switch item.kind {
         case .text:
-            PasteboardWriter.write(text: item.text ?? "", rtf: historyStore.data(item.id, ext: "rtf"),
+            guard let text = historyStore.text(of: item) else {
+                errorMessage = "找不到这段文字的文件。"
+                return
+            }
+            PasteboardWriter.write(text: text, rtf: historyStore.data(item.id, ext: "rtf"),
                                    html: historyStore.data(item.id, ext: "html"), to: pasteboard)
         case .image:
             guard let png = historyStore.data(item.id, ext: "png") else {
@@ -235,8 +239,12 @@ public final class AppModel: ObservableObject {
     public func edit(_ item: ClipItem) {
         finishTextEdit()
         guard item.kind == .text else { return }
+        guard let text = historyStore.text(of: item) else {
+            errorMessage = "找不到这段文字的文件。"
+            return
+        }
         textEdit = TextEditSession(item: item, content: RichText.load(
-            text: item.text ?? "", rtf: historyStore.data(item.id, ext: "rtf"),
+            text: text, rtf: historyStore.data(item.id, ext: "rtf"),
             html: historyStore.data(item.id, ext: "html")))
     }
 
@@ -342,7 +350,7 @@ public final class AppModel: ObservableObject {
         attempt("收藏") {
             let order = Ordering.position(before: nil, in: favorites, moving: nil)
             var blobs: [String: Data] = [:]
-            var favorite = Favorite(kind: .text, text: item.text, order: order, fingerprint: item.fingerprint)
+            var favorite = Favorite(kind: .text, text: historyStore.text(of: item), order: order, fingerprint: item.fingerprint)
             if let url = imageURL(item) {
                 guard let payload = Images.payload(from: try Data(contentsOf: url, options: .mappedIfSafe)) else {
                     throw CocoaError(.fileReadCorruptFile)

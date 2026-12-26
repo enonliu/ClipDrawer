@@ -110,7 +110,7 @@ private struct HistoryRow: View {
     @ViewBuilder private var preview: some View {
         switch item.kind {
         case .text:
-            label((item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
+            label((item.text ?? "").drop(while: \.isWhitespace).prefix(400))
         case .image:
             if let url = model.imageURL(item) { thumbnail(url) }
             label("图片")

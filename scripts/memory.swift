@@ -344,6 +344,14 @@ measure("Copy 6 pictures of 4K elsewhere") {
     }
 }
 details("copied")
+measure("Copy 5 texts of 5 MB elsewhere") {
+    for number in 0..<5 {
+        let before = newestID()
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("\(number) " + String(repeating: "a line of a long log\n", count: 250_000), forType: .string)
+        check("the text is recorded", wait(10) { newestID() != before })
+    }
+}
 measure("Copy a 4K picture from the drawer", settle: 14) {
     open()
     if let point = pointAtPicture() { click(point) }
