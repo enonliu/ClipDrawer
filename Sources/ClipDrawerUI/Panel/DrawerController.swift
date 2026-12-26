@@ -68,7 +68,7 @@ public final class DrawerController {
 
     public func close() {
         guard state.isOpen else { return }
-        model.saveNote()
+        model.drawerWillClose()
         if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
         outsideClicks = nil
         withAnimation(.easeIn(duration: Self.animation)) { state.isOpen = false }

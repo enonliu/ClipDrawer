@@ -33,6 +33,7 @@ final class DrawerPanel: NSPanel {
 
     /// The menu bar shows another app's menus, so the editing shortcuts are handled here.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased()
         let action: Selector?
@@ -45,7 +46,7 @@ final class DrawerPanel: NSPanel {
         case ([.command, .shift], "z"): action = Selector(("redo:"))
         default: action = nil
         }
-        if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
-        return super.performKeyEquivalent(with: event)
+        guard let action else { return false }
+        return NSApp.sendAction(action, to: nil, from: self)
     }
 }

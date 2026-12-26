@@ -45,7 +45,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    public func applicationWillTerminate(_ notification: Notification) { model?.saveNote() }
+    public func applicationWillTerminate(_ notification: Notification) { model?.drawerWillClose() }
 
     private func showStatusItem(_ visible: Bool) {
         if !visible {

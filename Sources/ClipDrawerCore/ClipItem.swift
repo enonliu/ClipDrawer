@@ -16,6 +16,8 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
     public var sourceName: String?
     public var copiedAt: Date
     public var fingerprint: String
+    /// The text as it was copied, once it has been edited here.
+    public var originalText: String?
 
     public func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)

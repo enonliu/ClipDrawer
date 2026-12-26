@@ -10,6 +10,10 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var todos: [Todo] = []
     @Published public private(set) var notes: [Note] = []
     @Published public private(set) var editor: NoteEditor?
+    /// Set while a history entry is being edited; it takes the place of the history list.
+    @Published public private(set) var textEdit: TextEditSession?
+    /// Set while an image is being annotated; it takes the place of the columns.
+    @Published public private(set) var annotation: AnnotationSession?
     @Published public var errorMessage: String?
     /// The last step that can be taken back. The view decides how long to offer it.
     @Published public private(set) var undoable: Undoable?
@@ -164,6 +168,10 @@ public final class AppModel: ObservableObject {
             }
             PasteboardWriter.write(png: png, to: pasteboard)
         case .files:
+            guard item.paths.contains(where: { FileManager.default.fileExists(atPath: $0) }) else {
+                errorMessage = item.paths.count > 1 ? "这些文件已被移走或删除。" : "这个文件已被移走或删除。"
+                return
+            }
             PasteboardWriter.write(paths: item.paths, to: pasteboard)
         }
         attempt("更新历史") { try historyStore.touch(item.id) }
@@ -202,6 +210,99 @@ public final class AppModel: ObservableObject {
             ? URL(fileURLWithPath: item.paths[0]) : nil
         case .text: return nil
         }
+    }
+
+    // MARK: Editing history entries
+
+    public func edit(_ item: ClipItem) {
+        finishTextEdit()
+        guard item.kind == .text else { return }
+        textEdit = TextEditSession(item: item, content: RichText.load(
+            text: item.text ?? "", rtf: historyStore.data(item.id, ext: "rtf"),
+            html: historyStore.data(item.id, ext: "html")))
+    }
+
+    /// Saves and returns to the list. Nothing is written when nothing changed or no text is left.
+    public func finishTextEdit() {
+        guard let session = textEdit else { return }
+        textEdit = nil
+        guard session.isDirty else { return }
+        let content = session.content
+        guard !content.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        store(content, for: session.itemID)
+    }
+
+    public func finishTextEditAndCopy() {
+        guard let id = textEdit?.itemID else { return }
+        finishTextEdit()
+        if let item = history.first(where: { $0.id == id }) { copy(item) }
+    }
+
+    public func restoreOriginalText() {
+        guard let session = textEdit else { return }
+        let edited = session.content, id = session.itemID
+        attempt("恢复原文") { try historyStore.restoreOriginal(id) }
+        history = historyStore.items
+        textEdit = nil
+        guard let item = history.first(where: { $0.id == id }) else { return }
+        edit(item)
+        offerUndo("已恢复原文") { [weak self] in
+            guard let self else { return }
+            self.store(edited, for: id)
+            guard self.textEdit?.itemID == id, let item = self.history.first(where: { $0.id == id }) else { return }
+            self.textEdit = nil
+            self.edit(item)
+        }
+    }
+
+    private func store(_ content: RichText.Content, for id: UUID) {
+        attempt("保存编辑") { try historyStore.edit(id, text: content.text, rtf: content.rtf, html: content.html) }
+        history = historyStore.items
+    }
+
+    public func annotate(_ item: ClipItem) {
+        guard let url = imageURL(item), let session = AnnotationSession(item: item, url: url) else {
+            errorMessage = "打不开这张图片。"
+            return
+        }
+        annotation = session
+    }
+
+    public func cancelAnnotation() {
+        guard let session = annotation else { return }
+        annotation = nil
+        if !session.marks.isEmpty {
+            offerUndo("已放弃标注") { [weak self] in self?.annotation = session }
+        }
+    }
+
+    /// Adds the annotated picture as a new entry and copies it. The original entry stays.
+    public func finishAnnotation() {
+        guard let session = annotation else { return }
+        session.commitText()
+        guard !session.marks.isEmpty else { annotation = nil; return }
+        guard var payload = session.export() else {
+            errorMessage = "生成标注图片失败。"
+            return
+        }
+        payload.sourceBundleID = session.item.sourceBundleID
+        payload.sourceName = session.item.sourceName
+        record(payload)
+        PasteboardWriter.write(png: payload.png!, to: pasteboard)
+        annotation = nil
+        guard let added = history.first else { return }
+        offerUndo("已存为新记录，并已复制") { [weak self] in
+            guard let self else { return }
+            self.attempt("撤销") { try self.historyStore.remove(added.id) }
+            self.history = self.historyStore.items
+            self.annotation = session
+        }
+    }
+
+    /// Typing is saved when the drawer closes. An unfinished annotation waits for the next opening.
+    public func drawerWillClose() {
+        saveNote()
+        finishTextEdit()
     }
 
     // MARK: Favorites

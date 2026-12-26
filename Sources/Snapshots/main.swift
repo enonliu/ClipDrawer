@@ -98,6 +98,19 @@ func main() throws {
     }
     if let report = model.todos.first(where: { $0.title == "看一下新的显示器" }) { model.setDone(report, true) }
     try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
+    if let item = model.history.first(where: { $0.kind == .text }) {
+        model.edit(item)
+        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("text-edit.png"))
+        model.finishTextEdit()
+    }
+    if let item = model.history.first(where: { $0.kind == .image }) {
+        model.annotate(item)
+        model.annotation?.addSamples()
+        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("annotate.png"))
+        model.finishAnnotation()
+        try FileManager.default.copyItem(at: model.imageURL(model.history[0])!,
+                                         to: output.appendingPathComponent("annotated-result.png"))
+    }
     if let note = model.notes.first { model.open(note) }
     try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
                theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))

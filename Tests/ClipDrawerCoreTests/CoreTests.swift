@@ -58,6 +58,27 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(store.data(image.id, ext: "png"), Data([1]))
     }
 
+    func testEditingKeepsTheOriginalUntilRestored() throws {
+        let store = try HistoryStore(directory: dir, limit: 10)
+        try store.add(ClipPayload(text: "newer"))
+        let item = try store.add(ClipPayload(text: "copied", rtf: Data("r0".utf8)))
+        try store.touch(store.items[1].id)
+        try store.edit(item.id, text: "one", rtf: Data("r1".utf8), html: Data("h1".utf8))
+        try store.edit(item.id, text: "two", rtf: Data("r2".utf8), html: nil)
+        let reloaded = try HistoryStore(directory: dir, limit: 10)
+        XCTAssertEqual(reloaded.items.map(\.text), ["newer", "two"])
+        XCTAssertEqual(reloaded.items[1].originalText, "copied")
+        XCTAssertEqual(reloaded.data(item.id, ext: "rtf"), Data("r2".utf8))
+        XCTAssertNil(reloaded.data(item.id, ext: "html"))
+        try reloaded.restoreOriginal(item.id)
+        XCTAssertEqual(reloaded.items[1].text, "copied")
+        XCTAssertNil(reloaded.items[1].originalText)
+        XCTAssertEqual(reloaded.items[1].fingerprint, item.fingerprint)
+        XCTAssertEqual(reloaded.data(item.id, ext: "rtf"), Data("r0".utf8))
+        try reloaded.remove(item.id)
+        XCTAssertEqual(try names(dir), ["index.json"])
+    }
+
     func testLoweringLimitTrims() throws {
         let store = try HistoryStore(directory: dir, limit: 10)
         for i in 1...5 { try store.add(ClipPayload(text: "t\(i)")) }
@@ -70,6 +91,15 @@ final class CoreTests: XCTestCase {
         let store = try HistoryStore(directory: dir, limit: 5)
         XCTAssertTrue(store.items.isEmpty)
         XCTAssertTrue(try names(dir).contains { $0.hasPrefix("index-unreadable") })
+    }
+
+    func testClearingAlsoRemovesWhatABrokenIndexLeftBehind() throws {
+        try Data("broken".utf8).write(to: dir.appendingPathComponent("index.json"))
+        for ext in ["png", "original.rtf"] {
+            try Data([1]).write(to: dir.appendingPathComponent("\(UUID().uuidString).\(ext)"))
+        }
+        try HistoryStore(directory: dir, limit: 5).removeAll()
+        XCTAssertEqual(try names(dir), ["index.json"])
     }
 
     func testSearch() throws {
