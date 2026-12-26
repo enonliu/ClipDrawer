@@ -1,0 +1,540 @@
+import AppKit
+import ClipDrawerCore
+import SwiftUI
+
+/// All state shown in the drawer. Views call its methods and never touch files themselves.
+@MainActor
+public final class AppModel: ObservableObject {
+    @Published public private(set) var history: [ClipItem] = []
+    @Published public private(set) var favorites: [Favorite] = []
+    @Published public private(set) var todos: [Todo] = []
+    @Published public private(set) var notes: [Note] = []
+    @Published public private(set) var editor: NoteEditor?
+    @Published public var errorMessage: String?
+    /// The last step that can be taken back. The view decides how long to offer it.
+    @Published public private(set) var undoable: Undoable?
+
+    public let settings: AppSettings
+    public var closeDrawer: () -> Void = {}
+    public var openSettings: () -> Void = {}
+
+    private let pasteboard: NSPasteboard
+    private let historyStore: HistoryStore
+    public private(set) var folder: DataFolder
+    private var monitor: PasteboardMonitor?
+    private var watcher: FolderWatcher?
+    private let scanner = DispatchQueue(label: "clipdrawer.scan", qos: .userInitiated)
+    private var generation = 0
+    private var scanning = false
+    private var rescan = false
+
+    public struct Undoable: Identifiable {
+        public let id = UUID()
+        public let message: String
+        fileprivate let action: () -> Void
+    }
+
+    public struct NoteEditor: Equatable {
+        public var filename: String
+        public var text: String
+        /// What the file held when last read or written by us.
+        var saved: String
+    }
+
+    public init(settings: AppSettings, supportDirectory: URL, pasteboard: NSPasteboard = .general) throws {
+        self.settings = settings
+        self.pasteboard = pasteboard
+        historyStore = try HistoryStore(directory: supportDirectory.appendingPathComponent("History", isDirectory: true),
+                                        limit: settings.historyLimit)
+        localFolder = supportDirectory.appendingPathComponent("Data", isDirectory: true)
+        let root = settings.dataFolderPath.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? localFolder
+        do {
+            folder = try DataFolder(root: root)
+        } catch {
+            // For example an external disk that is not connected: stay usable and say so.
+            folder = try DataFolder(root: localFolder)
+            errorMessage = "打不开存储文件夹 \(root.path)，暂时使用本机文件夹。"
+        }
+        history = historyStore.items
+        loadNow()
+    }
+
+    public let localFolder: URL
+
+    public func start() {
+        let monitor = PasteboardMonitor(pasteboard: pasteboard) { [weak self] payload in self?.record(payload) }
+        monitor.start()
+        self.monitor = monitor
+        watch()
+        reload()
+    }
+
+    private func watch() {
+        watcher = FolderWatcher(url: folder.root) { [weak self] in
+            MainActor.assumeIsolated { self?.reload() }
+        }
+    }
+
+    private func attempt(_ what: String, _ action: () throws -> Void) {
+        do { try action() } catch { errorMessage = "\(what)失败：\(error.localizedDescription)" }
+    }
+
+    public func undo() {
+        let step = undoable
+        undoable = nil
+        step?.action()
+    }
+
+    /// `id` guards against dismissing a newer step than the one whose time ran out.
+    public func dismissUndo(_ id: UUID) {
+        if undoable?.id == id { undoable = nil }
+    }
+
+    private func offerUndo(_ message: String, _ action: @escaping () -> Void) {
+        undoable = Undoable(message: message, action: action)
+    }
+
+    // MARK: Loading the synced folder
+
+    private struct Contents: Sendable {
+        var favorites: [Favorite]
+        var todos: [Todo]
+        var notes: [Note]
+
+        static func scan(_ folder: DataFolder) -> Contents {
+            for url in [folder.notes.url, folder.todos.url, folder.favorites.url] { SyncConflicts.resolve(in: url) }
+            _ = try? folder.todos.adoptStrays()
+            _ = try? folder.favorites.adoptStrays()
+            return Contents(favorites: folder.favorites.loadAll(), todos: folder.todos.loadAll(),
+                            notes: folder.notes.loadAll())
+        }
+    }
+
+    private func loadNow() { apply(Contents.scan(folder)) }
+
+    /// Reads in the background, because opening a file that iCloud has offloaded waits for the download.
+    public func reload() {
+        if scanning { rescan = true; return }
+        scanning = true
+        let folder = folder, started = generation
+        scanner.async {
+            let contents = Contents.scan(folder)
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.finishScan(contents, started: started) }
+            }
+        }
+    }
+
+    private func finishScan(_ contents: Contents, started: Int) {
+        scanning = false
+        // Something was written meanwhile, so what was read may be out of date.
+        let stale = started != generation
+        if !stale { apply(contents) }
+        if stale || rescan { rescan = false; reload() }
+    }
+
+    private func apply(_ contents: Contents) {
+        if favorites != contents.favorites { favorites = contents.favorites }
+        if todos != contents.todos { todos = contents.todos }
+        if notes != contents.notes { notes = contents.notes }
+        // An open note without unsaved typing follows changes from the other Mac.
+        if let editor, editor.text == editor.saved,
+           let note = notes.first(where: { $0.filename == editor.filename }), note.text != editor.text {
+            self.editor = NoteEditor(filename: note.filename, text: note.text, saved: note.text)
+        }
+        promoteDueTodos()
+    }
+
+    // MARK: History
+
+    public func record(_ payload: ClipPayload) {
+        attempt("记录剪贴板") { try historyStore.add(payload) }
+        history = historyStore.items
+    }
+
+    public func copy(_ item: ClipItem) {
+        switch item.kind {
+        case .text:
+            PasteboardWriter.write(text: item.text ?? "", rtf: historyStore.data(item.id, ext: "rtf"),
+                                   html: historyStore.data(item.id, ext: "html"), to: pasteboard)
+        case .image:
+            guard let png = historyStore.data(item.id, ext: "png") else {
+                errorMessage = "找不到这张图片的文件。"
+                return
+            }
+            PasteboardWriter.write(png: png, to: pasteboard)
+        case .files:
+            PasteboardWriter.write(paths: item.paths, to: pasteboard)
+        }
+        attempt("更新历史") { try historyStore.touch(item.id) }
+        history = historyStore.items
+        closeDrawer()
+    }
+
+    public func delete(_ item: ClipItem) {
+        attempt("删除") {
+            let removed = historyStore.snapshot(item.id)
+            try historyStore.remove(item.id)
+            guard let removed else { return }
+            offerUndo("已删除") { [weak self] in
+                guard let self else { return }
+                self.attempt("撤销") { try self.historyStore.restore(removed) }
+                self.history = self.historyStore.items
+            }
+        }
+        history = historyStore.items
+    }
+
+    public func clearHistory() {
+        attempt("清空历史") { try historyStore.removeAll() }
+        history = historyStore.items
+    }
+
+    public func applyHistoryLimit() {
+        attempt("调整历史条数") { try historyStore.setLimit(settings.historyLimit) }
+        history = historyStore.items
+    }
+
+    public func imageURL(_ item: ClipItem) -> URL? {
+        switch item.kind {
+        case .image: return historyStore.file(item.id, ext: "png")
+        case .files: return item.paths.count == 1 && Images.isImageFile(item.paths[0])
+            ? URL(fileURLWithPath: item.paths[0]) : nil
+        case .text: return nil
+        }
+    }
+
+    // MARK: Favorites
+
+    public func canFavorite(_ item: ClipItem) -> Bool { item.kind == .text || imageURL(item) != nil }
+
+    public func isFavorite(_ item: ClipItem) -> Bool { favorites.contains { $0.fingerprint == item.fingerprint } }
+
+    public func toggleFavorite(_ item: ClipItem) {
+        let existing = favorites.filter { $0.fingerprint == item.fingerprint }
+        if !existing.isEmpty {
+            for favorite in existing { delete(favorite) }
+            return
+        }
+        attempt("收藏") {
+            let order = Ordering.position(before: nil, in: favorites, moving: nil)
+            var blobs: [String: Data] = [:]
+            var favorite = Favorite(kind: .text, text: item.text, order: order, fingerprint: item.fingerprint)
+            if let url = imageURL(item) {
+                guard let payload = Images.payload(from: try Data(contentsOf: url)) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                favorite.kind = .image
+                favorite.text = nil
+                favorite.width = payload.width
+                favorite.height = payload.height
+                blobs["png"] = payload.png
+            } else {
+                blobs["rtf"] = historyStore.data(item.id, ext: "rtf")
+                blobs["html"] = historyStore.data(item.id, ext: "html")
+            }
+            try folder.favorites.write(favorite, blobs: blobs)
+            changed { favorites.append(favorite) }
+            offerUndo("已收藏") { [weak self] in self?.remove(favorite) }
+        }
+    }
+
+    public func copy(_ favorite: Favorite) {
+        func blob(_ ext: String) -> Data? { try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext)) }
+        switch favorite.kind {
+        case .text:
+            PasteboardWriter.write(text: favorite.text ?? "", rtf: blob("rtf"), html: blob("html"), to: pasteboard)
+        case .image:
+            guard let png = blob("png") else {
+                errorMessage = "这张图片还没有从 iCloud 下载完成，请稍后再试。"
+                return
+            }
+            PasteboardWriter.write(png: png, to: pasteboard)
+        }
+        closeDrawer()
+    }
+
+    public func imageURL(_ favorite: Favorite) -> URL { folder.favorites.file(favorite.id, ext: "png") }
+
+    public func rename(_ favorite: Favorite, to name: String) {
+        updateFavorite(favorite.id) { $0.name = name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    public func moveFavorite(_ id: UUID, before target: UUID?) {
+        guard id != target, let moving = favorites.first(where: { $0.id == id }) else { return }
+        let order = Ordering.position(before: target, in: favorites.filter { $0.kind == moving.kind }, moving: id)
+        updateFavorite(id) { $0.order = order }
+    }
+
+    public func delete(_ favorite: Favorite) {
+        var blobs: [String: Data] = [:]
+        for ext in ["png", "rtf", "html"] {
+            blobs[ext] = try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext))
+        }
+        guard remove(favorite) else { return }
+        offerUndo("已取消收藏") { [weak self] in
+            guard let self else { return }
+            self.attempt("撤销") {
+                try self.folder.favorites.write(favorite, blobs: blobs)
+                self.changed { self.favorites = (self.favorites + [favorite]).sorted { $0.order < $1.order } }
+            }
+        }
+    }
+
+    @discardableResult
+    private func remove(_ favorite: Favorite) -> Bool {
+        var removed = false
+        attempt("移除收藏") {
+            try folder.favorites.delete(favorite.id, using: Self.trash)
+            changed { favorites.removeAll { $0.id == favorite.id } }
+            removed = true
+        }
+        return removed
+    }
+
+    private func updateFavorite(_ id: UUID, _ change: (inout Favorite) -> Void) {
+        attempt("保存收藏") {
+            guard let updated = try folder.favorites.update(id, change) else { return }
+            changed {
+                favorites = favorites.map { $0.id == id ? updated : $0 }.sorted { $0.order < $1.order }
+            }
+        }
+    }
+
+    // MARK: To-dos
+
+    public var today: String { Day.string(Date()) }
+
+    public func todos(in group: TodoGroup) -> [Todo] {
+        todos.filter { $0.doneAt == nil && $0.group == group }
+    }
+
+    public var doneTodos: [Todo] {
+        todos.filter { $0.doneAt != nil }.sorted { $0.doneAt! > $1.doneAt! }
+    }
+
+    @discardableResult
+    public func addTodo(_ text: String, to group: TodoGroup = .inbox) -> Todo? {
+        let title = Todo.title(from: text)
+        guard !title.isEmpty else { return nil }
+        var added: Todo?
+        attempt("添加待办") {
+            let todo = Todo(title: title, group: group, order: Ordering.position(before: nil, in: todos, moving: nil))
+            try folder.todos.write(todo)
+            changed { todos.append(todo) }
+            added = todo
+        }
+        return added
+    }
+
+    public func addTodo(from item: ClipItem) {
+        guard let text = item.text, let todo = addTodo(text) else { return }
+        offerUndo("已转为待办") { [weak self] in self?.remove([todo]) }
+    }
+
+    public func setDone(_ todo: Todo, _ done: Bool) {
+        updateTodo(todo.id) { $0.doneAt = done ? Date() : nil }
+        if done { offerUndo("已完成") { [weak self] in self?.updateTodo(todo.id) { $0.doneAt = nil } } }
+    }
+
+    public func rename(_ todo: Todo, to text: String) {
+        let title = Todo.title(from: text)
+        guard !title.isEmpty else { return }
+        updateTodo(todo.id) { $0.title = title }
+    }
+
+    public func setDue(_ todo: Todo, _ day: String?) {
+        let today = today
+        updateTodo(todo.id) { $0.setDue(day, today: today) }
+    }
+
+    public func moveTodo(_ id: UUID, to group: TodoGroup, before target: UUID? = nil) {
+        guard id != target, todos.contains(where: { $0.id == id }) else { return }
+        let order = Ordering.position(before: target, in: todos, moving: id)
+        let today = today
+        updateTodo(id) {
+            $0.move(to: group, today: today)
+            $0.order = order
+        }
+    }
+
+    public func delete(_ todo: Todo) { deleteTodos([todo]) }
+
+    public func clearDoneTodos() { deleteTodos(doneTodos) }
+
+    private func deleteTodos(_ list: [Todo]) {
+        remove(list)
+        offerUndo("已删除") { [weak self] in
+            guard let self else { return }
+            self.attempt("撤销") {
+                for todo in list {
+                    try self.folder.todos.write(todo)
+                    self.changed { self.todos = (self.todos + [todo]).sorted { $0.order < $1.order } }
+                }
+            }
+        }
+    }
+
+    private func remove(_ list: [Todo]) {
+        attempt("删除待办") {
+            for todo in list {
+                try folder.todos.delete(todo.id) { try FileManager.default.removeItem(at: $0) }
+                changed { todos.removeAll { $0.id == todo.id } }
+            }
+        }
+    }
+
+    private func updateTodo(_ id: UUID, _ change: (inout Todo) -> Void) {
+        attempt("保存待办") {
+            guard let updated = try folder.todos.update(id, change) else { return }
+            changed { todos = todos.map { $0.id == id ? updated : $0 }.sorted { $0.order < $1.order } }
+        }
+    }
+
+    public func promoteDueTodos() {
+        let today = today
+        for todo in todos where todo.shouldMoveToToday(today) {
+            updateTodo(todo.id) { $0.move(to: .today, today: today) }
+        }
+    }
+
+    // MARK: Notes
+
+    public func newNote() {
+        closeNote()
+        attempt("新建笔记") {
+            let note = try folder.notes.create()
+            changed { notes.insert(note, at: 0) }
+            open(note)
+        }
+    }
+
+    public func open(_ note: Note) {
+        editor = NoteEditor(filename: note.filename, text: note.text, saved: note.text)
+    }
+
+    public func editNote(_ text: String) {
+        guard editor != nil, editor?.text != text else { return }
+        editor?.text = text
+        NSObject.cancelPreviousPerformRequests(withTarget: saver)
+        saver.action = { [weak self] in self?.saveNote() }
+        saver.perform(#selector(DelayedAction.run), with: nil, afterDelay: 0.6)
+    }
+
+    private let saver = DelayedAction()
+
+    public func saveNote() {
+        NSObject.cancelPreviousPerformRequests(withTarget: saver)
+        guard let current = editor, current.text != current.saved else { return }
+        attempt("保存笔记") {
+            var filename = current.filename
+            if case .conflict(let copy) = try folder.notes.save(filename, text: current.text, base: current.saved) {
+                filename = copy
+                errorMessage = "这条笔记同时在另一台 Mac 上改过，两个版本都已保留。"
+            }
+            editor = NoteEditor(filename: filename, text: current.text, saved: current.text)
+            let note = Note(filename: filename, text: current.text, modified: Date())
+            changed {
+                notes.removeAll { $0.filename == filename }
+                notes.insert(note, at: 0)
+            }
+        }
+    }
+
+    public func closeNote() {
+        saveNote()
+        guard let current = editor, current.text == current.saved else { return }
+        editor = nil
+        if current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let note = notes.first(where: { $0.filename == current.filename }) { delete(note) }
+    }
+
+    public func delete(_ note: Note) {
+        attempt("删除笔记") {
+            let file = folder.notes.url.appendingPathComponent(note.filename)
+            if note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                try FileManager.default.removeItem(at: file)
+            } else {
+                var trashed: NSURL?
+                try FileManager.default.trashItem(at: file, resultingItemURL: &trashed)
+                if let trashed = trashed as URL? {
+                    offerUndo("已移到废纸篓") { [weak self] in
+                        guard let self else { return }
+                        self.attempt("撤销") {
+                            try FileManager.default.moveItem(at: trashed, to: file)
+                            self.changed { self.notes.insert(note, at: 0) }
+                        }
+                        self.reload()
+                    }
+                }
+            }
+            if editor?.filename == note.filename { editor = nil }
+            changed { notes.removeAll { $0.filename == note.filename } }
+        }
+    }
+
+    public func importNotes(from source: URL) -> Int? {
+        var count: Int?
+        attempt("导入笔记") { count = try folder.notes.importNotes(from: source) }
+        generation += 1
+        reload()
+        return count
+    }
+
+    // MARK: Storage folder
+
+    public static var iCloudDrive: URL? {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    public static func holdsData(_ root: URL) -> Bool {
+        DataFolder.subfolders.contains { name in
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: root.appendingPathComponent(name), includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+            return files?.isEmpty == false
+        }
+    }
+
+    /// Switches folders, copying the current data along when `merging`. The old folder stays
+    /// as it was, since another Mac may still be using it.
+    @discardableResult
+    public func useFolder(_ root: URL, merging: Bool) -> Bool {
+        saveNote()
+        guard root.standardizedFileURL != folder.root.standardizedFileURL else {
+            settings.dataFolderPath = root.path
+            return true
+        }
+        do {
+            let target = try DataFolder(root: root)
+            if merging { try target.merge(from: folder) }
+            folder = target
+            settings.dataFolderPath = root.path
+            editor = nil
+            generation += 1
+            if watcher != nil { watch() }
+            reload()
+            return true
+        } catch {
+            errorMessage = "切换存储文件夹失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    // MARK: Helpers
+
+    private func changed(_ update: () -> Void) {
+        generation += 1
+        update()
+    }
+
+    private static func trash(_ url: URL) throws {
+        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    }
+}
+
+private final class DelayedAction: NSObject {
+    var action: () -> Void = {}
+    @objc func run() { action() }
+}

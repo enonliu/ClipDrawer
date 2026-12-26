@@ -1,0 +1,91 @@
+import AppKit
+import Combine
+import ServiceManagement
+import SwiftUI
+
+@MainActor
+public final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var model: AppModel!
+    private var drawer: DrawerController!
+    private var statusItem: NSStatusItem?
+    private var settingsWindow: NSWindow?
+    private var subscriptions: Set<AnyCancellable> = []
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer", isDirectory: true)
+        do {
+            model = try AppModel(settings: AppSettings(), supportDirectory: support)
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "ClipDrawer 无法打开它的数据文件夹"
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+        drawer = DrawerController(model: model)
+        model.openSettings = { [weak self] in self?.showSettings() }
+        let settings = model.settings
+        settings.$showsMenuBarIcon.sink { [weak self] in self?.showStatusItem($0) }.store(in: &subscriptions)
+        settings.$theme.sink { NSApp.appearance = $0.appearance }.store(in: &subscriptions)
+
+        let firstLaunch = settings.dataFolderPath == nil
+        FolderChooser.askAtFirstLaunch(model: model)
+        model.start()
+        drawer.start()
+        if firstLaunch {
+            // Fails when not run from Applications; the switch in Settings shows the real state.
+            try? SMAppService.mainApp.register()
+            drawer.toggle()
+        }
+    }
+
+    /// Opening the app again is the way in when the menu bar icon is hidden.
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showSettings()
+        return false
+    }
+
+    public func applicationWillTerminate(_ notification: Notification) { model?.saveNote() }
+
+    private func showStatusItem(_ visible: Bool) {
+        if !visible {
+            if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+            statusItem = nil
+        } else if statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: "ClipDrawer")
+            item.button?.target = self
+            item.button?.action = #selector(statusItemClicked)
+            item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+            statusItem = item
+        }
+    }
+
+    @objc private func statusItemClicked() {
+        guard NSApp.currentEvent?.type == .rightMouseDown else { drawer.toggle(); return }
+        drawer.close()
+        let menu = NSMenu()
+        menu.addItem(withTitle: "打开面板", action: #selector(openDrawer), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出 ClipDrawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        if let button = statusItem?.button {
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+        }
+    }
+
+    @objc private func openDrawer() { drawer.toggle() }
+
+    @objc private func showSettings() {
+        if settingsWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+            window.title = "ClipDrawer 设置"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+}

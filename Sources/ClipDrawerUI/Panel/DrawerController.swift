@@ -1,0 +1,105 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@MainActor
+public final class DrawerState: ObservableObject {
+    @Published var isOpen = false
+    /// Grows by one at every opening, so views can reset a search or refresh the date.
+    @Published var openings = 0
+    public init(open: Bool = false) { isOpen = open }
+}
+
+@MainActor
+public final class DrawerController {
+    static let animation = 0.22
+
+    public let state = DrawerState()
+    let panel = DrawerPanel()
+    private let model: AppModel
+    private var trigger: ScrollTrigger?
+    private var outsideClicks: Any?
+    private var hiding: DispatchWorkItem?
+    private var screen: NSScreen?
+    private var subscriptions: Set<AnyCancellable> = []
+
+    public init(model: AppModel) {
+        self.model = model
+        let host = NSHostingView(rootView: RootView(model: model, settings: model.settings, drawer: state) { [weak self] in
+            self?.layout()
+        })
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.onEscape = { [weak self] in self?.close() }
+        model.closeDrawer = { [weak self] in self?.close() }
+        model.settings.$theme.sink { [weak self] in self?.panel.appearance = $0.appearance }.store(in: &subscriptions)
+    }
+
+    public func start() {
+        let trigger = ScrollTrigger { [weak self] screen in self?.open(on: screen) }
+        trigger.start()
+        self.trigger = trigger
+        model.settings.$opensByScrolling.sink { [weak trigger] in trigger?.isEnabled = $0 }.store(in: &subscriptions)
+    }
+
+    public func toggle() {
+        if state.isOpen { close(); return }
+        let mouse = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? .main { open(on: screen) }
+    }
+
+    public func open(on screen: NSScreen) {
+        guard !state.isOpen else { return }
+        hiding?.cancel()
+        self.screen = screen
+        layout()
+        model.reload()
+        model.promoteDueTodos()
+        panel.acceptsKeyboard = true
+        panel.makeKeyAndOrderFront(nil)
+        state.openings += 1
+        withAnimation(.easeOut(duration: Self.animation)) { state.isOpen = true }
+        if outsideClicks == nil {
+            outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                MainActor.assumeIsolated { self?.close() }
+            }
+        }
+    }
+
+    public func close() {
+        guard state.isOpen else { return }
+        model.saveNote()
+        if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
+        outsideClicks = nil
+        withAnimation(.easeIn(duration: Self.animation)) { state.isOpen = false }
+        // Taking the panel off screen returns the keyboard to the user's app at once, so ⌘V
+        // works right away; it comes back without the keyboard to finish the animation.
+        panel.acceptsKeyboard = false
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
+        panel.ignoresMouseEvents = true
+        let hide = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
+        hiding = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.animation, execute: hide)
+    }
+
+    private func layout() {
+        guard let screen else { return }
+        panel.ignoresMouseEvents = false
+        panel.setFrame(Self.frame(screen: screen.frame, menuBar: Self.menuBarHeight(screen),
+                                  height: model.settings.panelHeight), display: true)
+    }
+
+    static func menuBarHeight(_ screen: NSScreen) -> CGFloat {
+        // In full screen the menu bar is hidden and visibleFrame reaches the top.
+        max(screen.frame.maxY - screen.visibleFrame.maxY, screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+    }
+
+    static func frame(screen: NSRect, menuBar: CGFloat, height: Double) -> NSRect {
+        let available = screen.height - menuBar
+        let height = min(max(CGFloat(height), minHeight), available - 40)
+        return NSRect(x: screen.minX, y: screen.maxY - menuBar - height, width: screen.width, height: height)
+    }
+
+    static let minHeight: CGFloat = 260
+}

@@ -1,0 +1,91 @@
+// Renders the interface with made-up data to PNG files, to review its look without a Mac at hand.
+import AppKit
+import ClipDrawerCore
+import ClipDrawerUI
+import SwiftUI
+
+@MainActor
+func samplePNG(_ color: NSColor, _ label: String) -> Data {
+    let image = NSImage(size: NSSize(width: 320, height: 200), flipped: false) { rect in
+        NSGradient(starting: color, ending: .white)!.draw(in: rect, angle: 60)
+        label.draw(at: NSPoint(x: 24, y: 80), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 34)])
+        return true
+    }
+    return NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+}
+
+@MainActor
+func render(_ view: some View, size: NSSize, theme: Theme, to url: URL) throws {
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                          backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
+    let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+    window.contentView = host
+    window.orderFrontRegardless()
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+    window.orderOut(nil)
+}
+
+@MainActor
+func main() throws {
+    let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "snapshots", isDirectory: true)
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    let support = FileManager.default.temporaryDirectory.appendingPathComponent("snapshots-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: support) }
+    let suite = "clipdrawer.snapshots.\(UUID().uuidString)"
+    let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let model = try AppModel(settings: settings, supportDirectory: support,
+                             pasteboard: NSPasteboard(name: .init("clipdrawer.snapshots")))
+
+    func add(_ payload: ClipPayload, from bundleID: String, _ name: String, star: Bool = false) {
+        var payload = payload
+        payload.sourceBundleID = bundleID
+        payload.sourceName = name
+        model.record(payload)
+        if star { model.toggleFavorite(model.history[0]) }
+    }
+    add(ClipPayload(text: "您好，资料已收到，我会在两个工作日内回复。"), from: "com.apple.mail", "邮件", star: true)
+    add(ClipPayload(text: "https://example.com/docs/getting-started"), from: "com.apple.Safari", "Safari", star: true)
+    add(ClipPayload(png: samplePNG(.systemTeal, "Logo"), width: 320, height: 200), from: "com.apple.Preview", "预览", star: true)
+    add(ClipPayload(png: samplePNG(.systemOrange, "二维码"), width: 320, height: 200), from: "com.apple.Preview", "预览", star: true)
+    add(ClipPayload(text: "swift build -c release --arch arm64"), from: "com.apple.Terminal", "终端")
+    add(ClipPayload(paths: ["/Applications/Safari.app", "/Applications/Mail.app"]), from: "com.apple.finder", "访达")
+    add(ClipPayload(png: samplePNG(.systemPurple, "截图"), width: 320, height: 200), from: "com.apple.Safari", "Safari")
+    add(ClipPayload(text: "会议改到周三下午三点，地点不变。\n请提前十分钟到场。"), from: "com.apple.Notes", "备忘录")
+    if let first = model.favorites.first { model.rename(first, to: "常用回复") }
+
+    model.addTodo("看一下新的显示器")
+    model.addTodo("回复客户邮件", to: .today)
+    model.addTodo("整理报销单", to: .today)
+    model.addTodo("等快递到货", to: .waiting)
+    model.addTodo("研究一下家庭备份方案", to: .later)
+    if let report = model.todos.first(where: { $0.title == "整理报销单" }) { model.setDue(report, model.today) }
+    let done = model.addTodo("买牛奶")
+    if let done { model.setDone(done, true) }
+    for text in ["购物清单\n鸡蛋、面包、咖啡豆", "周报要点\n1. 完成第一阶段", "常用命令\ngit status --short"] {
+        model.newNote()
+        model.editNote(text)
+        model.closeNote()
+    }
+    if let step = model.undoable { model.dismissUndo(step.id) }
+
+    let drawer = DrawerState(open: true)
+    for theme in [Theme.dark, .light] {
+        settings.theme = theme
+        let root = RootView(model: model, settings: settings, drawer: drawer)
+        try render(root, size: NSSize(width: 1512, height: 480), theme: theme,
+                   to: output.appendingPathComponent("drawer-\(theme.rawValue).png"))
+    }
+    if let note = model.notes.first { model.open(note) }
+    try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
+               theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))
+    try render(SettingsView(model: model), size: NSSize(width: 520, height: 640), theme: .dark,
+               to: output.appendingPathComponent("settings.png"))
+}
+
+NSApplication.shared.setActivationPolicy(.accessory)
+try MainActor.assumeIsolated { try main() }
