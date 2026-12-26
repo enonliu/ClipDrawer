@@ -90,7 +90,7 @@ struct SearchField: View {
                 .textFieldStyle(.plain)
                 .font(DS.Typeface.body)
                 .focused($focused)
-                .onAppear { if takesFocus { focused = true } }
+                .onAppear { if takesFocus { DispatchQueue.main.async { focused = true } } }
                 .onChange(of: focused) { if !focused { onFocusLost() } }
             if !text.isEmpty {
                 Button { text = "" } label: {

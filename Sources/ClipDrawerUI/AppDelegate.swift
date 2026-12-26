@@ -25,7 +25,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         drawer = DrawerController(model: model)
-        drawer.handlesClick = { [weak self] in self?.statusItem?.button?.window?.frame.contains($0) == true }
         model.openSettings = { [weak self] in self?.showSettings() }
         capture = CaptureController(model: model)
         capture.closeDrawer = { [weak self] in self?.drawer.close() }

@@ -66,6 +66,7 @@ func drag(_ from: CGPoint, _ to: CGPoint) {
         pause(0.03)
     }
     pause(0.4)
+    shoot("dragging")
     mouse(.leftMouseUp, to)
     pause(0.8)
 }
@@ -87,6 +88,8 @@ func type(_ text: String) {
         let units = Array(String(character).utf16)
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
+            // Otherwise the ⌘ of an earlier shortcut still applies, and the text is not typed.
+            event?.flags = []
             event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
             post(event)
         }
@@ -200,15 +203,22 @@ defaults.removePersistentDomain(forName: bundleID)
 // Skips the first-launch question.
 defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
 defaults.set(10, forKey: "historyLimit")
+// The screen on CI is narrow, and the buttons that appear on a to-do would cover all of it.
+defaults.set(["history": 0.8, "favorites": 0.8, "todos": 1.8, "notes": 0.8], forKey: "columnWeights")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
-let configuration = NSWorkspace.OpenConfiguration()
-configuration.activates = false
-NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { app, error in
-    if let error { print("launch: \(error)") }
-    DispatchQueue.main.async { pid = app?.processIdentifier ?? -1 }
+func launch() {
+    pid = 0
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = false
+    NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { app, error in
+        if let error { print("launch: \(error)") }
+        DispatchQueue.main.async { pid = app?.processIdentifier ?? -1 }
+    }
+    wait(15) { pid != 0 }
 }
-wait(15) { pid != 0 }
+
+launch()
 check("the app launches", pid > 0)
 pause(1.5)
 check("the drawer starts hidden", drawer() == nil)
@@ -236,11 +246,9 @@ move(top)
 for _ in 0..<3 { scroll(-3); pause(0.05) }
 check("scrolling down at the top opens it", wait { drawer() != nil })
 shoot("open-0")
-for step in 1...3 {
-    pause(0.7)
-    shoot("open-\(step)")
-    print("      drawer \(String(describing: drawer())), row \(String(describing: find("first copy")))")
-}
+pause(0.5)
+shoot("open")
+print("      row at \(String(describing: find("first copy")))")
 check("the app in use stays active", NSApp.isActive)
 key(escape)
 check("Escape closes it", wait { drawer() == nil })
@@ -274,7 +282,8 @@ check("the entry moves to the top and is not recorded twice",
 // MARK: Closing by a click elsewhere, and the menu bar icon
 
 open()
-click(CGPoint(x: screen.midX, y: screen.height - 110))
+// The desktop beside the window: a text view would wait for the button to be released.
+click(CGPoint(x: 60, y: screen.height - 150))
 check("a click elsewhere closes it", wait { drawer() == nil })
 
 let icons = windows { frame, _ in frame.minY < 5 && frame.height < 60 && frame.width < 100 }
@@ -320,6 +329,11 @@ shoot("todos")
 if let from = center("todo 1"), let to = center("买牛奶") {
     drag(from, to)
     check("dragging a to-do down one place", todoTitles() == ["买牛奶", "todo 1", "todo 3"], "\(todoTitles())")
+    if let from = center("todo 3"), let to = center("等待") {
+        drag(from, to)
+        let group = json("Data/Todos").first { $0["title"] as? String == "todo 3" }?["group"] as? String
+        check("dragging a to-do to another group", group == "waiting", group ?? "")
+    }
     shoot("dragged")
 }
 if let row = center("todo 3") {
@@ -331,6 +345,7 @@ if let row = center("todo 3") {
     pause(0.6)
     shoot("renaming")
     type(" changed")
+    shoot("renamed")
     key(escape)
     pause(0.5)
     check("Escape cancels a rename", todoTitles().contains("todo 3"), "\(todoTitles())")
@@ -361,6 +376,31 @@ check("the oldest entries are dropped", history().count == 10 && history().first
 for _ in 0..<15 { open(); key(escape); pause(0.1) }
 wait { drawer() == nil }
 check("still running after opening and closing repeatedly", kill(pid, 0) == 0 && drawer() == nil)
+
+// MARK: Every launch shows the drawer
+
+for round in 1...8 {
+    NSRunningApplication(processIdentifier: pid)?.terminate()
+    let old = pid
+    wait { kill(old, 0) != 0 }
+    launch()
+    pause(Double(round) * 0.3)
+    open()
+    let row = find("bulk 11")
+    shoot("launch-\(round)")
+    let image = (try? Data(contentsOf: shots.appendingPathComponent("e2e-launch-\(round).png"))).flatMap(NSBitmapImageRep.init(data:))
+    let color = image?.colorAt(x: image!.pixelsWide / 50, y: image!.pixelsHigh / 2)
+    // The desktop on CI is black, the dark drawer is a visible gray.
+    check("launch \(round) shows the drawer", (color?.greenComponent ?? 0) > 0.05, "\(String(describing: color)) row \(String(describing: row))")
+    // SwiftUI animations have to run too: the group below moves down when a to-do is added.
+    let before = find("今天")?.minY ?? 0
+    clickOn("记一件事，按回车")
+    type("round \(round)")
+    key(enter)
+    pause(0.8)
+    check("launch \(round) animates a new to-do into place", (find("今天")?.minY ?? 0) > before + 20,
+          "\(before) \(String(describing: find("今天")))")
+}
 
 print(failures == 0 ? "All passed." : "\(failures) failed.")
 if let app = NSRunningApplication(processIdentifier: pid) { app.terminate() }

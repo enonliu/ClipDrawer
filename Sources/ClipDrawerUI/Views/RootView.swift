@@ -37,7 +37,6 @@ public struct RootView: View {
             .font(DS.Typeface.body)
             .foregroundStyle(DS.Palette.text)
             .panelSurface()
-            .offset(y: drawer.isOpen ? 0 : -geometry.size.height)
         }
         .clipped()
         .ignoresSafeArea()
