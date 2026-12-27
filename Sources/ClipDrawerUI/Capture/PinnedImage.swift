@@ -60,7 +60,7 @@ private struct PinnedImageView: View {
                         Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                             .frame(width: 22, height: 22).background(.black.opacity(0.6), in: Circle())
                     }
-                    .buttonStyle(.plain).padding(5).help("关闭").accessibilityLabel("关闭")
+                    .buttonStyle(.plain).tip("关闭").padding(5).accessibilityLabel("关闭")
                 }
             }
             .onHover { hovering = $0 }

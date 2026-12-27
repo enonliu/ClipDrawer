@@ -54,7 +54,7 @@ struct AnnotationView: View {
                     .keyboardShortcut(session.typing == nil ? KeyboardShortcut("z") : nil)
                     .disabled(session.marks.isEmpty && session.typing == nil)
                 PrimaryButton(title: "完成") { model.finishAnnotation() }
-                    .help("存为新记录并复制，原图保留")
+                    .tip("存为新记录并复制，原图保留").accessibilityHint("存为新记录并复制，原图保留")
             }
             .frame(height: DS.Size.header)
             HStack(alignment: .top, spacing: DS.Space.l) {
@@ -100,7 +100,7 @@ struct AnnotationView: View {
                                 .overlay(Circle().strokeBorder(on ? DS.Palette.text : .clear, lineWidth: 2))
                                 .frame(width: 28, height: 28).contentShape(Circle())
                         }
-                        .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
+                        .buttonStyle(.plain).tip(option.name).accessibilityLabel(option.name)
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
@@ -125,7 +125,7 @@ struct AnnotationView: View {
                         .background(on ? DS.Palette.popover : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
+                .buttonStyle(.plain).tip(option.name).accessibilityLabel(option.name)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -169,7 +169,7 @@ struct TextFillButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).fixedSize()
-        .help("给文字加底色，在相近的背景上也看得清")
+        .tip("给文字加底色，在相近的背景上也看得清").accessibilityHint("给文字加底色，在相近的背景上也看得清")
         .accessibilityLabel("底色").accessibilityAddTraits(on ? .isSelected : [])
     }
 }

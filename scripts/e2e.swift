@@ -443,6 +443,12 @@ for (field, saved) in [("新建笔记", "Notes"), ("记一件事，按回车", "
 if let point = start("third copy") {
     move(point)
     pause(0.3)
+    if let button = center("编辑") {
+        move(button)
+        pause(0.8)
+        check("a button is named while the pointer rests on it", !windows { frame, _ in frame.height == 24 }.isEmpty)
+        shoot("tip")
+    }
     clickOn("编辑")
     pause(0.5)
     key(keyA, .maskCommand)

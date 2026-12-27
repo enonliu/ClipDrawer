@@ -30,7 +30,7 @@ struct IconButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(help)
+        .tip(help)
         .accessibilityLabel(help)
     }
 }
@@ -126,7 +126,7 @@ struct StarIcon<Icon: View>: View {
             }
             .buttonStyle(.plain)
             .opacity(isRowHovered ? 1 : 0)
-            .help(label)
+            .tip(label)
             .accessibilityLabel(label)
         }
         .frame(width: DS.Size.appIcon, height: DS.Size.appIcon)

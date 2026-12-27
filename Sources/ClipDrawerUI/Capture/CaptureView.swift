@@ -160,7 +160,7 @@ struct CaptureToolbar: View {
                                 .background(on ? DS.Palette.strongHover : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
+                        .buttonStyle(.plain).tip(option.name).accessibilityLabel(option.name)
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                     Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)
@@ -174,7 +174,7 @@ struct CaptureToolbar: View {
                             .overlay(Circle().strokeBorder(on ? DS.Palette.text : .clear, lineWidth: 2).padding(1))
                             .frame(width: 26, height: 26).contentShape(Circle())
                     }
-                    .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
+                    .buttonStyle(.plain).tip(option.name).accessibilityLabel(option.name)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 if session.tool == .text {
@@ -217,7 +217,7 @@ struct CaptureButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(help)
+        .tip(help)
         .accessibilityLabel(help)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
