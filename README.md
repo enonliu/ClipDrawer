@@ -21,7 +21,9 @@
 ## 安装
 
 1. 下载 [ClipDrawer.zip](https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip)，解压后把 `ClipDrawer.app` 拖进“应用程序”。
-2. 第一次打开会被 macOS 拦下，因为应用没有经过 Apple 公证（notarization）。到“系统设置 > 隐私与安全性”，在页面下方点“仍要打开”。
+2. 第一次打开时 macOS 会拦一下。到“系统设置 > 隐私与安全性”，在页面下方点“仍要打开”。
+
+   这是个人维护的免费开源项目，没有加入 Apple 付费开发者计划，所以没有做公证（notarization）。源代码全部公开，可以自己查看或编译。
 3. 要用截图，再到“隐私与安全性 > 录屏与系统录音”里允许 ClipDrawer。
 
 以后的新版可以直接在应用里安装：打开 ClipDrawer 的设置，在“更新”里点“检查更新…”。每个更新都要通过签名校验才会安装。

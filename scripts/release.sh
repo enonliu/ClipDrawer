@@ -1,11 +1,11 @@
 #!/bin/bash
 # Builds a version that installed apps can update to: dist/ClipDrawer.zip and dist/appcast.xml.
 # Both go into the GitHub release named v<version>; the app reads the appcast of the latest release.
-#   KEYS=<folder made by scripts/make-keys.sh> VERSION=0.5.0 scripts/release.sh
+#   KEYS=<folder made by scripts/make-keys.sh> VERSION=0.6.0 scripts/release.sh
 # What is new is read from docs/releases/<version>.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${KEYS:?Give the folder made by scripts/make-keys.sh}" "${VERSION:?Give the version, such as 0.5.0}"
+: "${KEYS:?Give the folder made by scripts/make-keys.sh}" "${VERSION:?Give the version, such as 0.6.0}"
 KEYS="$(cd "$KEYS" && pwd)"
 export VERSION
 DOWNLOAD="${DOWNLOAD:-https://github.com/enonliu/ClipDrawer/releases/download/v$VERSION}"

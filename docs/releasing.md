@@ -17,7 +17,7 @@
 2. 在 Mac 上打包：
 
    ```sh
-   KEYS=<钥匙文件夹> VERSION=0.5.0 scripts/release.sh
+   KEYS=<钥匙文件夹> VERSION=0.6.0 scripts/release.sh
    ```
 
    版本号写成三段，后两段不超过 99。脚本会检查公钥和本机路径，任何一项不对就停下。

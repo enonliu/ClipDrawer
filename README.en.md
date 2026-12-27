@@ -21,7 +21,9 @@ Needs a Mac with Apple silicon and macOS 15 or later. **The interface is in Chin
 ## Install
 
 1. Download [ClipDrawer.zip](https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip), unzip it and drag `ClipDrawer.app` into Applications.
-2. macOS blocks the first launch because the app is not notarized by Apple. Open System Settings > Privacy & Security and click Open Anyway near the bottom.
+2. macOS blocks the first launch. Open System Settings > Privacy & Security and click Open Anyway near the bottom.
+
+   This is a free, open source project maintained by one person, without a paid Apple Developer Program membership, so the app is not notarized. All of the source code is public, and you can read it or build the app yourself.
 3. For screenshots, also allow ClipDrawer under Privacy & Security > Screen & System Audio Recording.
 
 Later versions install from inside the app: open ClipDrawer's settings and click “检查更新…” (Check for Updates). An update is only installed if its signature is valid.

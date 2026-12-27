@@ -222,7 +222,7 @@ func main() throws {
 
 @MainActor
 final class SampleUpdater: Updater {
-    let version = "0.5.0"
+    let version = "0.6.0"
     var checksAutomatically = true
     func check() {}
 }

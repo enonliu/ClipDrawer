@@ -25,11 +25,11 @@ mkdir "$WORK/app" "$WORK/server"
 APP="$WORK/app/ClipDrawer Test.app"
 rule() { codesign -d -r- "$1" 2> /dev/null | grep '^designated'; }
 
-VERSION=0.5.0 scripts/release.sh
+VERSION=0.6.0 scripts/release.sh
 ditto "dist-test/ClipDrawer Test.app" "$WORK/old.app"
-CREATED=docs/releases/0.5.99.md
+CREATED=docs/releases/0.6.99.md
 echo '- **测试更新**' > "$CREATED"
-VERSION=0.5.99 scripts/release.sh
+VERSION=0.6.99 scripts/release.sh
 cp dist-test/ClipDrawer.zip dist-test/appcast.xml "$WORK/server/"
 [ "$(rule "$WORK/old.app")" = "$(rule "dist-test/ClipDrawer Test.app")" ] || { echo "FAIL  the versions have different identities"; exit 1; }
 echo "ok    both versions are the same app to macOS"
@@ -63,7 +63,7 @@ if cmp -s "$WORK/good.xml" "$WORK/server/appcast.xml"; then echo "FAIL  the sign
 
 fresh
 cp "$WORK/good.xml" "$WORK/server/appcast.xml"
-"$WORK/drive" "$APP" updated 0.5.99 "$SHOTS"
+"$WORK/drive" "$APP" updated 0.6.99 "$SHOTS"
 codesign --verify --deep --strict "$APP"
 if xattr -r "$APP" | grep com.apple.quarantine; then echo "FAIL  the new version is quarantined"; exit 1; fi
 echo "ok    the new version is signed and not quarantined"

@@ -3,8 +3,8 @@
 # With TEST=1 builds dist-test/ClipDrawer Test.app instead, which has its own data and settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.5.0}"
-# Sparkle compares this number, so it has to grow with every version: 0.5.0 is 500, 1.2.3 is 10203.
+VERSION="${VERSION:-0.6.0}"
+# Sparkle compares this number, so it has to grow with every version: 0.6.0 is 600, 1.2.3 is 10203.
 IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
 BUILD=$((MAJOR * 10000 + MINOR * 100 + PATCH))
 # scripts/release.sh passes the certificate. The default, an ad-hoc signature, is only good for trying things:
