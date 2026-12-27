@@ -187,30 +187,34 @@ func measure(_ name: String, settle: Double = 3, _ step: () -> Void) {
     }
 }
 
+/// Output of a tool that looks into the app. On CI that takes `sudo`, which is never used on a person's Mac.
+func inspect(_ tool: String, _ arguments: [String]) -> String {
+    let onCI = ProcessInfo.processInfo.environment["CI"] != nil
+    for command in onCI ? [["/usr/bin/sudo", "-n", tool], [tool]] : [[tool]] {
+        let task = Process(), pipe = Pipe()
+        task.executableURL = URL(fileURLWithPath: command[0])
+        task.arguments = command.dropFirst() + arguments
+        task.standardOutput = pipe
+        task.standardError = pipe
+        guard (try? task.run()) != nil else { continue }
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        task.waitUntilExit()
+        if task.terminationStatus == 0 || command.count == 1 { return output }
+    }
+    return ""
+}
+
 /// What the memory consists of, for finding out why a number is high.
 func details(_ name: String) {
-    let task = Process(), pipe = Pipe()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/footprint")
-    task.arguments = ["\(app.processIdentifier)"]
-    task.standardOutput = pipe
-    task.standardError = pipe
-    guard (try? task.run()) != nil else { return }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    try? data.write(to: results.appendingPathComponent("memory-\(name).txt"))
-    let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
+    let output = inspect("/usr/bin/footprint", ["\(app.processIdentifier)"])
+    try? Data(output.utf8).write(to: results.appendingPathComponent("memory-\(name).txt"))
     print("      --- \(name)")
-    for line in lines.dropFirst(4).prefix(16) { print("        \(line)") }
+    for line in output.split(separator: "\n").dropFirst(4).prefix(16) { print("        \(line)") }
 }
 
 func trace() {
-    let task = Process(), pipe = Pipe()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/malloc_history")
-    task.arguments = ["\(app.processIdentifier)", "-allBySize"]
-    task.standardOutput = pipe
-    task.standardError = pipe
-    guard (try? task.run()) != nil else { return }
-    let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    for line in text.split(separator: "\n").prefix(60) { print("TRACE \(line.prefix(2500))") }
+    let output = inspect("/usr/bin/malloc_history", ["\(app.processIdentifier)", "-allBySize"])
+    for line in output.split(separator: "\n").prefix(60) { print("TRACE \(line.prefix(2500))") }
 }
 
 // MARK: Test data
