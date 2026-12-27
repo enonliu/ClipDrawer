@@ -238,7 +238,8 @@ final class PasteboardMonitor {
     private let onCopy: (ClipPayload) -> Void
     private var lastChange: Int
     private var timer: Timer?
-    private var canReadElsewhere = true
+    /// After the other process failed, pictures are read in this one until then.
+    private var readHereUntil = Date.distantPast
     private let converter = DispatchQueue(label: "clipdrawer.images", qos: .userInitiated)
 
     init(pasteboard: NSPasteboard, onCopy: @escaping (ClipPayload) -> Void) {
@@ -267,7 +268,7 @@ final class PasteboardMonitor {
         let app = NSApplication.shared.keyWindow is DrawerPanel
             ? NSRunningApplication.current : NSWorkspace.shared.frontmostApplication
         let change = lastChange
-        guard let raw = RawClip.read(pasteboard, change: canReadElsewhere ? change : nil) else { return }
+        guard let raw = RawClip.read(pasteboard, change: Date() < readHereUntil ? nil : change) else { return }
         let bundleID = app?.bundleIdentifier, name = app?.localizedName
         // One serial queue keeps copies in the order they were made.
         converter.async { [weak self] in
@@ -288,9 +289,9 @@ final class PasteboardMonitor {
         }
     }
 
-    /// The other process did not work, so from now on this one reads pictures, starting with the one just missed.
+    /// The other process did not work, so this one reads pictures for a while, starting with the one just missed.
     private func readAgain(_ change: Int) {
-        canReadElsewhere = false
+        readHereUntil = Date().addingTimeInterval(600)
         guard change == lastChange else { return }
         lastChange = -1
         check()

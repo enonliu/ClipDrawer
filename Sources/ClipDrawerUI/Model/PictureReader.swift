@@ -11,24 +11,32 @@ public final class PictureReader: @unchecked Sendable {
     private static let option = "--read-picture"
     private static let nothingToRead: Int32 = 3
     private let process = Process()
+    private let ended = DispatchSemaphore(value: 0)
+    private let limit: TimeInterval
     private let file: PixelFile
 
     /// Starts reading at once, so that the picture is not missed when something else is copied soon after.
     @MainActor
-    init?(_ pasteboard: NSPasteboard, change: Int) {
+    init?(_ pasteboard: NSPasteboard, change: Int, limit: TimeInterval = 10) {
         guard let helper = Self.helper, let file = try? PixelFile() else { return nil }
         self.file = file
+        self.limit = limit
         process.executableURL = helper
         process.arguments = [Self.option, pasteboard.name.rawValue, String(change)]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = file.handle
         process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [ended] _ in ended.signal() }
         guard (try? process.run()) != nil else { return nil }
     }
 
-    /// Waits for the other process: not for the main thread.
+    /// Waits for the other process: not for the main thread. One that hangs, perhaps behind a question from the system,
+    /// is ended, because later copies wait for this one.
     func outcome() -> RawClip.Outcome {
-        process.waitUntilExit()
+        guard ended.wait(timeout: .now() + limit) == .success else {
+            process.terminate()
+            return .failed
+        }
         if process.terminationReason == .exit, process.terminationStatus == Self.nothingToRead { return .nothing }
         guard process.terminationReason == .exit, process.terminationStatus == 0,
               let png = try? file.mappedAsWritten(), let payload = Images.payload(from: png) else { return .failed }

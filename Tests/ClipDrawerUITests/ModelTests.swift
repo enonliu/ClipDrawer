@@ -89,6 +89,19 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(seen.map(\.width), [4])
     }
 
+    func testAHangingProcessIsGivenUp() throws {
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let script = support.appendingPathComponent("hang")
+        try Data("#!/bin/sh\nexec sleep 60\n".utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        PictureReader.helper = script
+        defer { PictureReader.helper = nil }
+        let reader = try XCTUnwrap(PictureReader(pasteboard, change: 0, limit: 0.3))
+        let start = Date()
+        guard case .failed = reader.outcome() else { return XCTFail("not given up") }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    }
+
     func testFilesWinOverTheirNames() throws {
         let file = URL(fileURLWithPath: "/tmp/a.txt")
         pasteboard.clearContents()
