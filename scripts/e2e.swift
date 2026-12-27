@@ -242,7 +242,7 @@ focusHost()
 // MARK: Recording
 
 for text in ["first copy", "second copy", "third copy"] { copyText(text) }
-check("copies are recorded", history() == ["third copy", "second copy", "first copy"], "\(history())")
+check("copies are recorded", wait { history() == ["third copy", "second copy", "first copy"] }, "\(history())")
 
 // MARK: Opening by scrolling
 

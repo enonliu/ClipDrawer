@@ -31,9 +31,9 @@ let budgets: [String: (settled: Double, peak: Double)] = [
     // The state the app is in nearly all day.
     "Quiet for two minutes": (60, 90),
 ]
-/// Lists the largest blocks and who made them. Recording that takes memory itself, so nothing is compared then.
 /// Only the steps that need no mouse or keyboard, and so no permission to control other apps.
 let withoutInput = ProcessInfo.processInfo.environment["NO_INPUT"] != nil
+/// Lists the largest blocks and who made them, after every step. Recording that takes memory itself, so nothing is compared then.
 let isTracing = ProcessInfo.processInfo.environment["TRACE"] != nil
 
 func pause(_ seconds: Double) {
@@ -136,10 +136,24 @@ func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGR
     return children.lazy.compactMap { find(text, in: $0, depth: depth + 1) }.first
 }
 
+/// The first names and texts on screen, for finding out why something is missing.
+func labels() -> [String] {
+    var found: [String] = []
+    func collect(_ element: AXUIElement, _ depth: Int) {
+        guard depth < 40, found.count < 40 else { return }
+        for name in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute] {
+            if let value = attribute(element, name) as? String, !value.isEmpty { found.append(String(value.prefix(20))) }
+        }
+        (attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []).forEach { collect($0, depth + 1) }
+    }
+    collect(AXUIElementCreateApplication(app.processIdentifier), 0)
+    return found
+}
+
 func center(_ text: String) -> CGPoint? {
     var frame: CGRect?
     wait(4) { frame = find(text); return frame != nil }
-    check("found \(text)", frame != nil)
+    check("found \(text)", frame != nil, "drawer: \(drawer().map { "\($0)" } ?? "closed"), shows: \(labels())")
     return frame.map { CGPoint(x: $0.midX, y: $0.midY) }
 }
 
@@ -193,6 +207,7 @@ func measure(_ name: String, settle: Double = 3, _ step: () -> Void) {
     print("      \(line)\(name)")
     table.append(String(format: "| \(name) | %.1f | %.1f |", settled, peak))
     check("\(name): the app is running", app.isRunning && settled > 1)
+    if name != "Launch, 500 entries" { trace(name) }
     if !isTracing, let budget = budgets[name] {
         check("\(name): settled", settled <= budget.settled, String(format: "%.1f MB, budget %.0f MB", settled, budget.settled))
         check("\(name): peak", peak <= budget.peak, String(format: "%.1f MB, budget %.0f MB", peak, budget.peak))
@@ -225,11 +240,15 @@ func details(_ name: String) {
 }
 
 /// Blocks in use come with who made them. Blocks that were freed but kept for reuse only show in the summary, as empty.
-func trace() {
+func trace(_ name: String) {
+    guard isTracing else { return }
+    print("TRACE ===== after: \(name)")
     let summary = inspect("/usr/bin/vmmap", ["--summary", "\(app.processIdentifier)"])
-    for line in summary.split(separator: "\n").prefix(100) { print("TRACE \(line)") }
+    for line in summary.split(separator: "\n").prefix(100) where line.contains("Malloc") || line.contains("Zone") || line.contains("Physical") {
+        print("TRACE \(line)")
+    }
     let output = inspect("/usr/bin/malloc_history", ["\(app.processIdentifier)", "-allBySize"])
-    for line in output.split(separator: "\n").prefix(60) { print("TRACE \(line.prefix(2500))") }
+    for line in output.split(separator: "\n").prefix(40) { print("TRACE \(line.prefix(4000))") }
 }
 
 // MARK: Test data
@@ -331,7 +350,10 @@ fillStores()
 print("screen \(screen.size) at \(NSScreen.screens[0].backingScaleFactor)x, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
 app.executableURL = binary
-if isTracing { app.environment = ProcessInfo.processInfo.environment.merging(["MallocStackLogging": "1"]) { $1 } }
+// Started from here, the app would miss the environment that its Info.plist asks macOS to start it with.
+let ownEnvironment = Bundle(path: CommandLine.arguments[1])?.object(forInfoDictionaryKey: "LSEnvironment") as? [String: String] ?? [:]
+app.environment = ProcessInfo.processInfo.environment.merging(ownEnvironment) { $1 }
+    .merging(isTracing ? ["MallocStackLogging": "1"] : [:]) { $1 }
 try app.run()
 let meter = PeakMeter()
 
@@ -394,11 +416,6 @@ measure("Copy 6 pictures of 4K elsewhere") {
     }
 }
 details("copied")
-if isTracing {
-    trace()
-    app.terminate()
-    exit(0)
-}
 measure("Copy 5 texts of 5 MB elsewhere") {
     for number in 0..<5 {
         let before = newestID()
