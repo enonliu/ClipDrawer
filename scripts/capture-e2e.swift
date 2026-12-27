@@ -1,14 +1,15 @@
 // Takes screenshots with the packaged app, using real mouse, scroll and keyboard events.
-// Usage: swiftc scripts/capture-e2e.swift -o capture-e2e && ./capture-e2e dist/ClipDrawer.app <folder for screenshots>
-// It clears the app's settings and data first, so it refuses to run outside CI.
+// Usage: swiftc scripts/capture-e2e.swift -o capture-e2e && ./capture-e2e "dist-test/ClipDrawer Test.app" <folder for screenshots>
+// It clears the app's settings and data first, so it only takes the test build (TEST=1 scripts/package.sh),
+// which has its own. It uses the real mouse, keyboard and clipboard: leave the Mac alone meanwhile.
 // The app runs as a child process, because then macOS asks whether the parent may record the screen.
 import AppKit
 
-guard ProcessInfo.processInfo.environment["CI"] != nil else { fatalError("This erases ClipDrawer's data. Only for CI.") }
+guard let bundleID = Bundle(url: URL(fileURLWithPath: CommandLine.arguments[1]))?.bundleIdentifier, bundleID.hasSuffix(".test")
+else { fatalError("This erases the app's data. Only for the test build.") }
 let binary = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("Contents/MacOS/ClipDrawer")
 let shots = URL(fileURLWithPath: CommandLine.arguments[2])
-let bundleID = "com.enonliu.clipdrawer"
-let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer")
+let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer Test")
 try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
 
 func pause(_ seconds: Double) {
@@ -230,11 +231,14 @@ check("the picture is in the history", history.first?["kind"] as? String == "ima
 
 // MARK: Save and share
 
-func savedFiles() -> [URL] {
+func savedPictures() -> [URL] {
     ["Documents", "Desktop", "Downloads"].flatMap { folder in
         (try? FileManager.default.contentsOfDirectory(at: .homeDirectory.appendingPathComponent(folder), includingPropertiesForKeys: nil)) ?? []
     }.filter { $0.pathExtension == "png" && $0.lastPathComponent.hasPrefix("截图") }
 }
+// The person's own screenshots stay out of it.
+let savedBefore = Set(savedPictures())
+func savedFiles() -> [URL] { savedPictures().filter { !savedBefore.contains($0) } }
 
 key(0, [.maskCommand, .maskShift])
 wait { cover() != nil }
@@ -256,6 +260,7 @@ clickOn("保存为文件")
 pause(2.5)
 key(36)
 check("the file is saved", wait { savedFiles().count == 1 }, "\(savedFiles())")
+for file in savedFiles() { try? FileManager.default.removeItem(at: file) }
 check("and the screenshot ends", wait { cover() == nil })
 window.makeKeyAndOrderFront(nil)
 NSApp.activate(ignoringOtherApps: true)

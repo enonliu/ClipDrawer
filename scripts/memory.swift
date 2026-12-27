@@ -1,16 +1,17 @@
 // Measures how much memory the packaged app uses while it is used, and fails when a step takes more than its budget.
-// Usage: swiftc scripts/memory.swift -o memory && ./memory dist/ClipDrawer.app <folder for the results>
-// It clears the app's settings and data first, so it refuses to run outside CI.
+// Usage: swiftc scripts/memory.swift -o memory && ./memory "dist-test/ClipDrawer Test.app" <folder for the results>
+// It clears the app's settings and data first, so it only takes the test build (TEST=1 scripts/package.sh),
+// which has its own. It uses the real mouse, keyboard and clipboard: leave the Mac alone meanwhile.
 //
 // The number is the physical footprint, which Activity Monitor shows as "Memory". It leaves out what the
 // window server and the pasteboard server hold for the app. docs/memory.md explains the budgets.
 import AppKit
 
-guard ProcessInfo.processInfo.environment["CI"] != nil else { fatalError("This erases ClipDrawer's data. Only for CI.") }
+guard let bundleID = Bundle(url: URL(fileURLWithPath: CommandLine.arguments[1]))?.bundleIdentifier, bundleID.hasSuffix(".test")
+else { fatalError("This erases the app's data. Only for the test build.") }
 let binary = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("Contents/MacOS/ClipDrawer")
 let results = URL(fileURLWithPath: CommandLine.arguments[2])
-let bundleID = "com.enonliu.clipdrawer"
-let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer")
+let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer Test")
 try? FileManager.default.createDirectory(at: results, withIntermediateDirectories: true)
 
 /// In MB: what may be left once a step has settled, and the most it may take on the way.

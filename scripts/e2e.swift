@@ -1,14 +1,15 @@
 // Drives the packaged app with real mouse, scroll and keyboard events and checks what it does.
-// Usage: swiftc scripts/e2e.swift -o e2e && ./e2e dist/ClipDrawer.app <folder for screenshots>
-// It clears the app's settings and data first, so it refuses to run outside CI.
+// Usage: swiftc scripts/e2e.swift -o e2e && ./e2e "dist-test/ClipDrawer Test.app" <folder for screenshots>
+// It clears the app's settings and data first, so it only takes the test build (TEST=1 scripts/package.sh),
+// which has its own. It uses the real mouse, keyboard and clipboard: leave the Mac alone meanwhile.
 import AppKit
 import ApplicationServices
 
-guard ProcessInfo.processInfo.environment["CI"] != nil else { fatalError("This erases ClipDrawer's data. Only for CI.") }
+guard let bundleID = Bundle(url: URL(fileURLWithPath: CommandLine.arguments[1]))?.bundleIdentifier, bundleID.hasSuffix(".test")
+else { fatalError("This erases the app's data. Only for the test build.") }
 let appURL = URL(fileURLWithPath: CommandLine.arguments[1])
 let shots = URL(fileURLWithPath: CommandLine.arguments[2])
-let bundleID = "com.enonliu.clipdrawer"
-let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer")
+let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer Test")
 try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
 
 func pause(_ seconds: Double) {

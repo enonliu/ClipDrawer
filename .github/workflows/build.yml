@@ -1,7 +1,7 @@
 name: Build
+# Only by hand: macOS minutes of a private repository cost money. docs/testing.md tells how to test on a Mac.
 on:
-  push:
-    paths-ignore: ["**.md"]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -16,7 +16,9 @@ jobs:
       - name: Test
         run: swift test
       - name: Package
-        run: BUILD=${{ github.run_number }} scripts/package.sh
+        run: |
+          TEST=1 scripts/package.sh
+          BUILD=${{ github.run_number }} scripts/package.sh
       - name: Launch
         run: |
           dist/ClipDrawer.app/Contents/MacOS/ClipDrawer & pid=$!
@@ -29,6 +31,10 @@ jobs:
         with:
           name: ClipDrawer
           path: dist/ClipDrawer.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: test-build
+          path: dist-test/ClipDrawer.zip
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -49,15 +55,15 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with:
-          name: ClipDrawer
+          name: test-build
       - run: |
           ditto -x -k ClipDrawer.zip app
           mkdir -p snapshots
           swiftc scripts/${{ matrix.script }}.swift -o drive
-          ./drive app/ClipDrawer.app snapshots
+          ./drive "app/ClipDrawer Test.app" snapshots
       - name: Find out what takes the memory
         if: ${{ failure() && matrix.script == 'memory' }}
-        run: TRACE=1 ./drive app/ClipDrawer.app snapshots
+        run: TRACE=1 ./drive "app/ClipDrawer Test.app" snapshots
       - uses: actions/upload-artifact@v6
         if: always()
         with:

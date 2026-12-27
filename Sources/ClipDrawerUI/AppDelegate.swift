@@ -12,9 +12,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var settingsWindow: NSWindow?
     private var subscriptions: Set<AnyCancellable> = []
 
+    /// The build that the end-to-end scripts use. Its data and settings are its own, so testing it on a Mac
+    /// where ClipDrawer is in use changes nothing there.
+    private static let isTestBuild = Bundle.main.bundleIdentifier?.hasSuffix(".test") == true
+
     public func applicationDidFinishLaunching(_ notification: Notification) {
         VerbatimTyping.registerForApp()
-        let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer", isDirectory: true)
+        let support = URL.applicationSupportDirectory
+            .appendingPathComponent(Self.isTestBuild ? "ClipDrawer Test" : "ClipDrawer", isDirectory: true)
         do {
             model = try AppModel(settings: AppSettings(), supportDirectory: support)
         } catch {
@@ -39,7 +44,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         drawer.start()
         if firstLaunch {
             // Fails when not run from Applications; the switch in Settings shows the real state.
-            try? SMAppService.mainApp.register()
+            if !Self.isTestBuild { try? SMAppService.mainApp.register() }
             drawer.toggle()
         }
     }
