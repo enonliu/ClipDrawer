@@ -212,6 +212,7 @@ public final class AnnotationSession: ObservableObject {
     /// nil once a long screenshot has begun, which needs no frozen picture.
     private(set) var image: CGImage?
     private let original: Images.Compressed?
+    private var picture: ScreenPicture?
     /// In pixels of the full picture. Marks use the same measure.
     let size: CGSize
     private let mosaicCell: CGFloat
@@ -246,7 +247,8 @@ public final class AnnotationSession: ObservableObject {
     }
 
     /// A picture of a screen with `scale` pixels per point.
-    init(screen image: CGImage, scale: CGFloat) {
+    init(screen image: CGImage, picture: ScreenPicture? = nil, scale: CGFloat) {
+        self.picture = picture
         item = nil
         self.image = image
         original = nil
@@ -260,7 +262,10 @@ public final class AnnotationSession: ObservableObject {
         return madeMosaic
     }
 
-    func releaseImage() { image = nil }
+    func releaseImage() {
+        image = nil
+        picture = nil
+    }
 
     func extent(of mark: Mark) -> CGRect { mark.extent(cell: mosaicCell) }
 
@@ -345,6 +350,7 @@ public final class AnnotationSession: ObservableObject {
         if marks.isEmpty, reduction == 1, original == nil, let part = image.cropping(to: area) {
             return Images.payload(from: part, dpi: dpi)
         }
+        if reduction == 1, let context = picture?.copy(of: area) { return drawMarks(in: context, area, dpi: dpi) }
         let space = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
             ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard let context = CGContext(data: nil, width: Int((area.width / reduction).rounded()),
@@ -355,6 +361,11 @@ public final class AnnotationSession: ObservableObject {
         context.interpolationQuality = .high
         context.scaleBy(x: 1 / reduction, y: 1 / reduction)
         context.draw(full, in: CGRect(origin: CGPoint(x: -area.minX, y: area.maxY - size.height), size: size))
+        return drawMarks(in: context, area, dpi: dpi)
+    }
+
+    /// `context` holds the part of the image inside `area`.
+    private func drawMarks(in context: CGContext, _ area: CGRect, dpi: Double?) -> ClipPayload? {
         context.translateBy(x: -area.minX, y: area.maxY)
         context.scaleBy(x: 1, y: -1)
         for (_, mark) in Self.inDrawingOrder(marks) { draw(mark, in: context) }

@@ -92,7 +92,73 @@ final class CaptureTests: XCTestCase {
         drag(session, CGPoint(x: 50, y: 200), CGPoint(x: 90, y: 280))
         XCTAssertEqual(session.selection, CGRect(x: 50, y: 200, width: 40, height: 80), "dragging elsewhere starts anew")
         drag(session, CGPoint(x: 300, y: 50), CGPoint(x: 301, y: 50))
-        XCTAssertNil(session.selection, "a click chooses nothing")
+        XCTAssertEqual(session.selection, CGRect(x: 0, y: 0, width: 400, height: 300), "a click on the desktop selects the screen")
+        session.deselect()
+        drag(session, CGPoint(x: 300, y: 50), CGPoint(x: 302, y: 90))
+        XCTAssertNil(session.selection, "too thin")
+    }
+
+    func testAClickSelectsTheWindowUnderTheMouse() {
+        let front = CGRect(x: 50, y: 50, width: 100, height: 80), back = CGRect(x: 100, y: 60, width: 200, height: 200)
+        let session = CaptureSession(image: screen(), bounds: bounds, windows: [front, back])
+        session.point(at: CGPoint(x: 120, y: 100))
+        XCTAssertEqual(session.highlighted, front, "the one in front")
+        session.point(at: CGPoint(x: 200, y: 100))
+        XCTAssertEqual(session.highlighted, back)
+        session.point(at: CGPoint(x: 390, y: 10))
+        XCTAssertNil(session.highlighted, "nothing on the desktop")
+        session.point(at: CGPoint(x: 120, y: 100))
+        session.point(at: nil)
+        XCTAssertNil(session.highlighted, "the mouse left")
+
+        session.point(at: CGPoint(x: 120, y: 100))
+        // A hand is never quite still.
+        drag(session, CGPoint(x: 120, y: 100), CGPoint(x: 122, y: 101))
+        XCTAssertEqual(session.selection, front)
+        XCTAssertNil(session.highlighted)
+        session.point(at: CGPoint(x: 200, y: 100))
+        XCTAssertNil(session.highlighted, "not while something is selected")
+        drag(session, CGPoint(x: 150, y: 90), CGPoint(x: 180, y: 90))
+        XCTAssertEqual(session.selection, CGRect(x: 50, y: 50, width: 130, height: 80), "its edges can be moved")
+
+        session.deselect()
+        drag(session, CGPoint(x: 110, y: 100), CGPoint(x: 140, y: 120))
+        XCTAssertEqual(session.selection, CGRect(x: 110, y: 100, width: 30, height: 20), "dragging still selects freely")
+    }
+
+    func testWhichWindowsCanBeSelected() {
+        func entry(_ frame: CGRect, layer: Int = 0, alpha: CGFloat = 1, owner: pid_t = 1) -> ScreenWindows.Entry {
+            .init(frame: frame, layer: layer, alpha: alpha, owner: owner)
+        }
+        // The second screen lies to the right of the main one and a little higher.
+        let main = CGRect(x: 0, y: 0, width: 1000, height: 800), second = CGRect(x: 1000, y: -200, width: 1000, height: 800)
+        let entries = [entry(CGRect(x: 10, y: 20, width: 300, height: 200), owner: 7),
+                       entry(CGRect(x: 0, y: 0, width: 1000, height: 30), layer: 24),
+                       entry(CGRect(x: 0, y: 0, width: 1000, height: 800), alpha: 0),
+                       entry(CGRect(x: 0, y: 0, width: 5, height: 5)),
+                       entry(CGRect(x: 900, y: 100, width: 300, height: 200)),
+                       entry(CGRect(x: 20, y: 40, width: 100, height: 100), layer: 3)]
+        XCTAssertEqual(ScreenWindows.selectable(entries, on: main, own: 7),
+                       [CGRect(x: 900, y: 100, width: 100, height: 200), CGRect(x: 20, y: 40, width: 100, height: 100)])
+        XCTAssertEqual(ScreenWindows.selectable(entries, on: second, own: 7), [CGRect(x: 0, y: 300, width: 200, height: 200)])
+    }
+
+    func testMarksOnAPartOfAScreenPicture() throws {
+        let picture = try XCTUnwrap(ScreenPicture(screen()))
+        func export(_ picture: ScreenPicture?) throws -> NSBitmapImageRep {
+            let session = AnnotationSession(screen: screen(), picture: picture, scale: 2)
+            session.tool = .rect
+            session.press(at: CGPoint(x: 240, y: 140), scale: 2)
+            session.drag(to: CGPoint(x: 400, y: 220))
+            session.release(scale: 2)
+            let payload = try XCTUnwrap(session.export(crop: CGRect(x: 200, y: 100, width: 240, height: 160)))
+            XCTAssertEqual([payload.width, payload.height], [240, 160])
+            return try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(payload.png)))
+        }
+        let copied = try export(picture), drawn = try export(nil)
+        for (x, y) in [(0, 0), (239, 159), (100, 40), (40, 80), (120, 80)] {
+            for part in 0..<3 { XCTAssertEqual(pixel(copied, x, y)[part], pixel(drawn, x, y)[part], accuracy: 2, "\(x),\(y)") }
+        }
     }
 
     func testMarksSurviveADragOutside() {

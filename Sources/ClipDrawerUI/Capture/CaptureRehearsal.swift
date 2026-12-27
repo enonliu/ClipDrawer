@@ -17,8 +17,9 @@ package final class CaptureRehearsal {
     package func cover() {
         controller.show(NSScreen.screens.compactMap { screen in
             let scale = screen.backingScaleFactor
+            let real = ScreenWindows.selectable(ScreenWindows.current(), on: CGDisplayBounds(ScreenCapture.displayID(screen) ?? 0))
             return Self.page(width: Int(screen.frame.width * scale), height: Int(screen.frame.height * scale), from: 0)
-                .map { (screen, $0) }
+                .map { CaptureController.Shot(screen: screen, picture: $0, windows: [Self.window] + real) }
         })
     }
 
@@ -28,6 +29,17 @@ package final class CaptureRehearsal {
     package func select() {
         guard let session else { return }
         session.drag(from: .zero, to: CGPoint(x: session.bounds.width, y: session.bounds.height))
+        session.endDrag()
+    }
+
+    private static let window = CGRect(x: 100, y: 100, width: 800, height: 500)
+
+    /// Clicks a made-up window.
+    package func selectWindow() {
+        guard let session else { return }
+        let point = CGPoint(x: Self.window.midX, y: Self.window.midY)
+        session.point(at: point)
+        session.drag(from: point, to: point)
         session.endDrag()
     }
 

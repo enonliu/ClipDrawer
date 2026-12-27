@@ -14,6 +14,45 @@ func samplePNG(_ color: NSColor, _ label: String) -> Data {
     return NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
 }
 
+/// A made-up desktop at 2x with two windows, and their frames, front to back.
+@MainActor
+func sampleDesktop(_ size: NSSize) -> (CGImage, [CGRect]) {
+    let context = CGContext(data: nil, width: Int(size.width * 2), height: Int(size.height * 2), bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.translateBy(x: 0, y: size.height * 2)
+    context.scaleBy(x: 2, y: -2)
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+    NSGradient(starting: .systemIndigo, ending: .systemTeal)!.draw(in: NSRect(origin: .zero, size: size), angle: 60)
+
+    func window(_ frame: CGRect, _ title: String, dark: Bool, _ lines: [String]) {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = .black.withAlphaComponent(0.4)
+        shadow.shadowBlurRadius = 24
+        shadow.set()
+        NSColor(white: dark ? 0.12 : 0.98, alpha: 1).setFill()
+        NSBezierPath(roundedRect: frame, xRadius: 10, yRadius: 10).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        for (index, color) in [NSColor.systemRed, .systemYellow, .systemGreen].enumerated() {
+            color.setFill()
+            NSBezierPath(ovalIn: NSRect(x: frame.minX + 14 + CGFloat(index) * 20, y: frame.minY + 12, width: 12, height: 12)).fill()
+        }
+        let ink = NSColor(white: dark ? 0.9 : 0.2, alpha: 1)
+        title.draw(at: NSPoint(x: frame.minX + 90, y: frame.minY + 9),
+                   withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: ink])
+        for (index, line) in lines.enumerated() {
+            line.draw(at: NSPoint(x: frame.minX + 20, y: frame.minY + 50 + CGFloat(index) * 26),
+                      withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular), .foregroundColor: ink])
+        }
+    }
+    let back = CGRect(x: 120, y: 130, width: 520, height: 380), front = CGRect(x: 460, y: 210, width: 600, height: 360)
+    window(back, "笔记", dark: false, ["周报要点", "1. 完成第一阶段", "2. 整理示例图片"])
+    window(front, "终端", dark: true, ["$ swift build", "Building for debugging...", "Build complete!", "$ swift test", "All tests passed."])
+    return (context.makeImage()!, [front, back])
+}
+
 /// Draws text sharply also on a screen with single scale, such as the one on GitHub.
 final class SharpWindow: NSWindow {
     override var backingScaleFactor: CGFloat { 2 }
@@ -164,6 +203,9 @@ func main() throws {
         try render(CapturePreview.view(screen: screen.makeImage()!, size: screenSize, selection: selection, drawing: drawing, text: name == "low"),
                    size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-\(name).png"))
     }
+    let (desk, deskWindows) = sampleDesktop(screenSize)
+    try render(CapturePreview.view(screen: desk, size: screenSize, windows: deskWindows, pointer: CGPoint(x: 700, y: 400)),
+               size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-window.png"))
     if let note = model.notes.first {
         model.open(note)
         let text = "周报要点\n• 完成第一阶段\n• 运行 git status --short\n下周继续", source = text as NSString

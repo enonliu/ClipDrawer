@@ -235,6 +235,49 @@ let history = (try? Data(contentsOf: support.appendingPathComponent("History/ind
     .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
 check("the picture is in the history", history.first?["kind"] as? String == "image", "\(history)")
 
+// MARK: Windows
+
+/// The size of the picture that a click or drag and Return give, in points.
+func taken(_ select: () -> Void, _ name: String) -> CGSize? {
+    NSPasteboard.general.clearContents()
+    key(0, [.maskCommand, .maskShift])
+    wait { cover() != nil }
+    pause(0.4)
+    select()
+    shoot(name)
+    key(36)
+    wait { cover() == nil && copied() != nil }
+    return copied().map { CGSize(width: CGFloat($0.pixelsWide) / scale, height: CGFloat($0.pixelsHigh) / scale) }
+}
+
+let clicked = taken({
+    mouse(.mouseMoved, CGPoint(x: area.midX - 10, y: area.midY)); pause(0.2)
+    mouse(.mouseMoved, CGPoint(x: area.midX, y: area.midY)); pause(0.3)
+    shoot("window-highlighted")
+    click(CGPoint(x: area.midX, y: area.midY))
+}, "window-selected")
+check("a click selects the window", clicked == area.size, "\(String(describing: clicked))")
+if let picture = copied() {
+    // The first lines of the page, at its left edge.
+    let corner = color(picture, Int(10 * scale), Int(10 * scale)), text = color(picture, Int(400 * scale), Int(20 * scale))
+    check("it is that window", corner.prefix(3).max()! - corner.prefix(3).min()! > 60 && text.prefix(3).min()! > 240, "\(corner) \(text)")
+}
+let dragged = taken({ drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350)) }, "window-dragged")
+check("dragging in a window selects freely", dragged == CGSize(width: 120, height: 100), "\(String(describing: dragged))")
+
+let others = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
+    .filter { (0..<20).contains(($0[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) }
+    .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+let free = stride(from: screen.frame.height - 120, to: 60, by: -40).lazy.flatMap { y in
+    stride(from: screen.frame.width - 40, to: 40, by: -40).lazy.map { CGPoint(x: $0, y: y) }
+}.first { point in !others.contains { $0.contains(point) } }
+if let free {
+    let whole = taken({ click(free) }, "desktop-selected")
+    check("a click on the desktop selects the screen", whole == screen.frame.size, "\(String(describing: whole))")
+} else {
+    print("skip  no free part of the desktop to click")
+}
+
 // MARK: Single scale
 
 if scale > 1 {
