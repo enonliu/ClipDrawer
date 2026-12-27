@@ -102,7 +102,7 @@ press("检查更新…", within: 15)
 press("安装更新", within: 30)
 
 if expected == "updated" {
-    press("安装并重新启动", within: 60)
+    press("安装并重启应用", within: 60)
     guard wait(60, until: { version() == detail && running().count == 1 && running()[0].processIdentifier != first })
     else { fail("still \(version() ?? "nothing"), \(running().count) running") }
     _ = wait(3) { false }
@@ -115,7 +115,7 @@ if expected == "updated" {
     let refusal = wait(30) { elements().contains { $0.1.contains("错误") || $0.1.contains("签名") || $0.1.contains("验证") } }
     shoot("refused")
     guard refusal else { fail("nothing says that the update was refused") }
-    guard version() == old, !elements().contains(where: { $0.1 == "安装并重新启动" }) else { fail("a bad update was accepted") }
+    guard version() == old, !elements().contains(where: { $0.1 == "安装并重启应用" }) else { fail("a bad update was accepted") }
     print("ok    refused (\(detail)): \(elements().map(\.1).filter { $0.contains("错误") || $0.contains("签名") || $0.contains("验证") })")
 }
 running().forEach { $0.forceTerminate() }
