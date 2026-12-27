@@ -11,7 +11,8 @@ public struct DataFolder: Sendable {
 
     public init(root: URL) throws {
         self.root = root
-        notes = try NotesFolder(url: root.appendingPathComponent("Notes", isDirectory: true))
+        notes = try NotesFolder(url: root.appendingPathComponent("Notes", isDirectory: true),
+                                formats: root.appendingPathComponent("NoteFormats", isDirectory: true))
         todos = try RecordFolder(url: root.appendingPathComponent("Todos", isDirectory: true))
         favorites = try RecordFolder(url: root.appendingPathComponent("Favorites", isDirectory: true))
     }
@@ -19,8 +20,9 @@ public struct DataFolder: Sendable {
     /// Copies everything from `other` into this folder. Where both hold a different version, both stay.
     public func merge(from other: DataFolder) throws {
         for name in Self.subfolders {
-            try FolderMerge.copyFiles(from: other.root.appendingPathComponent(name),
-                                      to: root.appendingPathComponent(name))
+            let names = try FolderMerge.copyFiles(from: other.root.appendingPathComponent(name),
+                                                  to: root.appendingPathComponent(name))
+            if name == "Notes" { try notes.copyFormats(from: other.notes, names: names) }
         }
         try todos.adoptStrays()
         try favorites.adoptStrays()
@@ -28,8 +30,11 @@ public struct DataFolder: Sendable {
 }
 
 enum FolderMerge {
-    static func copyFiles(from source: URL, to target: URL) throws {
+    /// Returns the name each file has in `target`.
+    @discardableResult
+    static func copyFiles(from source: URL, to target: URL) throws -> [String: String] {
         let manager = FileManager.default
+        var names: [String: String] = [:]
         for file in try manager.contentsOfDirectory(
             at: source, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) {
             // An earlier merge may have left this very version under a numbered name.
@@ -41,7 +46,9 @@ enum FolderMerge {
                 destination = target.appendingPathComponent(numbered(file.lastPathComponent, number))
             }
             if !manager.fileExists(atPath: destination.path) { try manager.copyItem(at: file, to: destination) }
+            names[file.lastPathComponent] = destination.lastPathComponent
         }
+        return names
     }
 
     static func freeName(_ wanted: String, in folder: URL) -> String {

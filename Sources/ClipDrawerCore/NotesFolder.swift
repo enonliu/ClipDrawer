@@ -3,12 +3,14 @@ import Foundation
 public struct Note: Identifiable, Equatable, Sendable {
     public var filename: String
     public var text: String
+    public var format: NoteFormat
     public var modified: Date
     public var id: String { filename }
 
-    public init(filename: String, text: String, modified: Date) {
+    public init(filename: String, text: String, format: NoteFormat = NoteFormat(), modified: Date) {
         self.filename = filename
         self.text = text
+        self.format = format
         self.modified = modified
     }
 
@@ -21,7 +23,7 @@ public struct Note: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Plain text files, one per note.
+/// Plain text files, one per note. Formatted ones have a second file, in a folder of its own, that says what looks how.
 public struct NotesFolder: Sendable {
     public enum SaveResult: Equatable, Sendable {
         case saved
@@ -31,8 +33,12 @@ public struct NotesFolder: Sendable {
 
     public let url: URL
 
-    public init(url: URL) throws {
+    /// Without it, notes have no format.
+    let formats: URL?
+
+    public init(url: URL, formats: URL? = nil) throws {
         self.url = url
+        self.formats = formats
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
 
@@ -40,7 +46,7 @@ public struct NotesFolder: Sendable {
         Self.noteFiles(in: url).compactMap { file in
             guard let text = Self.read(file) else { return nil }
             let values = try? file.resourceValues(forKeys: [.contentModificationDateKey])
-            return Note(filename: file.lastPathComponent, text: text,
+            return Note(filename: file.lastPathComponent, text: text, format: format(of: file.lastPathComponent, text: text),
                         modified: values?.contentModificationDate ?? .distantPast)
         }
         .sorted { ($0.modified, $0.filename) > ($1.modified, $1.filename) }
@@ -56,19 +62,64 @@ public struct NotesFolder: Sendable {
     }
 
     /// `base` is the text as it was when editing began or was last saved.
-    public func save(_ filename: String, text: String, base: String) throws -> SaveResult {
+    public func save(_ filename: String, text: String, format: NoteFormat = NoteFormat(), base: String) throws -> SaveResult {
         let file = url.appendingPathComponent(filename)
         if FileManager.default.fileExists(atPath: file.path) {
             let onDisk = Self.read(file)
-            if onDisk == text { return .saved }
+            if onDisk == text {
+                try write(format, of: filename, text: text)
+                return .saved
+            }
             if onDisk != base {
                 let name = conflictName(filename)
                 try write(text, to: name)
+                try write(format, of: name, text: text)
                 return .conflict(filename: name)
             }
         }
         try write(text, to: filename)
+        try write(format, of: filename, text: text)
         return .saved
+    }
+
+    // MARK: Format
+
+    private struct FormatFile: Codable {
+        /// What the format was made for. The note may have been changed elsewhere since, or have synced first.
+        var text: String
+        var format: NoteFormat
+    }
+
+    func formatFile(_ filename: String) -> URL? { formats?.appendingPathComponent("\(filename).json") }
+
+    private func format(of filename: String, text: String) -> NoteFormat {
+        guard let file = formatFile(filename), let data = try? Data(contentsOf: file),
+              let stored = try? JSON.decode(FormatFile.self, from: data) else { return NoteFormat() }
+        return stored.format.adapted(from: stored.text, to: text)
+    }
+
+    /// Notes without any format have no file for it.
+    public func write(_ format: NoteFormat, of filename: String, text: String) throws {
+        guard let formats, let file = formatFile(filename) else { return }
+        let manager = FileManager.default
+        if format.isEmpty {
+            if manager.fileExists(atPath: file.path) { try manager.removeItem(at: file) }
+            return
+        }
+        try manager.createDirectory(at: formats, withIntermediateDirectories: true)
+        try JSON.encode(FormatFile(text: text, format: format)).write(to: file, options: .atomic)
+    }
+
+    /// `names` tells what each note of `other` is called here.
+    func copyFormats(from other: NotesFolder, names: [String: String]) throws {
+        guard let formats else { return }
+        let manager = FileManager.default
+        for (old, new) in names {
+            guard let source = other.formatFile(old), let target = formatFile(new),
+                  manager.fileExists(atPath: source.path), !manager.fileExists(atPath: target.path) else { continue }
+            try manager.createDirectory(at: formats, withIntermediateDirectories: true)
+            try manager.copyItem(at: source, to: target)
+        }
     }
 
     public func conflictName(_ filename: String) -> String {
