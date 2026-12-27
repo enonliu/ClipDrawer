@@ -136,10 +136,24 @@ func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGR
     return children.lazy.compactMap { find(text, in: $0, depth: depth + 1) }.first
 }
 
+/// The first names and texts on screen, for finding out why something is missing.
+func labels() -> [String] {
+    var found: [String] = []
+    func collect(_ element: AXUIElement, _ depth: Int) {
+        guard depth < 40, found.count < 40 else { return }
+        for name in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute] {
+            if let value = attribute(element, name) as? String, !value.isEmpty { found.append(String(value.prefix(20))) }
+        }
+        (attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []).forEach { collect($0, depth + 1) }
+    }
+    collect(AXUIElementCreateApplication(app.processIdentifier), 0)
+    return found
+}
+
 func center(_ text: String) -> CGPoint? {
     var frame: CGRect?
     wait(4) { frame = find(text); return frame != nil }
-    check("found \(text)", frame != nil)
+    check("found \(text)", frame != nil, "drawer: \(drawer().map { "\($0)" } ?? "closed"), shows: \(labels())")
     return frame.map { CGPoint(x: $0.midX, y: $0.midY) }
 }
 
