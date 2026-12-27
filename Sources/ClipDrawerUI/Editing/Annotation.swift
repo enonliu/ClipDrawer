@@ -278,6 +278,11 @@ public final class AnnotationSession: ObservableObject {
     /// `reduction` is how many image pixels become one, in each direction.
     func export(crop: CGRect? = nil, reducedBy reduction: CGFloat = 1) -> ClipPayload? {
         let area = crop ?? CGRect(origin: .zero, size: size)
+        let dpi = dpi.map { $0 / reduction }
+        // A plain part of the screen needs no second copy of its pixels.
+        if marks.isEmpty, reduction == 1, original == nil, let part = image.cropping(to: area) {
+            return Images.payload(from: part, dpi: dpi)
+        }
         let space = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
             ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard let context = CGContext(data: nil, width: Int((area.width / reduction).rounded()),
@@ -291,6 +296,6 @@ public final class AnnotationSession: ObservableObject {
         context.translateBy(x: -area.minX, y: area.maxY)
         context.scaleBy(x: 1, y: -1)
         Self.draw(marks, mosaic: mosaic, in: context)
-        return context.makeImage().flatMap { Images.payload(from: $0, dpi: dpi.map { $0 / reduction }) }
+        return context.makeImage().flatMap { Images.payload(from: $0, dpi: dpi) }
     }
 }

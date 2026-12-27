@@ -91,6 +91,19 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(line[0] > 180 && line[2] > 30, "the mark is where it was drawn, got \(line)")
     }
 
+    func testAPlainPartOfTheScreen() throws {
+        let session = session()
+        session.select(CGRect(x: 100, y: 50, width: 120, height: 80))
+        let payload = try XCTUnwrap(session.annotation.export(crop: session.selectionInPixels))
+        XCTAssertEqual([payload.width, payload.height], [240, 160])
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(payload.png)))
+        XCTAssertEqual(rep.size.width, 120, accuracy: 0.5)
+        for (x, y) in [(0, 0), (239, 159), (100, 6)] {
+            XCTAssertEqual(pixel(rep, x, y)[0], (x + 200) / 4, accuracy: 2)
+            XCTAssertEqual(pixel(rep, x, y)[1], (y + 100) / 4, accuracy: 2)
+        }
+    }
+
     func testSelectionsAreWholePixelsAtEitherScale() {
         let session = session()
         session.select(CGRect(x: 10.5, y: 20.4, width: 99.8, height: 100.2))
