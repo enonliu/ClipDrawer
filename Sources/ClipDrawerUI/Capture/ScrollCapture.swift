@@ -6,6 +6,7 @@ import SwiftUI
 /// Watches a region while the person scrolls it, and joins what goes by into one tall picture.
 @MainActor
 final class ScrollCapture: ObservableObject {
+    /// Of the finished picture, in pixels.
     @Published private(set) var size = CGSize.zero
     @Published private(set) var message = "请慢慢向下滚动页面"
     @Published private(set) var isFinishing = false
@@ -35,7 +36,7 @@ final class ScrollCapture: ObservableObject {
     }
 
     private func show(_ outcome: ScrollStitcher.Outcome, _ size: CGSize) {
-        self.size = size
+        self.size = CGSize(width: (size.width / scale).rounded(), height: (size.height / scale).rounded(.down))
         switch outcome {
         case .extended: message = "继续滚动，截够后点完成"
         case .lost: message = "滚动太快，请往回滚一点"
@@ -49,7 +50,7 @@ final class ScrollCapture: ObservableObject {
     func finish() async -> ClipPayload? {
         isFinishing = true
         stop()
-        return await joiner.payload(dpi: 72 * scale)
+        return await joiner.payload(reducedBy: scale)
     }
 
     /// Does the pixel work off the main thread.
@@ -69,14 +70,15 @@ final class ScrollCapture: ObservableObject {
             return (outcome, stitcher.map { CGSize(width: $0.width, height: $0.height) } ?? .zero)
         }
 
-        func payload(dpi: Double) -> ClipPayload? {
+        /// Joined with every pixel of the screen, because pages scroll by half points too, and reduced at the end.
+        func payload(reducedBy scale: CGFloat) -> ClipPayload? {
             guard let stitcher, let pixels = try? stitcher.pixels(), let provider = CGDataProvider(data: pixels as CFData),
                   let image = CGImage(width: stitcher.width, height: stitcher.height, bitsPerComponent: 8, bitsPerPixel: 32,
                                       bytesPerRow: stitcher.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
             else { return nil }
-            return Images.payload(from: image, dpi: dpi)
+            return Images.reduced(image, by: scale).flatMap { Images.payload(from: $0, dpi: 72) }
         }
     }
 }

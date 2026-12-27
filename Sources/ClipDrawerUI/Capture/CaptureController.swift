@@ -155,8 +155,11 @@ final class CaptureController {
                 end()
                 model.addScreenshot(payload)
             case .pin:
+                // On screen it stays as sharp as the original. Copied or saved it is like any other.
+                let sharp = cover.screen.backingScaleFactor > 1
+                    ? session.annotation.export(crop: pixels, sharp: true)?.png : nil
                 end()
-                pin(payload, png, at: Self.onScreen(selection, cover.screen))
+                pin(payload, sharp ?? png, at: Self.onScreen(selection, cover.screen))
             case .share: share(png, from: cover)
             default: save(png)
             }
@@ -199,9 +202,9 @@ final class CaptureController {
         return "截图 \(format.string(from: date)).png"
     }
 
-    private func pin(_ payload: ClipPayload, _ png: Data, at frame: NSRect) {
-        PinnedImage.show(png, frame: frame, copy: { [weak model] in model?.addScreenshot(payload) },
-                         save: { _ = Self.saveFile(png) })
+    private func pin(_ payload: ClipPayload, _ shown: Data, at frame: NSRect) {
+        PinnedImage.show(shown, frame: frame, copy: { [weak model] in model?.addScreenshot(payload) },
+                         save: { if let png = payload.png { _ = Self.saveFile(png) } })
     }
 
     private func share(_ png: Data, from cover: Cover) {

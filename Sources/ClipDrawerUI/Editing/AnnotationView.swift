@@ -105,22 +105,30 @@ struct AnnotationView: View {
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("粗细").font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
-                ForEach(AnnotationSession.widths.indices, id: \.self) { index in
-                    let option = AnnotationSession.widths[index], on = session.widthIndex == index
-                    Button { session.widthIndex = index } label: {
-                        Capsule().fill(DS.Palette.text).frame(height: option.points)
-                            .padding(.horizontal, DS.Space.m).frame(width: 96, height: 28)
-                            .background(on ? DS.Palette.popover : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
+            if session.tool == .text {
+                TextFillButton(session: session)
+            } else if session.tool != .mosaic {
+                widths
             }
         }
         .padding(.leading, 4)
+    }
+
+    private var widths: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("粗细").font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+            ForEach(AnnotationSession.widths.indices, id: \.self) { index in
+                let option = AnnotationSession.widths[index], on = session.widthIndex == index
+                Button { session.widthIndex = index } label: {
+                    Capsule().fill(DS.Palette.text).frame(height: option.points)
+                        .padding(.horizontal, DS.Space.m).frame(width: 96, height: 28)
+                        .background(on ? DS.Palette.popover : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 
     private func canvas(in available: CGSize) -> some View {
@@ -136,6 +144,33 @@ struct AnnotationView: View {
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(DS.Palette.line))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Turns the background behind new text on and off.
+struct TextFillButton: View {
+    @ObservedObject var session: AnnotationSession
+
+    var body: some View {
+        let on = session.fillsText
+        Button { session.fillsText.toggle() } label: {
+            HStack(spacing: 6) {
+                Text("A").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Color(nsColor: session.color))
+                    .frame(width: 18, height: 18)
+                    .background(Color(nsColor: AnnotationSession.fill(behind: session.color)),
+                                in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                Text("底色").font(DS.Typeface.body)
+            }
+            .foregroundStyle(on ? DS.Palette.text : DS.Palette.secondaryText)
+            .padding(.horizontal, 7).frame(height: 26)
+            .background(on ? DS.Palette.strongHover : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(on ? DS.Palette.text.opacity(0.5) : DS.Palette.line))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).fixedSize()
+        .help("给文字加底色，在相近的背景上也看得清")
+        .accessibilityLabel("底色").accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -197,7 +232,7 @@ struct AnnotationCanvas: View {
             .onDisappear { InlineEditing.end(typingID) }
             .onSubmit { session.commitText() }
             .frame(width: 220)
-            .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+            .background(session.textFill.map { Color(nsColor: $0) } ?? .black.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
             .offset(x: min(typing.start.x * fit, max(area.maxX - 60, 0)), y: typing.start.y * fit)
     }
 }

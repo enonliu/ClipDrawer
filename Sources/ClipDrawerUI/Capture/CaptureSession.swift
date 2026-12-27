@@ -73,10 +73,9 @@ enum Selection {
         CGPoint(x: min(max(point.x, 0), bounds.width), y: min(max(point.y, 0), bounds.height))
     }
 
-    /// Moves the edges onto whole pixels, so the picture is as sharp as the screen.
-    static func aligned(_ rect: CGRect, scale: CGFloat) -> CGRect {
-        func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-        return between(CGPoint(x: snap(rect.minX), y: snap(rect.minY)), CGPoint(x: snap(rect.maxX), y: snap(rect.maxY)))
+    /// Moves the edges onto whole points, which become the pixels of the picture.
+    static func aligned(_ rect: CGRect) -> CGRect {
+        between(CGPoint(x: rect.minX.rounded(), y: rect.minY.rounded()), CGPoint(x: rect.maxX.rounded(), y: rect.maxY.rounded()))
     }
 
     /// Where the toolbar goes: under the selection, above it when there is no room, or else inside it.
@@ -123,6 +122,7 @@ final class CaptureSession: ObservableObject {
         scale = CGFloat(image.width) / bounds.width
     }
 
+    /// In pixels of `image`, of which a Retina screen has two per point.
     var selectionInPixels: CGRect? {
         selection.map {
             CGRect(x: ($0.minX * scale).rounded(), y: ($0.minY * scale).rounded(),
@@ -161,7 +161,7 @@ final class CaptureSession: ObservableObject {
         if let selection, selection.width < 4 || selection.height < 4 { deselect() }
     }
 
-    func select(_ rect: CGRect) { selection = Selection.aligned(rect, scale: scale) }
+    func select(_ rect: CGRect) { selection = Selection.aligned(rect) }
 
     func deselect() {
         selection = nil

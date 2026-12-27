@@ -94,6 +94,19 @@ enum Images {
         }
     }
 
+    /// A smaller copy. Rows that do not fill a whole new row are left off at the bottom.
+    static func reduced(_ image: CGImage, by scale: CGFloat) -> CGImage? {
+        guard scale != 1 else { return image }
+        let size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        let width = Int(size.width.rounded()), height = Int(size.height)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: CGFloat(height) - size.height, width: CGFloat(width), height: size.height))
+        return context.makeImage()
+    }
+
     static func payload(from image: CGImage, dpi: Double?) -> ClipPayload? {
         autoreleasepool {
             let output = NSMutableData()
