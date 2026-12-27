@@ -243,6 +243,7 @@ final class ModelTests: XCTestCase {
         for provider in [model.drag(model.favorites[0]), model.drag(model.history[0])] {
             XCTAssertEqual(provider.registeredTypeIdentifiers.first, UTType.fileURL.identifier)
             XCTAssertFalse(provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier), "\(provider.registeredTypeIdentifiers)")
+            XCTAssertFalse(provider.registeredTypeIdentifiers.contains(UTType.url.identifier))
             XCTAssertEqual(load(provider, .png), png())
             let url = try XCTUnwrap(load(provider, .fileURL).flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
             XCTAssertEqual(try Data(contentsOf: url), png())

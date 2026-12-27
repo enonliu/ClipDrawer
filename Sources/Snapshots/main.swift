@@ -38,7 +38,7 @@ func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = fals
         RunLoop.main.run(until: Date().addingTimeInterval(1))
         defer { TipPreview.hide() }
         guard let frame = TipPreview.frame else { throw CocoaError(.featureUnsupported) }
-        let area = frame.insetBy(dx: -150, dy: -60).intersection(window.frame.insetBy(dx: 24, dy: 24))
+        let area = frame.insetBy(dx: -150, dy: -60).intersection(window.frame)
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         let top = NSScreen.screens[0].frame.maxY - area.maxY

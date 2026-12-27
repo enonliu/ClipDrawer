@@ -43,7 +43,9 @@ extension AppModel {
     /// As a file and as the picture itself. Web pages and chat apps take files, some editors only pictures.
     private func drag(_ id: UUID, picture: URL, name: String) -> NSItemProvider {
         let copy = DraggedFiles.copy(picture, name: name)
-        let provider = copy.map { NSItemProvider(object: $0 as NSURL) } ?? NSItemProvider()
+        let provider = NSItemProvider()
+        // Only as a file, like the Finder does. As an `NSURL` it is a link too, and plain text fields insert that.
+        if let copy { provider.register(copy.dataRepresentation, as: .fileURL) }
         provider.suggestedName = name
         let type = UTType(filenameExtension: picture.pathExtension) ?? .png
         provider.registerDataRepresentation(for: type, visibility: .all) { finish in

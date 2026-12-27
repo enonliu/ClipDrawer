@@ -30,7 +30,9 @@ final class TipTests: XCTestCase {
         var seen: Set<String> = []
         for anchor in found where seen.insert(anchor.text).inserted {
             TipBubble.shared.pointerEntered(anchor)
-            wait(0.1 + TipBubble.delay)
+            // The first takes the full delay, the next ones hardly any.
+            let limit = Date().addingTimeInterval(1 + TipBubble.delay)
+            while TipBubble.shared.window == nil, Date() < limit { wait(0.02) }
             guard let tip = TipBubble.shared.window else { XCTFail("no tip for \(anchor.text)", line: line); continue }
             XCTAssertTrue(tip.isVisible, anchor.text, line: line)
             XCTAssertFalse(tip.hidesOnDeactivate, line: line)
@@ -73,7 +75,7 @@ final class TipTests: XCTestCase {
         let text = try XCTUnwrap(model.history.first { $0.kind == .text })
         model.edit(text)
         wait()
-        checkTips(["返回列表", "返回历史（自动保存）", "粗体", "列表", "清除格式", "文字颜色：蓝"], in: panel)
+        checkTips(["返回列表", "返回历史（自动保存）", "粗体 ⌘B", "列表", "清除格式", "文字颜色：蓝"], in: panel)
         model.finishTextEdit()
 
         model.annotate(try XCTUnwrap(model.history.first { $0.kind == .image }))
