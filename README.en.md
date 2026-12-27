@@ -46,3 +46,7 @@ swift run Snapshots out # renders the interface with made-up data to PNG files
 ```
 
 `ClipDrawerCore` is the data layer and needs only Foundation, `ClipDrawerUI` has the interface and windows, and `ClipDrawer` starts the app and updates it with [Sparkle](https://sparkle-project.org). The documents in `docs` are in Chinese.
+
+## License
+
+[MIT](LICENSE). Sparkle, which installs the updates, comes with [its own MIT license](https://github.com/sparkle-project/Sparkle/blob/2.x/LICENSE).

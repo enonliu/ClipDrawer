@@ -48,3 +48,7 @@ swift run Snapshots out # 用示例数据把界面渲染成 PNG
 `ClipDrawerCore` 是只依赖 Foundation 的数据层，`ClipDrawerUI` 是界面和窗口，`ClipDrawer` 是启动入口，并用 [Sparkle](https://sparkle-project.org) 更新应用。
 
 应用整天在后台，所以内存占用有专门的设计和上限，见 [docs/memory.md](docs/memory.md)。测试方法见 [docs/testing.md](docs/testing.md)，发布方法见 [docs/releasing.md](docs/releasing.md)。
+
+## 许可证
+
+[MIT](LICENSE)。更新功能使用的 Sparkle 有它自己的 [MIT 许可证](https://github.com/sparkle-project/Sparkle/blob/2.x/LICENSE)。
