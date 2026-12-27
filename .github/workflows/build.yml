@@ -1,6 +1,8 @@
 name: Build
-# Only by hand: macOS minutes of a private repository cost money. docs/testing.md tells how to test on a Mac.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,6 +44,20 @@ jobs:
           path: snapshots
           if-no-files-found: ignore
 
+  # Updates a test build from inside the app, with keys made for this run.
+  update:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: scripts/update-e2e.sh snapshots
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: snapshots-update
+          path: snapshots
+          if-no-files-found: ignore
+
   # Uses the packaged app with real mouse and keyboard events. Each script needs a screen of its own.
   use:
     needs: build
@@ -73,9 +89,9 @@ jobs:
 
   # Keeps the latest build as a draft release, visible only to people who can write to the repository.
   draft:
-    needs: [build, use]
+    needs: [build, update, use]
     # The screenshots help to see what went wrong when using the app fails.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

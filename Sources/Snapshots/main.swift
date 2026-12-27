@@ -56,7 +56,11 @@ func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = fals
         capture.waitUntilExit()
         return
     }
-    let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+    // Sharp on any screen, also when this runs on one with single scale.
+    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
+                                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    bitmap.size = size
     host.cacheDisplay(in: host.bounds, to: bitmap)
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
 }
