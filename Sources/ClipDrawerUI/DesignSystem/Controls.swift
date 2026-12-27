@@ -35,29 +35,6 @@ struct IconButton: View {
     }
 }
 
-/// A short text action inside an `ActionCluster`.
-struct TextAction: View {
-    let title: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12))
-                .fixedSize()
-                .foregroundStyle(hovering ? DS.Palette.text : DS.Palette.secondaryText)
-                .padding(.horizontal, 7)
-                .frame(height: 24)
-                .background(hovering ? DS.Palette.strongHover : .clear,
-                            in: RoundedRectangle(cornerRadius: DS.Radius.control - 1, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-    }
-}
-
 /// Groups the actions that appear over a row on hover.
 struct ActionCluster<Content: View>: View {
     @ViewBuilder let content: Content

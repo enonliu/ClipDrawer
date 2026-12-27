@@ -10,6 +10,15 @@ extension TodoGroup {
         case .later: return "以后"
         }
     }
+
+    var symbol: String {
+        switch self {
+        case .inbox: return "tray"
+        case .today: return "sun.max"
+        case .waiting: return "hourglass"
+        case .later: return "moon.zzz"
+        }
+    }
 }
 
 struct TodoColumn: View {
@@ -149,10 +158,10 @@ private struct TodoRow: View {
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(todo.title).lineLimit(3)
-                            .strikethrough(isDone).foregroundStyle(isDone ? DS.Palette.secondaryText : DS.Palette.text)
+                        title(hovering: hovering)
                         Text(DateLabel.edited(todo.lastEdited, now: now))
                             .font(DS.Typeface.timestamp).foregroundStyle(DS.Palette.faintText).lineLimit(1)
+                            .padding(.trailing, hovering ? actionsWidth : 0)
                     }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -199,11 +208,33 @@ private struct TodoRow: View {
         }
     }
 
+    /// Shortens the title to leave room for the actions. The full title still sets the height,
+    /// so rows do not move when the pointer passes over them.
+    private func title(hovering: Bool) -> some View {
+        let text = Text(todo.title).strikethrough(isDone)
+        let color = isDone ? DS.Palette.secondaryText : DS.Palette.text
+        return text.lineLimit(3)
+            .foregroundStyle(hovering ? Color.clear : color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                if hovering {
+                    text.lineLimit(3).foregroundStyle(color)
+                        .padding(.trailing, actionsWidth)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+
+    /// What `actions` covers: buttons 24 points wide and 1 apart, with a small gap before them.
+    private var actionsWidth: CGFloat { (isDone ? 1 : CGFloat(TodoGroup.allCases.count) + 1) * 25 + 3 }
+
     private var actions: some View {
         ActionCluster {
             if !isDone {
                 ForEach(TodoGroup.allCases.filter { $0 != todo.group }, id: \.self) { group in
-                    TextAction(title: group.title) { animate { model.moveTodo(todo.id, to: group) } }
+                    IconButton(group.symbol, help: group.title, size: 24) {
+                        animate { model.moveTodo(todo.id, to: group) }
+                    }
                 }
                 IconButton("calendar", help: "日期", size: 24) { pickDate() }
             }
