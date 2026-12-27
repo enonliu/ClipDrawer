@@ -28,7 +28,7 @@ final class CapturePanel: DrawerPanel {
 /// Runs a screenshot from the shortcut to the finished picture.
 @MainActor
 final class CaptureController {
-    private struct Cover {
+    struct Cover {
         let screen: NSScreen
         let panel: CapturePanel
         let session: CaptureSession
@@ -43,7 +43,7 @@ final class CaptureController {
     var closeDrawer: () -> Void = {}
     private let model: AppModel
     private var hotKey: HotKey?
-    private var covers: [Cover] = []
+    private(set) var covers: [Cover] = []
     private var scrolling: Scrolling?
     private var isStarting = false
     /// Kept until the next time, because the chosen service works after the covers are gone.
@@ -96,7 +96,7 @@ final class CaptureController {
         }
     }
 
-    private func show(_ pictures: [(NSScreen, CGImage)]) {
+    func show(_ pictures: [(NSScreen, CGImage)]) {
         for (screen, image) in pictures {
             let session = CaptureSession(image: image, bounds: screen.frame.size)
             let panel = CapturePanel()

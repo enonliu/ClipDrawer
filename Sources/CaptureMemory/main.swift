@@ -1,0 +1,119 @@
+// Measures the memory that screenshots take, on the screens of this Mac, with made-up pictures.
+// Usage: swift run -c release CaptureMemory
+// Needs no permission and leaves the clipboard and ClipDrawer's data alone, but covers the screens for about 30 seconds.
+import AppKit
+import ClipDrawerUI
+
+let budget = 200.0
+
+/// What Activity Monitor shows as "Memory", in MB.
+func footprint() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : .nan
+}
+
+/// Looks every 5 milliseconds from a thread of its own, so a busy main thread hides nothing.
+final class Peak: @unchecked Sendable {
+    private let lock = NSLock()
+    private var highest = 0.0
+
+    init() {
+        Thread.detachNewThread { [self] in
+            while true {
+                let now = footprint()
+                lock.withLock { highest = max(highest, now) }
+                usleep(5000)
+            }
+        }
+    }
+
+    /// Since the last call.
+    func take() -> Double {
+        lock.withLock {
+            defer { highest = 0 }
+            return highest
+        }
+    }
+}
+
+@MainActor
+func measure() async throws -> Bool {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("capture-memory-\(UUID().uuidString)")
+    let suite = "clipdrawer.capture-memory.\(UUID().uuidString)"
+    let pasteboard = NSPasteboard(name: .init(suite))
+    defer {
+        try? FileManager.default.removeItem(at: folder)
+        UserDefaults().removePersistentDomain(forName: suite)
+        pasteboard.releaseGlobally()
+    }
+    let model = try AppModel(settings: AppSettings(defaults: UserDefaults(suiteName: suite)!), supportDirectory: folder,
+                             pasteboard: pasteboard)
+    let rehearsal = CaptureRehearsal(model: model), peak = Peak()
+    var passed = true
+
+    func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+    func report(_ step: String) {
+        let settled = footprint(), highest = peak.take(), ok = highest <= budget
+        print(String(format: "%@  %@: settled %.1f MB, peak %.1f MB", ok ? "ok  " : "FAIL", step, settled, highest))
+        passed = passed && ok
+    }
+
+    for screen in NSScreen.screens {
+        print("screen \(Int(screen.frame.width)) x \(Int(screen.frame.height)) at \(Int(screen.backingScaleFactor))x")
+    }
+    await pause(2)
+    report("start")
+
+    rehearsal.cover()
+    await pause(1.5)
+    report("covers shown")
+    rehearsal.select()
+    await pause(1)
+    report("whole screen selected")
+    rehearsal.mark()
+    await pause(1)
+    report("marked")
+    rehearsal.finish()
+    await pause(4)
+    report("finished")
+
+    for single in [false, true] {
+        rehearsal.cover()
+        await pause(0.5)
+        rehearsal.select()
+        rehearsal.mark()
+        if single { rehearsal.useSingleScale() }
+        await pause(0.5)
+        rehearsal.pin()
+        await pause(3)
+        report(single ? "pinned, 1x" : "pinned")
+        rehearsal.closePins()
+        await pause(3)
+        report("pin closed")
+    }
+
+    for single in [false, true] {
+        rehearsal.cover()
+        await pause(0.5)
+        rehearsal.select()
+        if single { rehearsal.useSingleScale() }
+        let size = await rehearsal.scroll(steps: 25)
+        await pause(4)
+        report("long screenshot, \(Int(size.width)) x \(Int(size.height))")
+        if size.height < 2000 { print("FAIL  the long screenshot was not joined"); passed = false }
+    }
+    print(passed ? "All within \(Int(budget)) MB." : "Over budget or incomplete.")
+    return passed
+}
+
+NSApplication.shared.setActivationPolicy(.accessory)
+Task { @MainActor in
+    do { exit(try await measure() ? 0 : 1) } catch { print("FAIL  \(error)"); exit(1) }
+}
+NSApplication.shared.run()

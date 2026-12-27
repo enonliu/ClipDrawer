@@ -95,7 +95,7 @@ struct AnnotationView: View {
                         let option = AnnotationSession.colors[index], on = session.colorIndex == index
                         Button { session.colorIndex = index } label: {
                             Circle().fill(Color(nsColor: option.color))
-                                .overlay(Circle().strokeBorder(DS.Palette.line))
+                                .overlay(Circle().strokeBorder(DS.Palette.secondaryText.opacity(0.8)))
                                 .padding(4)
                                 .overlay(Circle().strokeBorder(on ? DS.Palette.text : .clear, lineWidth: 2))
                                 .frame(width: 28, height: 28).contentShape(Circle())
@@ -189,13 +189,19 @@ struct AnnotationCanvas: View {
     var body: some View {
         let scale = 1 / fit
         return ZStack(alignment: .topLeading) {
-            Canvas { context, _ in
-                context.clip(to: Path(area))
-                context.withCGContext { cg in
-                    cg.scaleBy(x: fit, y: fit)
-                    AnnotationSession.draw(session.marks + [session.drawing].compactMap { $0 },
-                                           mosaic: session.mosaic, in: cg)
+            Color.clear
+            let marks = session.marks + [session.drawing].compactMap { $0 }
+            // Takes up to 45 MB on a large Retina screen, so only as large as needed and only when needed.
+            if !marks.isEmpty {
+                Canvas { context, _ in
+                    context.withCGContext { cg in
+                        cg.translateBy(x: -area.minX, y: -area.minY)
+                        cg.scaleBy(x: fit, y: fit)
+                        AnnotationSession.draw(marks, mosaic: session.mosaic, in: cg)
+                    }
                 }
+                .frame(width: area.width, height: area.height).clipped()
+                .offset(x: area.minX, y: area.minY)
             }
             if let typing = session.typing { textField(typing) }
         }

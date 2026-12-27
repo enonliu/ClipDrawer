@@ -12,6 +12,7 @@ targets += [
     .target(name: "ClipDrawerUI", dependencies: ["ClipDrawerCore"]),
     .executableTarget(name: "ClipDrawer", dependencies: ["ClipDrawerUI"]),
     .executableTarget(name: "Snapshots", dependencies: ["ClipDrawerUI"]),
+    .executableTarget(name: "CaptureMemory", dependencies: ["ClipDrawerUI"]),
     .testTarget(name: "ClipDrawerUITests", dependencies: ["ClipDrawerUI"]),
 ]
 #endif

@@ -8,6 +8,8 @@ final class PinnedImage {
     private static var open: [PinnedImage] = []
     private let panel: NSPanel
 
+    static func closeAll() { for pin in open { pin.close() } }
+
     /// `frame` is in screen coordinates.
     static func show(_ png: Data, frame: NSRect, copy: @escaping () -> Void, save: @escaping () -> Void) {
         guard let image = NSImage(data: png) else { return }

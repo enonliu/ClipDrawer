@@ -19,4 +19,12 @@ done
 “隐私与安全性 > System & App Protection Override”。权限很大，测完请关掉。不想授权时，可以只测不需要模拟操作的内存部分：
 `NO_INPUT=1 .build/memory "dist-test/ClipDrawer Test.app" .build/shots`。ClipDrawer 自己不需要这项权限。
 
+截图的内存可以单独测，不需要任何权限，也不碰剪贴板和你的数据：
+
+```sh
+swift run -c release CaptureMemory
+```
+
+它用编造的画面走一遍真实的截图界面。约 30 秒内会盖住所有屏幕，期间不要用电脑。峰值超过 200 MB 就报失败。
+
 GitHub Actions 只能手动启动，因为私有仓库的 macOS 运行时间要计费。

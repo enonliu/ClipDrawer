@@ -37,12 +37,18 @@ struct CaptureView: View {
         .ignoresSafeArea()
     }
 
+    /// Plain rectangles around the selection. One shape with a hole would need a bitmap of the whole screen.
     private var dimming: some View {
-        Path { path in
-            path.addRect(CGRect(origin: .zero, size: session.bounds))
-            if let selection = session.selection { path.addRect(selection) }
+        let hole = session.selection ?? .zero, all = session.bounds
+        func part(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> some View {
+            Color.black.opacity(0.45).frame(width: max(width, 0), height: max(height, 0)).offset(x: x, y: y)
         }
-        .fill(.black.opacity(0.45), style: FillStyle(eoFill: true))
+        return ZStack(alignment: .topLeading) {
+            part(0, 0, all.width, hole.minY)
+            part(0, hole.maxY, all.width, all.height - hole.maxY)
+            part(0, hole.minY, hole.minX, hole.height)
+            part(hole.maxX, hole.minY, all.width - hole.maxX, hole.height)
+        }
         .allowsHitTesting(false)
     }
 
@@ -167,7 +173,7 @@ struct CaptureToolbar: View {
                     let option = AnnotationSession.colors[index], on = annotation.colorIndex == index
                     Button { annotation.colorIndex = index } label: {
                         Circle().fill(Color(nsColor: option.color))
-                            .overlay(Circle().strokeBorder(.white.opacity(0.25)))
+                            .overlay(Circle().strokeBorder(.white.opacity(0.6)))
                             .padding(5)
                             .overlay(Circle().strokeBorder(on ? DS.Palette.text : .clear, lineWidth: 2).padding(1))
                             .frame(width: 26, height: 26).contentShape(Circle())
