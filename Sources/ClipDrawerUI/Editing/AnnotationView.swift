@@ -59,7 +59,7 @@ struct AnnotationView: View {
             }
             .frame(height: DS.Size.header)
             HStack(alignment: .top, spacing: DS.Space.l) {
-                tools.frame(width: 104)
+                tools.frame(width: 118)
                 GeometryReader { canvas(in: $0.size) }
                 options.frame(width: 104)
             }
@@ -75,7 +75,7 @@ struct AnnotationView: View {
                 Button { session.tool = tool } label: {
                     HStack(spacing: 10) {
                         Image(systemName: tool.symbol).frame(width: 17)
-                        Text(tool.title)
+                        Text(tool.title).lineLimit(1)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, DS.Space.m).frame(height: 32)

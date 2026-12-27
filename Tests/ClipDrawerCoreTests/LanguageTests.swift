@@ -17,7 +17,7 @@ final class LanguageTests: XCTestCase {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources")
         let pair = try NSRegularExpression(pattern: #"\bL\("((?:[^"\\]|\\.)*)",\s+"((?:[^"\\]|\\.)*)"\)"#)
-        let chinese = #"[\u4e00-\u9fff]"#
+        let chinese = #"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]"#
         var pairs = 0
         for folder in ["ClipDrawer", "ClipDrawerCore", "ClipDrawerUI"] {
             let files = try XCTUnwrap(FileManager.default.enumerator(at: sources.appendingPathComponent(folder), includingPropertiesForKeys: nil))

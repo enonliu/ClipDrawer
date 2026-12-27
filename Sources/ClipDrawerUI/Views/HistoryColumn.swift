@@ -133,7 +133,7 @@ private struct HistoryRow: View {
                 Image(systemName: item.paths.count > 1 ? "doc.on.doc" : "doc")
                     .font(.system(size: 18)).foregroundStyle(DS.Palette.secondaryText)
             }
-            label(item.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: "、"))
+            label(item.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: L("、", ", ")))
         }
     }
 

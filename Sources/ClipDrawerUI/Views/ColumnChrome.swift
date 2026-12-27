@@ -64,7 +64,8 @@ enum DateLabel {
         let time = String(format: "%02d:%02d", clock.hour ?? 0, clock.minute ?? 0)
         let year = Calendar.current.component(.year, from: date)
         if Calendar.current.isDate(date, equalTo: now, toGranularity: .year) {
-            return L("编辑于 \(day(date)) \(time)", "Edited \(day(date)), \(time)")
+            let isRecent = Calendar.current.isDateInToday(date) || Calendar.current.isDateInYesterday(date)
+            return L("编辑于 \(day(date)) \(time)", "Edited \(isRecent ? day(date).lowercased() : day(date)), \(time)")
         }
         return L("编辑于 \(year)年\(day(date)) \(time)", "Edited \(day(date)), \(year), \(time)")
     }
