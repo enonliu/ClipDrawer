@@ -3,9 +3,9 @@
 <p align="center">A drawer that slides down from the top of your Mac's screen: clipboard history, favorites, to-dos, notes and screenshots.</p>
 <p align="center"><a href="https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip"><b>Download</b></a> · <a href="https://github.com/enonliu/ClipDrawer/releases">All versions</a> · <a href="README.md">中文</a></p>
 
-![The open drawer with clipboard history, favorites, to-dos and notes from left to right](docs/images/drawer.png)
+![The open drawer with clipboard history, favorites, to-dos and notes from left to right](docs/images/drawer-en.png)
 
-Needs a Mac with Apple silicon and macOS 15 or later. **The interface is in Chinese only.**
+Needs a Mac with Apple silicon and macOS 15 or later. The interface is in English and Chinese. It follows your Mac's language, and you can change it in settings.
 
 ## What it does
 
@@ -16,7 +16,7 @@ Needs a Mac with Apple silicon and macOS 15 or later. **The interface is in Chin
 - **Screenshots**: press ⌘⇧A, click a window or drag over an area, add boxes, arrows, text or a mosaic, and press Return to copy. You can also scroll a page into one long picture, or pin a screenshot to the screen.
 - **Sync**: notes, to-dos and favorites can live in iCloud Drive and follow you to your other Macs.
 
-![While taking a screenshot, the window under the pointer is highlighted and a click selects it](docs/images/capture.png)
+![While taking a screenshot, the window under the pointer is highlighted and a click selects it](docs/images/capture-en.png)
 
 ## Install
 
@@ -26,7 +26,7 @@ Needs a Mac with Apple silicon and macOS 15 or later. **The interface is in Chin
    This is a free, open source project maintained by one person, without a paid Apple Developer Program membership, so the app is not notarized. All of the source code is public, and you can read it or build the app yourself.
 3. For screenshots, also allow ClipDrawer under Privacy & Security > Screen & System Audio Recording.
 
-Later versions install from inside the app: open ClipDrawer's settings and click “检查更新…” (Check for Updates). An update is only installed if its signature is valid.
+Later versions install from inside the app: open ClipDrawer's settings and click Check for Updates…. An update is only installed if its signature is valid.
 
 ## Open the drawer
 

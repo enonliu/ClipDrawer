@@ -48,8 +48,8 @@ func sampleDesktop(_ size: NSSize) -> (CGImage, [CGRect]) {
         }
     }
     let back = CGRect(x: 120, y: 130, width: 520, height: 380), front = CGRect(x: 460, y: 210, width: 600, height: 360)
-    window(back, "笔记", dark: false, ["周报要点", "1. 完成第一阶段", "2. 整理示例图片"])
-    window(front, "终端", dark: true, ["$ swift build", "Building for debugging...", "Build complete!", "$ swift test", "All tests passed."])
+    window(back, L("笔记", "Notes"), dark: false, [L("周报要点", "Weekly report"), L("1. 完成第一阶段", "1. Finish the first stage"), L("2. 整理示例图片", "2. Sort the sample images")])
+    window(front, L("终端", "Terminal"), dark: true, ["$ swift build", "Building for debugging...", "Build complete!", "$ swift test", "All tests passed."])
     return (context.makeImage()!, [front, back])
 }
 
@@ -108,15 +108,23 @@ func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = fals
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
 }
 
+/// The Chinese interface goes to the folder itself, the English one to `en` in it.
 @MainActor
 func main() throws {
     let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "snapshots", isDirectory: true)
+    try renderAll(in: .chinese, to: output)
+    try renderAll(in: .english, to: output.appendingPathComponent("en"))
+}
+
+@MainActor
+func renderAll(in language: Language, to output: URL) throws {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     let support = FileManager.default.temporaryDirectory.appendingPathComponent("snapshots-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: support) }
     let suite = "clipdrawer.snapshots.\(UUID().uuidString)"
     let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
     defer { UserDefaults().removePersistentDomain(forName: suite) }
+    settings.language = language
     let model = try AppModel(settings: settings, supportDirectory: support,
                              pasteboard: NSPasteboard(name: .init("clipdrawer.snapshots")))
 
@@ -127,32 +135,32 @@ func main() throws {
         model.record(payload)
         if star { model.toggleFavorite(model.history[0]) }
     }
-    add(ClipPayload(text: "您好，资料已收到，我会在两个工作日内回复。"), from: "com.apple.mail", "邮件", star: true)
+    add(ClipPayload(text: L("您好，资料已收到，我会在两个工作日内回复。", "Hello, thank you for the documents. I will reply within two working days.")), from: "com.apple.mail", L("邮件", "Mail"), star: true)
     add(ClipPayload(text: "https://example.com/docs/getting-started"), from: "com.apple.Safari", "Safari", star: true)
-    add(ClipPayload(png: samplePNG(.systemTeal, "Logo"), width: 320, height: 200), from: "com.apple.Preview", "预览", star: true)
-    add(ClipPayload(png: samplePNG(.systemOrange, "二维码"), width: 320, height: 200), from: "com.apple.Preview", "预览", star: true)
-    add(ClipPayload(text: "swift build -c release --arch arm64"), from: "com.apple.Terminal", "终端")
-    add(ClipPayload(paths: ["/Applications/Safari.app", "/Applications/Mail.app"]), from: "com.apple.finder", "访达")
-    add(ClipPayload(png: samplePNG(.systemPurple, "截图"), width: 320, height: 200), from: "com.apple.Safari", "Safari")
-    add(ClipPayload(text: "会议改到周三下午三点，地点不变。\n请提前十分钟到场。"), from: "com.apple.Notes", "备忘录")
-    if let reply = model.favorites.first(where: { $0.text?.hasPrefix("您好") == true }) { model.rename(reply, to: "常用回复") }
-    if let logo = model.favorites.first(where: { $0.kind == .image }) { model.rename(logo, to: "店铺图") }
+    add(ClipPayload(png: samplePNG(.systemTeal, "Logo"), width: 320, height: 200), from: "com.apple.Preview", L("预览", "Preview"), star: true)
+    add(ClipPayload(png: samplePNG(.systemOrange, L("二维码", "QR code")), width: 320, height: 200), from: "com.apple.Preview", L("预览", "Preview"), star: true)
+    add(ClipPayload(text: "swift build -c release --arch arm64"), from: "com.apple.Terminal", L("终端", "Terminal"))
+    add(ClipPayload(paths: ["/Applications/Safari.app", "/Applications/Mail.app"]), from: "com.apple.finder", L("访达", "Finder"))
+    add(ClipPayload(png: samplePNG(.systemPurple, L("截图", "Screenshot")), width: 320, height: 200), from: "com.apple.Safari", "Safari")
+    add(ClipPayload(text: L("会议改到周三下午三点，地点不变。\n请提前十分钟到场。", "The meeting is now on Wednesday at 3 pm, same place.\nPlease come ten minutes early.")), from: "com.apple.Notes", L("备忘录", "Notes"))
+    if let reply = model.favorites.first(where: { $0.text?.hasPrefix(L("您好", "Hello")) == true }) { model.rename(reply, to: L("常用回复", "Usual reply")) }
+    if let logo = model.favorites.first(where: { $0.kind == .image }) { model.rename(logo, to: L("店铺图", "Shop image")) }
 
-    model.addTodo("看一下新的显示器")
-    model.addTodo("回复客户邮件", to: .today)
-    model.addTodo("整理报销单", to: .today)
-    model.addTodo("等快递到货", to: .waiting)
-    model.addTodo("研究一下家庭备份方案", to: .later)
-    if let report = model.todos.first(where: { $0.title == "整理报销单" }) { model.setDue(report, model.today) }
-    for (title, hours) in [("等快递到货", 26.0), ("研究一下家庭备份方案", 24.0 * 6), ("回复客户邮件", 0.5)] {
+    model.addTodo(L("看一下新的显示器", "Look at the new monitor"))
+    model.addTodo(L("回复客户邮件", "Answer the client’s email"), to: .today)
+    model.addTodo(L("整理报销单", "Sort out the expenses"), to: .today)
+    model.addTodo(L("等快递到货", "Parcel delivery"), to: .waiting)
+    model.addTodo(L("研究一下家庭备份方案", "Look into backups at home"), to: .later)
+    if let report = model.todos.first(where: { $0.title == L("整理报销单", "Sort out the expenses") }) { model.setDue(report, model.today) }
+    for (title, hours) in [(L("等快递到货", "Parcel delivery"), 26.0), (L("研究一下家庭备份方案", "Look into backups at home"), 24.0 * 6), (L("回复客户邮件", "Answer the client’s email"), 0.5)] {
         guard let todo = model.todos.first(where: { $0.title == title }) else { continue }
         try model.folder.todos.update(todo.id) { $0.editedAt = Date().addingTimeInterval(-hours * 3600) }
     }
     model.reload()
     RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-    let done = model.addTodo("买牛奶")
+    let done = model.addTodo(L("买牛奶", "Buy milk"))
     if let done { model.setDone(done, true) }
-    for text in ["购物清单\n鸡蛋、面包、咖啡豆", "周报要点\n1. 完成第一阶段", "常用命令\ngit status --short"] {
+    for text in [L("购物清单\n鸡蛋、面包、咖啡豆", "Shopping list\nEggs, bread, coffee beans"), L("周报要点\n1. 完成第一阶段", "Weekly report\n1. Finish the first stage"), L("常用命令\ngit status --short", "Useful commands\ngit status --short")] {
         model.newNote()
         model.editNote(text)
         model.closeNote()
@@ -169,11 +177,11 @@ func main() throws {
     let root = RootView(model: model, settings: settings, drawer: drawer)
     try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark,
                to: output.appendingPathComponent("hover.png"))
-    for (name, tip) in [("history", "编辑"), ("favorite", "取消收藏"), ("todo", "以后"), ("notes", "新建笔记")] {
+    for (name, tip) in [("history", L("编辑", "Edit")), ("favorite", L("取消收藏", "Remove from Favorites")), ("todo", L("以后", "Later")), ("notes", L("新建笔记", "New Note"))] {
         try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark, tip: tip,
                    to: output.appendingPathComponent("tip-\(name).png"))
     }
-    if let report = model.todos.first(where: { $0.title == "看一下新的显示器" }) { model.setDone(report, true) }
+    if let report = model.todos.first(where: { $0.title == L("看一下新的显示器", "Look at the new monitor") }) { model.setDone(report, true) }
     try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
     if let step = model.undoable { model.dismissUndo(step.id) }
     if let item = model.history.first(where: { $0.kind == .text }) {
@@ -193,7 +201,7 @@ func main() throws {
                                          to: output.appendingPathComponent("annotated-result.png"))
     }
     let screenSize = NSSize(width: 1200, height: 675)
-    let screenPicture = NSBitmapImageRep(data: samplePNG(.systemIndigo, "屏幕"))!.cgImage!
+    let screenPicture = NSBitmapImageRep(data: samplePNG(.systemIndigo, L("屏幕", "Screen")))!.cgImage!
     let screen = CGContext(data: nil, width: 2400, height: 1350, bitsPerComponent: 8, bytesPerRow: 0,
                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     screen.draw(screenPicture, in: CGRect(x: 0, y: 0, width: 2400, height: 1350))
@@ -208,11 +216,12 @@ func main() throws {
                size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-window.png"))
     if let note = model.notes.first {
         model.open(note)
-        let text = "周报要点\n• 完成第一阶段\n• 运行 git status --short\n下周继续", source = text as NSString
+        let text = L("周报要点\n• 完成第一阶段\n• 运行 git status --short\n下周继续", "Weekly report\n• Finish the first stage\n• Run git status --short\nMore next week"), source = text as NSString
+        let stage = source.range(of: L("第一阶段", "first stage"))
         model.editNote(text, format: NoteFormat(
-            runs: [.init(start: 0, length: 4, style: .init(marks: .bold)),
-                   .init(start: source.range(of: "第一阶段").location, length: 4, style: .init(color: .orange))],
-            items: [.init(start: 5, levels: ["{disc}"]), .init(start: source.range(of: "• 运行").location, levels: ["{disc}"])]))
+            runs: [.init(start: 0, length: source.range(of: "\n").location, style: .init(marks: .bold)),
+                   .init(start: stage.location, length: stage.length, style: .init(color: .orange))],
+            items: [.init(start: source.range(of: "•").location, levels: ["{disc}"]), .init(start: source.range(of: L("• 运行", "• Run")).location, levels: ["{disc}"])]))
     }
     try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
                theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))

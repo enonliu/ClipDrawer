@@ -1,3 +1,4 @@
+import ClipDrawerCore
 import SwiftUI
 
 public struct RootView: View {
@@ -40,6 +41,9 @@ public struct RootView: View {
         }
         .clipped()
         .ignoresSafeArea()
+        .environment(\.locale, Language.current.locale)
+        // The columns do not watch the settings, so they are made again.
+        .id(Language.current)
     }
 
     private func columns(width: CGFloat) -> some View {
@@ -94,7 +98,7 @@ public struct RootView: View {
             Capsule().fill(DS.Palette.strongHover).frame(width: 44, height: 4)
             HStack {
                 Spacer()
-                IconButton("gearshape", help: "设置", size: 22) { model.closeDrawer(); model.openSettings() }
+                IconButton("gearshape", help: L("设置", "Settings"), size: 22) { model.closeDrawer(); model.openSettings() }
             }
             .padding(.trailing, DS.Space.l)
         }
@@ -117,7 +121,7 @@ public struct RootView: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             Text(message)
             Spacer()
-            IconButton("xmark", help: "关闭提示") { model.errorMessage = nil }
+            IconButton("xmark", help: L("关闭提示", "Dismiss")) { model.errorMessage = nil }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(.yellow.opacity(0.15))

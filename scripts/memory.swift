@@ -344,6 +344,8 @@ let defaults = UserDefaults(suiteName: bundleID)!
 defaults.removePersistentDomain(forName: bundleID)
 defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
 defaults.set(500, forKey: "historyLimit")
+// The names used here are the Chinese ones.
+defaults.set(["zh-Hans"], forKey: "AppleLanguages")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
 fillStores()

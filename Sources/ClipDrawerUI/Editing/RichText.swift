@@ -328,7 +328,7 @@ public final class TextEditSession: RichTextSession {
     init(item: ClipItem, content: NSAttributedString) {
         itemID = item.id
         hasOriginal = item.originalText != nil
-        source = [item.sourceName.map { "来自 \($0)" }, DateLabel.ago(item.copiedAt, now: Date())]
+        source = [item.sourceName.map { L("来自 \($0)", "From \($0)") }, DateLabel.ago(item.copiedAt, now: Date())]
             .compactMap { $0 }.joined(separator: " · ")
         super.init()
         show(RichText.shown(content))

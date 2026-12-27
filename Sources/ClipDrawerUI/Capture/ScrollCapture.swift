@@ -8,7 +8,7 @@ import SwiftUI
 final class ScrollCapture: ObservableObject {
     /// Of the finished picture, in pixels.
     @Published private(set) var size = CGSize.zero
-    @Published private(set) var message = "请慢慢向下滚动页面"
+    @Published private(set) var message = L("请慢慢向下滚动页面", "Scroll down the page slowly")
     @Published private(set) var isFinishing = false
 
     private let joiner = Joiner()
@@ -33,7 +33,7 @@ final class ScrollCapture: ObservableObject {
                     self?.show(outcome, size)
                 } catch {
                     guard !Task.isCancelled else { return }
-                    self?.message = "截取失败：\(error.localizedDescription)"
+                    self?.message = L("截取失败：\(error.localizedDescription)", "Capture failed: \(error.localizedDescription)")
                 }
                 try? await Task.sleep(for: .milliseconds(40))
             }
@@ -43,9 +43,9 @@ final class ScrollCapture: ObservableObject {
     private func show(_ outcome: ScrollStitcher.Outcome, _ size: CGSize) {
         self.size = CGSize(width: (size.width / reduction).rounded(), height: (size.height / reduction).rounded(.down))
         switch outcome {
-        case .extended: message = "继续滚动，截够后点完成"
-        case .lost: message = "滚动太快，请往回滚一点"
-        case .full: message = "已到最大长度，请点完成"
+        case .extended: message = L("继续滚动，截够后点完成", "Keep scrolling, then click Done")
+        case .lost: message = L("滚动太快，请往回滚一点", "Too fast. Scroll back a little")
+        case .full: message = L("已到最大长度，请点完成", "Longest size reached. Click Done")
         case .unchanged: break
         }
     }
@@ -111,14 +111,14 @@ struct ScrollCaptureBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(capture.isFinishing ? "正在生成图片…" : capture.message).font(DS.Typeface.body).lineLimit(1)
+            Text(capture.isFinishing ? L("正在生成图片…", "Creating the image…") : capture.message).font(DS.Typeface.body).lineLimit(1)
             Spacer(minLength: 8)
             Text(verbatim: "\(Int(capture.size.width)) × \(Int(capture.size.height))")
                 .font(DS.Typeface.caption.monospacedDigit()).foregroundStyle(DS.Palette.secondaryText)
                 .padding(.trailing, 6)
-            CaptureButton(symbol: "square.and.arrow.down", help: "保存为文件") { perform(.save) }
-            CaptureButton(symbol: "xmark", help: "取消（Esc）", tint: Color(red: 0.94, green: 0.36, blue: 0.34)) { perform(.cancel) }
-            CaptureButton(symbol: "checkmark", help: "完成并复制", tint: CaptureView.frameColor) { perform(.done) }
+            CaptureButton(symbol: "square.and.arrow.down", help: L("保存为文件", "Save to File")) { perform(.save) }
+            CaptureButton(symbol: "xmark", help: L("取消（Esc）", "Cancel (Esc)"), tint: Color(red: 0.94, green: 0.36, blue: 0.34)) { perform(.cancel) }
+            CaptureButton(symbol: "checkmark", help: L("完成并复制", "Done and Copy"), tint: CaptureView.frameColor) { perform(.done) }
         }
         .disabled(capture.isFinishing)
         .foregroundStyle(DS.Palette.text)

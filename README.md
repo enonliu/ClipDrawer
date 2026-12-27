@@ -5,7 +5,7 @@
 
 ![打开的 ClipDrawer 面板，从左到右是剪贴板历史、收藏、待办和笔记](docs/images/drawer.png)
 
-需要 Apple 芯片的 Mac 和 macOS 15 或更新版本。界面只有中文。
+需要 Apple 芯片的 Mac 和 macOS 15 或更新版本。界面有中文和英文，默认跟随系统语言，也可以在设置里切换。
 
 ## 能做什么
 

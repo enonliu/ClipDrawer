@@ -287,7 +287,7 @@ final class CaptureTests: XCTestCase {
         let payload = try XCTUnwrap(Images.payload(from: screen(), dpi: 144))
         model.addScreenshot(payload)
         XCTAssertEqual(model.history.map(\.kind), [.image])
-        XCTAssertEqual(model.history[0].sourceName, "截图")
+        XCTAssertEqual(model.history[0].sourceName, L("截图", "Screenshot"))
         XCTAssertEqual(pasteboard.data(forType: .png), payload.png)
     }
 

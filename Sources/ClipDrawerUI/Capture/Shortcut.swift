@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ClipDrawerCore
 import SwiftUI
 
 /// A key combination that works in every app.
@@ -31,7 +32,7 @@ public struct Shortcut: Codable, Equatable, Sendable {
 
     var title: String {
         [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
-            .filter { flags.contains($0.0) }.map(\.1).joined() + key
+            .filter { flags.contains($0.0) }.map(\.1).joined() + (Int(keyCode) == kVK_Space ? L("空格", "Space") : key)
     }
 
     var carbonModifiers: UInt32 {
@@ -57,10 +58,24 @@ public struct Shortcut: Codable, Equatable, Sendable {
         kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18", kVK_F19: "F19",
     ]
     private static let names = functionKeys.merging([
-        kVK_Space: "空格", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
+        kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
         kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
         kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
     ]) { $1 }
+}
+
+/// Why a shortcut may not work.
+enum ShortcutProblem {
+    case takenByAnotherApp, usedBySystem
+
+    func text(_ shortcut: Shortcut) -> String {
+        switch self {
+        case .takenByAnotherApp:
+            return L("\(shortcut.title) 已被其他应用占用，请换一个。", "Another app already uses \(shortcut.title). Choose a different one.")
+        case .usedBySystem:
+            return L("macOS 自己也在用 \(shortcut.title)，建议换一个。", "macOS also uses \(shortcut.title). A different one is better.")
+        }
+    }
 }
 
 /// Listens for a key combination while any app is in use. Needs no permission.
@@ -112,15 +127,15 @@ struct ShortcutPicker: View {
     @State private var hint: String?
 
     var body: some View {
-        LabeledContent("快捷键") {
+        LabeledContent(L("快捷键", "Shortcut")) {
             HStack(spacing: 6) {
                 Button { settings.isRecordingShortcut ? stop() : record() } label: {
-                    Text(settings.isRecordingShortcut ? "请按下新的组合键…" : settings.captureShortcut?.title ?? "未设置")
+                    Text(settings.isRecordingShortcut ? L("请按下新的组合键…", "Press the new keys…") : settings.captureShortcut?.title ?? L("未设置", "None"))
                         .frame(minWidth: 120)
                 }
-                .help("点一下，再按下新的组合键。按 Esc 取消")
-                if settings.captureShortcut != nil { Button("清除") { stop(); settings.captureShortcut = nil } }
-                if settings.captureShortcut != .capture { Button("恢复默认") { stop(); settings.captureShortcut = .capture } }
+                .help(L("点一下，再按下新的组合键。按 Esc 取消", "Click, then press the new keys. Press Esc to cancel"))
+                if settings.captureShortcut != nil { Button(L("清除", "Clear")) { stop(); settings.captureShortcut = nil } }
+                if settings.captureShortcut != .capture { Button(L("恢复默认", "Use Default")) { stop(); settings.captureShortcut = .capture } }
             }
         }
         .onDisappear(perform: stop)
@@ -139,7 +154,7 @@ struct ShortcutPicker: View {
                     settings.captureShortcut = shortcut
                     stop()
                 } else {
-                    hint = "组合键里要有 ⌘ 或 ⌃，也可以单独用 F1 到 F19。"
+                    hint = L("组合键里要有 ⌘ 或 ⌃，也可以单独用 F1 到 F19。", "Include ⌘ or ⌃, or use one of F1 to F19 by itself.")
                 }
             }
             return nil

@@ -6,6 +6,13 @@ import ApplicationServices
 
 setbuf(stdout, nil)
 let appURL = URL(fileURLWithPath: CommandLine.arguments[1])
+/// LANGUAGE=en uses the English interface. The names below are the Chinese ones, and this gives those on screen.
+let isEnglish = ProcessInfo.processInfo.environment["LANGUAGE"] == "en"
+let englishNames = [
+    "检查更新…": "Check for Updates…", "安装更新": "Install Update", "安装并重启应用": "Install and Relaunch",
+]
+func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
+
 let expected = CommandLine.arguments[2], detail = CommandLine.arguments[3]
 let shots = URL(fileURLWithPath: CommandLine.arguments[4])
 let bundleID = Bundle(url: appURL)!.bundleIdentifier!
@@ -81,6 +88,7 @@ defaults.removePersistentDomain(forName: bundleID)
 defaults.set(appURL.deletingLastPathComponent().appendingPathComponent("ClipDrawer Test Data").path, forKey: "dataFolderPath")
 defaults.set(Date(), forKey: "SULastCheckTime")
 defaults.set(200, forKey: "historyLimit")
+defaults.set([isEnglish ? "en" : "zh-Hans"], forKey: "AppleLanguages")
 defaults.synchronize()
 
 let old = version()
@@ -98,11 +106,11 @@ let first = running()[0].processIdentifier
 _ = wait(3) { false }
 // Opening it again shows the settings.
 open()
-press("检查更新…", within: 15)
-press("安装更新", within: 30)
+press(named("检查更新…"), within: 15)
+press(named("安装更新"), within: 30)
 
 if expected == "updated" {
-    press("安装并重启应用", within: 60)
+    press(named("安装并重启应用"), within: 60)
     guard wait(60, until: { version() == detail && running().count == 1 && running()[0].processIdentifier != first })
     else { fail("still \(version() ?? "nothing"), \(running().count) running") }
     _ = wait(3) { false }

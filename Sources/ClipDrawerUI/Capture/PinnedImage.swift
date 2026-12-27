@@ -60,16 +60,16 @@ private struct PinnedImageView: View {
                         Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                             .frame(width: 22, height: 22).background(.black.opacity(0.6), in: Circle())
                     }
-                    .buttonStyle(.plain).tip("关闭").padding(5).accessibilityLabel("关闭")
+                    .buttonStyle(.plain).tip(L("关闭", "Close")).padding(5).accessibilityLabel(L("关闭", "Close"))
                 }
             }
             .onHover { hovering = $0 }
             .contextMenu {
-                Button("复制", action: copy)
-                Button("保存为文件…", action: save)
+                Button(L("复制", "Copy"), action: copy)
+                Button(L("保存为文件…", "Save to File…"), action: save)
                 Divider()
-                Button("关闭", action: close)
+                Button(L("关闭", "Close"), action: close)
             }
-            .accessibilityLabel("钉住的截图")
+            .accessibilityLabel(L("钉住的截图", "Pinned screenshot"))
     }
 }

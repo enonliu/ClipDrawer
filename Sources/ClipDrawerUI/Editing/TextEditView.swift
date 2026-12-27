@@ -1,4 +1,5 @@
 import AppKit
+import ClipDrawerCore
 import SwiftUI
 
 /// Edits a copied text in the history column.
@@ -9,13 +10,13 @@ struct TextEditView: View {
     var body: some View {
         VStack(spacing: DS.Space.xs) {
             HStack(spacing: 6) {
-                IconButton("chevron.left", help: "返回历史（自动保存）") { model.finishTextEdit() }
-                Text("编辑文字").font(DS.Typeface.title).lineLimit(1).accessibilityAddTraits(.isHeader)
+                IconButton("chevron.left", help: L("返回历史（自动保存）", "Back to the history (saved automatically)")) { model.finishTextEdit() }
+                Text(L("编辑文字", "Edit Text")).font(DS.Typeface.title).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if session.hasOriginal || session.isDirty {
-                    QuietButton(title: "恢复原文") { model.restoreOriginalText() }
+                    QuietButton(title: L("恢复原文", "Restore Original")) { model.restoreOriginalText() }
                 }
-                PrimaryButton(title: "复制") { model.finishTextEditAndCopy() }
+                PrimaryButton(title: L("复制", "Copy")) { model.finishTextEditAndCopy() }
             }
             .frame(height: DS.Size.header)
             VStack(spacing: 0) {

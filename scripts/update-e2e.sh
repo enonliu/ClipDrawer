@@ -64,6 +64,10 @@ if cmp -s "$WORK/good.xml" "$WORK/server/appcast.xml"; then echo "FAIL  the sign
 fresh
 cp "$WORK/good.xml" "$WORK/server/appcast.xml"
 "$WORK/drive" "$APP" updated 0.6.99 "$SHOTS"
+
+fresh
+mkdir -p "$SHOTS/en"
+LANGUAGE=en "$WORK/drive" "$APP" updated 0.6.99 "$SHOTS/en"
 codesign --verify --deep --strict "$APP"
 if xattr -r "$APP" | grep com.apple.quarantine; then echo "FAIL  the new version is quarantined"; exit 1; fi
 echo "ok    the new version is signed and not quarantined"

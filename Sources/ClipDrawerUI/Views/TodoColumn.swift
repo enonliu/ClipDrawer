@@ -4,10 +4,10 @@ import SwiftUI
 extension TodoGroup {
     var title: String {
         switch self {
-        case .inbox: return "收集箱"
-        case .today: return "今天"
-        case .waiting: return "等待"
-        case .later: return "以后"
+        case .inbox: return L("收集箱", "Inbox")
+        case .today: return L("今天", "Today")
+        case .waiting: return L("等待", "Waiting")
+        case .later: return L("以后", "Later")
         }
     }
 
@@ -37,14 +37,14 @@ struct TodoColumn: View {
     var body: some View {
         let now = Date()
         VStack(spacing: 0) {
-            ColumnHeader(title: "待办", count: model.todos.filter { $0.doneAt == nil }.count) {
-                ExpandingSearch(prompt: "搜索待办", text: $query)
+            ColumnHeader(title: L("待办", "To-Dos"), count: model.todos.filter { $0.doneAt == nil }.count) {
+                ExpandingSearch(prompt: L("搜索待办", "Search to-dos"), text: $query)
             }
             .padding(.leading, 20).padding(.trailing, DS.Space.m)
             HStack(spacing: 10) {
                 Image(systemName: "plus").font(.system(size: 13, weight: .medium))
                     .foregroundStyle(DS.Palette.secondaryText).accessibilityHidden(true)
-                TextField("记一件事，按回车", text: $draft)
+                TextField(L("记一件事，按回车", "Add a to-do, press Return"), text: $draft)
                     .textFieldStyle(.plain)
                     .onSubmit {
                         // Kept when it could not be stored, so nothing has to be typed again.
@@ -106,7 +106,7 @@ struct TodoColumn: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
                             .rotationEffect(.degrees(showsDone ? 90 : 0))
-                        Text("已完成").font(DS.Typeface.section)
+                        Text(L("已完成", "Done")).font(DS.Typeface.section)
                         Text("\(todos.count)")
                     }
                     .contentShape(Rectangle())
@@ -114,7 +114,7 @@ struct TodoColumn: View {
                 .buttonStyle(.plain)
                 Spacer()
                 if showsDone {
-                    Menu("清空") { Button("确认清空已完成", role: .destructive) { model.clearDoneTodos() } }
+                    Menu(L("清空", "Clear")) { Button(L("确认清空已完成", "Clear All Done"), role: .destructive) { model.clearDoneTodos() } }
                         .menuStyle(.borderlessButton).fixedSize()
                 }
             }
@@ -149,9 +149,9 @@ private struct TodoRow: View {
     var body: some View {
         HoverRow(minHeight: DS.Size.todoRow, radius: 9) { hovering in
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                CheckCircle(isDone: isDone, label: isDone ? "恢复" : "完成") { animate { model.setDone(todo, !isDone) } }
+                CheckCircle(isDone: isDone, label: isDone ? L("恢复", "Restore") : L("完成", "Complete")) { animate { model.setDone(todo, !isDone) } }
                 if editing {
-                    InlineField(text: todo.title, prompt: "待办") { title in
+                    InlineField(text: todo.title, prompt: L("待办", "To-Dos")) { title in
                         if let title { model.rename(todo, to: title) }
                         editing = false
                     }
@@ -179,31 +179,31 @@ private struct TodoRow: View {
             VStack {
                 DatePicker("", selection: $pickedDate, displayedComponents: .date)
                     .datePickerStyle(.graphical).labelsHidden()
-                Button("确定") { model.setDue(todo, Day.string(pickedDate)); pickingDate = false }
+                Button(L("确定", "OK")) { model.setDue(todo, Day.string(pickedDate)); pickingDate = false }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(10)
         }
         .contextMenu {
             if isDone {
-                Button("恢复") { model.setDone(todo, false) }
+                Button(L("恢复", "Restore")) { model.setDone(todo, false) }
             } else {
-                Button("编辑") { editing = true }
-                Menu("移到") {
+                Button(L("编辑", "Edit")) { editing = true }
+                Menu(L("移到", "Move to")) {
                     ForEach(TodoGroup.allCases.filter { $0 != todo.group }, id: \.self) { group in
                         Button(group.title) { model.moveTodo(todo.id, to: group) }
                     }
                 }
-                Menu("日期") {
-                    Button("今天") { model.setDue(todo, model.today) }
-                    Button("明天") { model.setDue(todo, Day.adding(1, to: Date())) }
-                    Button("一周后") { model.setDue(todo, Day.adding(7, to: Date())) }
-                    Button("选择日期…") { pickDate() }
-                    if todo.due != nil { Button("清除日期") { model.setDue(todo, nil) } }
+                Menu(L("日期", "Date")) {
+                    Button(L("今天", "Today")) { model.setDue(todo, model.today) }
+                    Button(L("明天", "Tomorrow")) { model.setDue(todo, Day.adding(1, to: Date())) }
+                    Button(L("一周后", "In a Week")) { model.setDue(todo, Day.adding(7, to: Date())) }
+                    Button(L("选择日期…", "Choose Date…")) { pickDate() }
+                    if todo.due != nil { Button(L("清除日期", "Clear Date")) { model.setDue(todo, nil) } }
                 }
             }
             Divider()
-            Button("删除", role: .destructive) { model.delete(todo) }
+            Button(L("删除", "Delete"), role: .destructive) { model.delete(todo) }
         }
     }
 
@@ -235,17 +235,19 @@ private struct TodoRow: View {
                         animate { model.moveTodo(todo.id, to: group) }
                     }
                 }
-                IconButton("calendar", help: "日期", size: 24) { pickDate() }
+                IconButton("calendar", help: L("日期", "Date"), size: 24) { pickDate() }
             }
-            IconButton("trash", help: "删除", size: 24) { animate { model.delete(todo) } }
+            IconButton("trash", help: L("删除", "Delete"), size: 24) { animate { model.delete(todo) } }
         }
     }
 
     private func dueLabel(_ due: String) -> String {
-        if due == model.today { return "今天" }
-        if due == Day.adding(1, to: Date()) { return "明天" }
+        if due == model.today { return L("今天", "Today") }
+        if due == Day.adding(1, to: Date()) { return L("明天", "Tomorrow") }
         let parts = due.split(separator: "-").compactMap { Int($0) }
-        return parts.count == 3 ? "\(parts[1])月\(parts[2])日" : due
+        guard parts.count == 3, let date = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        else { return due }
+        return DateLabel.monthAndDay(date)
     }
 
     private func dueColor(_ due: String) -> Color { due < model.today ? .red : DS.Palette.secondaryText }

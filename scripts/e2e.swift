@@ -128,7 +128,18 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 }
 
 /// Where the first element with this text, label or hint is.
+/// LANGUAGE=en uses the English interface. The names below are the Chinese ones, and this gives those on screen.
+let isEnglish = ProcessInfo.processInfo.environment["LANGUAGE"] == "en"
+let englishNames = [
+    "记一件事，按回车": "Add a to-do, press Return", "等待": "Waiting", "今天": "Today", "删除": "Delete",
+    "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
+    "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
+    "文字": "Text", "完成": "Done",
+]
+func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
+
 func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGRect? {
+    let text = named(text)
     let element = element ?? AXUIElementCreateApplication(pid)
     for name in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute] {
         if let value = attribute(element, name) as? String, value == text,
@@ -220,6 +231,7 @@ defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPat
 defaults.set(10, forKey: "historyLimit")
 // The screen on CI is narrow, and the buttons that appear on a to-do would cover all of it.
 defaults.set(["history": 1.2, "favorites": 0.6, "todos": 1.5, "notes": 0.9], forKey: "columnWeights")
+defaults.set([isEnglish ? "en" : "zh-Hans"], forKey: "AppleLanguages")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
 func launch() {
