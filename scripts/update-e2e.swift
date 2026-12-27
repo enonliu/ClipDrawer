@@ -109,6 +109,14 @@ if expected == "updated" {
     guard running().count == 1 else { fail("the new version did not keep running") }
     shoot("done")
     guard UserDefaults(suiteName: bundleID)!.integer(forKey: "historyLimit") == 200 else { fail("the settings are gone") }
+    // Set in Info.plist, and only macOS itself passes it on. docs/memory.md tells why it matters.
+    let ps = Process(), output = Pipe()
+    ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+    ps.arguments = ["-Eww", "-o", "command=", "-p", "\(running()[0].processIdentifier)"]
+    ps.standardOutput = output
+    try? ps.run()
+    let environment = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    guard environment.contains("MallocLargeCache=0") else { fail("the new version was opened without its memory setting") }
     print("ok    updated from \(old ?? "?") to \(detail), and the settings are still there")
 } else {
     // Whatever Sparkle says, it must not offer to install and the app must stay as it is.
