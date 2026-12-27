@@ -1,5 +1,5 @@
 import CoreGraphics
-import Darwin
+import Foundation
 
 /// Where the windows of other apps are, so that a click can select one. Only frames are read: no titles, no pictures.
 enum ScreenWindows {
