@@ -63,15 +63,14 @@ public struct RootView: View {
     @ViewBuilder private func content(_ column: Column) -> some View {
         switch column {
         case .history: HistoryColumn(model: model, drawer: drawer)
-        case .favorites: FavoritesColumn(model: model, drawer: drawer).traySurface().padding(.horizontal, 6)
+        case .favorites: FavoritesColumn(model: model, drawer: drawer)
         case .todos: TodoColumn(model: model, drawer: drawer)
         case .notes: NotesColumn(model: model, drawer: drawer)
         }
     }
 
     private func divider(_ left: Column, _ right: Column, perPoint: Double) -> some View {
-        // The favorites tray has its own edge, so only its neighbors need a line between them.
-        (left == .favorites || right == .favorites ? Color.clear : DS.Palette.line).frame(width: 1).padding(.top, DS.Space.s)
+        DS.Palette.line.frame(width: 1).padding(.top, DS.Space.s)
             .overlay {
                 Color.clear.frame(width: 9).contentShape(Rectangle())
                     .pointerStyle(.columnResize)
