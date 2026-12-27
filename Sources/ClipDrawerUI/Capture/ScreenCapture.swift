@@ -17,24 +17,34 @@ enum ScreenCapture {
     }
 
     /// Everything visible on a screen, without the pointer.
-    static func picture(of screen: NSScreen, in content: SCShareableContent) async throws -> CGImage {
+    static func picture(of screen: NSScreen, in content: SCShareableContent) async throws -> ScreenPicture {
         guard let display = content.displays.first(where: { $0.displayID == displayID(screen) }) else {
             throw CocoaError(.featureUnsupported)
         }
-        return try await picture(SCContentFilter(display: display, excludingWindows: []),
-                                 of: CGRect(origin: .zero, size: screen.frame.size), scale: screen.backingScaleFactor)
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let wanted = configuration(CGRect(origin: .zero, size: screen.frame.size), scale: screen.backingScaleFactor)
+        let sample = try await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: wanted)
+        if let picture = ScreenPicture(sample) { return picture }
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: wanted)
+        guard let picture = ScreenPicture(image) else { throw CocoaError(.featureUnsupported) }
+        return picture
     }
 
     /// `area` is in points from the top left corner of the screen.
     static func picture(_ filter: SCContentFilter, of area: CGRect, scale: CGFloat) async throws -> CGImage {
+        try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration(area, scale: scale))
+    }
+
+    private static func configuration(_ area: CGRect, scale: CGFloat) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = area
         configuration.width = Int((area.width * scale).rounded())
         configuration.height = Int((area.height * scale).rounded())
         configuration.showsCursor = false
         configuration.captureResolution = .best
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.colorSpaceName = CGColorSpace.sRGB
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        return configuration
     }
 
     /// A screen as it is without ClipDrawer's own windows.

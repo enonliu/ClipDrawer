@@ -32,6 +32,7 @@ final class CaptureController {
         let screen: NSScreen
         let panel: CapturePanel
         let session: CaptureSession
+        let backdrop: PictureView
     }
 
     private struct Scrolling {
@@ -83,7 +84,7 @@ final class CaptureController {
             defer { isStarting = false }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                var pictures: [(NSScreen, CGImage)] = []
+                var pictures: [(NSScreen, ScreenPicture)] = []
                 for screen in NSScreen.screens where content.displays.contains(where: { $0.displayID == ScreenCapture.displayID(screen) }) {
                     pictures.append((screen, try await ScreenCapture.picture(of: screen, in: content)))
                 }
@@ -96,13 +97,15 @@ final class CaptureController {
         }
     }
 
-    func show(_ pictures: [(NSScreen, CGImage)]) {
-        for (screen, image) in pictures {
+    func show(_ pictures: [(NSScreen, ScreenPicture)]) {
+        for (screen, picture) in pictures {
+            guard let image = picture.image() else { continue }
             let session = CaptureSession(image: image, bounds: screen.frame.size)
             let panel = CapturePanel()
             let host = NSHostingView(rootView: CaptureView(session: session))
             host.sizingOptions = []
-            panel.contentView = host
+            let backdrop = PictureView(picture, content: host)
+            panel.contentView = backdrop
             panel.setFrame(screen.frame, display: true)
             panel.onEscape = { [weak self] in self?.end() }
             panel.onReturn = { [weak self, weak session] in
@@ -116,7 +119,7 @@ final class CaptureController {
             session.perform = { [weak self, weak session] action in
                 if let session { self?.perform(action, session) }
             }
-            covers.append(Cover(screen: screen, panel: panel, session: session))
+            covers.append(Cover(screen: screen, panel: panel, session: session, backdrop: backdrop))
             panel.orderFrontRegardless()
         }
         let mouse = NSEvent.mouseLocation
@@ -129,7 +132,10 @@ final class CaptureController {
             cover.panel.orderOut(nil)
             // The frozen picture of the screen, up to 60 MB, goes with the views.
             // Later, because this may be called from one of its buttons.
-            DispatchQueue.main.async { cover.panel.contentView = nil }
+            DispatchQueue.main.async {
+                cover.backdrop.picture = nil
+                cover.panel.contentView = nil
+            }
         }
         covers = []
         FreedMemory.returnSoon()
@@ -148,6 +154,7 @@ final class CaptureController {
             end()
             // After `end` has let go of the views, so that their copies of the screen are gone before this makes another.
             DispatchQueue.main.async { [self] in
+                CATransaction.flush()
                 guard let payload = picture(session) else { return explainNoPicture() }
                 if action == .done { model.addScreenshot(payload); return }
                 // On screen it stays as sharp as the original. Copied or saved it has the chosen size.
@@ -215,7 +222,7 @@ final class CaptureController {
     }
 
     private func share(_ png: Data, from cover: Cover) {
-        guard let view = cover.panel.contentView else { return }
+        let view = cover.backdrop.content
         do {
             let sharing = try Sharing(png) { [weak self] in self?.end() }
             self.sharing = sharing
@@ -242,8 +249,8 @@ final class CaptureController {
         bar.setFrame(Self.onScreen(CGRect(origin: origin, size: ScrollCaptureBar.size).insetBy(dx: -14, dy: -14), screen), display: true)
 
         // The page below becomes live: it gets the scrolling, the clicks and the keyboard.
+        releasePictures()
         for cover in covers {
-            cover.session.isScrolling = true
             cover.panel.ignoresMouseEvents = true
             cover.panel.acceptsKeyboard = false
             cover.panel.orderOut(nil)
@@ -257,6 +264,15 @@ final class CaptureController {
             if filter == nil { filter = try await ScreenCapture.filterWithoutOurWindows(for: screen) }
             return try await ScreenCapture.picture(filter!, of: selection, scale: scale)
         }
+    }
+
+    /// The covers stay, but only dim what is live below them.
+    func releasePictures() {
+        for cover in covers {
+            cover.session.startScrolling()
+            cover.backdrop.picture = nil
+        }
+        FreedMemory.returnSoon()
     }
 
     private func endScrolling(_ action: CaptureSession.Action) {

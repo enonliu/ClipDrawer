@@ -29,8 +29,21 @@ struct Mark: Equatable {
         return CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
+    /// What it covers, or a little more. `cell` is the size of a mosaic cell.
+    func extent(cell: CGFloat) -> CGRect {
+        switch tool {
+        case .rect, .oval, .pen: return rect.insetBy(dx: -size, dy: -size)
+        // The head reaches beyond the line.
+        case .arrow: return rect.insetBy(dx: -size * 6, dy: -size * 6)
+        case .mosaic: return rect.insetBy(dx: -cell, dy: -cell)
+        case .text:
+            let area = (text as NSString).size(withAttributes: Self.textAttributes(size: size, color: color))
+            return CGRect(origin: start, size: area).insetBy(dx: -size * 0.4, dy: -size * 0.2)
+        }
+    }
+
     /// Draws into a context whose origin is the top left corner of the image.
-    func draw(in context: CGContext, mosaic: Mosaic) {
+    func draw(in context: CGContext, mosaic: Mosaic?) {
         context.saveGState()
         defer { context.restoreGState() }
         context.setStrokeColor(color.cgColor)
@@ -73,7 +86,7 @@ struct Mark: Equatable {
             }
             (text as NSString).draw(at: start, withAttributes: attributes)
             NSGraphicsContext.restoreGraphicsState()
-        case .mosaic: mosaic.draw(over: rect, in: context)
+        case .mosaic: mosaic?.draw(over: rect, in: context)
         }
     }
 
@@ -98,8 +111,7 @@ struct Mosaic {
     private let size: CGSize
 
     /// `image` may be a smaller version of a picture of `size`.
-    init(_ image: CGImage, size: CGSize, cell: CGFloat? = nil) {
-        let cell = cell ?? max(16, (max(size.width, size.height) / 60).rounded())
+    init(_ image: CGImage, size: CGSize, cell: CGFloat) {
         let columns = Int((size.width / cell).rounded(.up)), rows = Int((size.height / cell).rounded(.up))
         var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
         pixels.withUnsafeMutableBytes { buffer in
@@ -197,11 +209,14 @@ public final class AnnotationSession: ObservableObject {
     /// The history entry the image comes from. A screenshot has none.
     let item: ClipItem?
     /// What is shown. For a copied picture this is a smaller version; `original` has all of it.
-    let image: CGImage
+    /// nil once a long screenshot has begun, which needs no frozen picture.
+    private(set) var image: CGImage?
     private let original: Images.Compressed?
     /// In pixels of the full picture. Marks use the same measure.
     let size: CGSize
-    let mosaic: Mosaic
+    private let mosaicCell: CGFloat
+    /// Made when the first mark needs it.
+    private var madeMosaic: Mosaic?
     private let dpi: Double?
 
     @Published private(set) var marks: [Mark] = []
@@ -226,7 +241,7 @@ public final class AnnotationSession: ObservableObject {
         self.image = image
         self.original = original
         size = original.size
-        mosaic = Mosaic(image, size: size)
+        mosaicCell = max(16, (max(size.width, size.height) / 60).rounded())
         dpi = original.dpi
     }
 
@@ -236,8 +251,21 @@ public final class AnnotationSession: ObservableObject {
         self.image = image
         original = nil
         size = CGSize(width: image.width, height: image.height)
-        mosaic = Mosaic(image, size: size, cell: (10 * scale).rounded())
+        mosaicCell = (10 * scale).rounded()
         dpi = 72 * scale
+    }
+
+    private var mosaic: Mosaic? {
+        if madeMosaic == nil, let image { madeMosaic = Mosaic(image, size: size, cell: mosaicCell) }
+        return madeMosaic
+    }
+
+    func releaseImage() { image = nil }
+
+    func extent(of mark: Mark) -> CGRect { mark.extent(cell: mosaicCell) }
+
+    func draw(_ mark: Mark, in context: CGContext) {
+        mark.draw(in: context, mosaic: mark.tool == .mosaic ? mosaic : nil)
     }
 
     /// `scale` is image pixels per point on screen, so marks look the same size on any image.
@@ -302,14 +330,15 @@ public final class AnnotationSession: ObservableObject {
     }
 
     /// Mosaics first: they hide the image, never the marks made on it.
-    static func draw(_ marks: [Mark], mosaic: Mosaic, in context: CGContext) {
-        for mark in marks where mark.tool == .mosaic { mark.draw(in: context, mosaic: mosaic) }
-        for mark in marks where mark.tool != .mosaic { mark.draw(in: context, mosaic: mosaic) }
+    static func inDrawingOrder(_ marks: [Mark]) -> [(offset: Int, element: Mark)] {
+        let all = Array(marks.enumerated())
+        return all.filter { $0.element.tool == .mosaic } + all.filter { $0.element.tool != .mosaic }
     }
 
     /// The image with its marks, or only the part of it inside `crop`, in image pixels.
     /// `reduction` is how many image pixels become one, in each direction.
     func export(crop: CGRect? = nil, reducedBy reduction: CGFloat = 1) -> ClipPayload? {
+        guard let image else { return nil }
         let area = crop ?? CGRect(origin: .zero, size: size)
         let dpi = dpi.map { $0 / reduction }
         // A plain part of the screen needs no second copy of its pixels.
@@ -328,7 +357,7 @@ public final class AnnotationSession: ObservableObject {
         context.draw(full, in: CGRect(origin: CGPoint(x: -area.minX, y: area.maxY - size.height), size: size))
         context.translateBy(x: -area.minX, y: area.maxY)
         context.scaleBy(x: 1, y: -1)
-        Self.draw(marks, mosaic: mosaic, in: context)
+        for (_, mark) in Self.inDrawingOrder(marks) { draw(mark, in: context) }
         return context.makeImage().flatMap { Images.payload(from: $0, dpi: dpi) }
     }
 }

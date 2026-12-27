@@ -12,13 +12,13 @@ final class PinnedImage {
 
     /// `frame` is in screen coordinates.
     static func show(_ png: Data, frame: NSRect, copy: @escaping () -> Void, save: @escaping () -> Void) {
-        guard let image = NSImage(data: png) else { return }
-        let pin = PinnedImage(image, frame: frame, copy: copy, save: save)
+        guard let picture = autoreleasepool(invoking: { ScreenPicture(png: png) }) else { return }
+        let pin = PinnedImage(picture, frame: frame, copy: copy, save: save)
         open.append(pin)
         pin.panel.orderFrontRegardless()
     }
 
-    private init(_ image: NSImage, frame: NSRect, copy: @escaping () -> Void, save: @escaping () -> Void) {
+    private init(_ picture: ScreenPicture, frame: NSRect, copy: @escaping () -> Void, save: @escaping () -> Void) {
         panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -27,25 +27,29 @@ final class PinnedImage {
         panel.hasShadow = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.contentView = NSHostingView(rootView: PinnedImageView(image: image, copy: copy, save: save) { [weak self] in self?.close() })
+        let host = NSHostingView(rootView: PinnedImageView(copy: copy, save: save) { [weak self] in self?.close() })
+        host.sizingOptions = []
+        panel.contentView = PictureView(picture, content: host)
         panel.setFrame(frame, display: true)
     }
 
     private func close() {
         panel.orderOut(nil)
         Self.open.removeAll { $0 === self }
+        // Later, because this may be called from its button.
+        DispatchQueue.main.async { [panel] in panel.contentView = nil }
+        FreedMemory.returnSoon()
     }
 }
 
 private struct PinnedImageView: View {
-    let image: NSImage
     let copy: () -> Void
     let save: () -> Void
     let close: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Image(nsImage: image).resizable()
+        Color.clear.contentShape(Rectangle())
             .gesture(WindowDragGesture())
             // The first drag moves it too, whichever app is in use.
             .allowsWindowActivationEvents(true)

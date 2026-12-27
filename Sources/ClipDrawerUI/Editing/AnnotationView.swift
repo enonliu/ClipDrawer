@@ -137,7 +137,7 @@ struct AnnotationView: View {
         let fit = max(min(available.width / image.width, available.height / image.height, 2), 0.0001)
         let shown = CGSize(width: max(image.width * fit, 1), height: max(image.height * fit, 1))
         return ZStack(alignment: .topLeading) {
-            Image(decorative: session.image, scale: 1).resizable().interpolation(.high)
+            if let image = session.image { Image(decorative: image, scale: 1).resizable().interpolation(.high) }
             AnnotationCanvas(session: session, fit: fit, area: CGRect(origin: .zero, size: shown))
         }
         .frame(width: shown.width, height: shown.height)
@@ -191,18 +191,8 @@ struct AnnotationCanvas: View {
         return ZStack(alignment: .topLeading) {
             Color.clear
             let marks = session.marks + [session.drawing].compactMap { $0 }
-            // Takes up to 45 MB on a large Retina screen, so only as large as needed and only when needed.
-            if !marks.isEmpty {
-                Canvas { context, _ in
-                    context.withCGContext { cg in
-                        cg.translateBy(x: -area.minX, y: -area.minY)
-                        cg.scaleBy(x: fit, y: fit)
-                        AnnotationSession.draw(marks, mosaic: session.mosaic, in: cg)
-                    }
-                }
-                .frame(width: area.width, height: area.height).clipped()
-                .offset(x: area.minX, y: area.minY)
-            }
+            // One canvas over everything would take 45 MB or more on a large Retina screen, even for a single arrow.
+            ForEach(AnnotationSession.inDrawingOrder(marks), id: \.offset) { drawn($0.element) }
             if let typing = session.typing { textField(typing) }
         }
         .contentShape(Path(area.insetBy(dx: margin, dy: margin)))
@@ -223,6 +213,24 @@ struct AnnotationCanvas: View {
                 }
             })
         .accessibilityLabel("图片画布")
+    }
+
+    /// A canvas just large enough for one mark.
+    @ViewBuilder
+    private func drawn(_ mark: Mark) -> some View {
+        let extent = session.extent(of: mark).applying(CGAffineTransform(scaleX: fit, y: fit)).integral
+        let part = extent.intersection(area)
+        if !part.isEmpty {
+            Canvas { context, _ in
+                context.withCGContext { cg in
+                    cg.translateBy(x: -part.minX, y: -part.minY)
+                    cg.scaleBy(x: fit, y: fit)
+                    session.draw(mark, in: cg)
+                }
+            }
+            .frame(width: part.width, height: part.height)
+            .offset(x: part.minX, y: part.minY)
+        }
     }
 
     private func textField(_ typing: Mark) -> some View {

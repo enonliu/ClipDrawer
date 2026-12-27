@@ -5,6 +5,8 @@ import AppKit
 import ClipDrawerUI
 
 let budget = 200.0
+/// Once a screenshot is over.
+let restingBudget = 50.0
 
 /// What Activity Monitor shows as "Memory", in MB.
 func footprint() -> Double {
@@ -58,8 +60,9 @@ func measure() async throws -> Bool {
     var passed = true
 
     func pause(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
-    func report(_ step: String) {
-        let settled = footprint(), highest = peak.take(), ok = highest <= budget
+    func report(_ step: String, isOver: Bool = false) {
+        let settled = footprint(), highest = peak.take()
+        let ok = highest <= budget && (!isOver || settled <= restingBudget)
         print(String(format: "%@  %@: settled %.1f MB, peak %.1f MB", ok ? "ok  " : "FAIL", step, settled, highest))
         passed = passed && ok
     }
@@ -81,7 +84,7 @@ func measure() async throws -> Bool {
     report("marked")
     rehearsal.finish()
     await pause(4)
-    report("finished")
+    report("finished", isOver: true)
 
     for single in [false, true] {
         rehearsal.cover()
@@ -95,7 +98,7 @@ func measure() async throws -> Bool {
         report(single ? "pinned, 1x" : "pinned")
         rehearsal.closePins()
         await pause(3)
-        report("pin closed")
+        report("pin closed", isOver: true)
     }
 
     for single in [false, true] {
@@ -105,10 +108,10 @@ func measure() async throws -> Bool {
         if single { rehearsal.useSingleScale() }
         let size = await rehearsal.scroll(steps: 25)
         await pause(4)
-        report("long screenshot, \(Int(size.width)) x \(Int(size.height))")
+        report("long screenshot, \(Int(size.width)) x \(Int(size.height))", isOver: true)
         if size.height < 2000 { print("FAIL  the long screenshot was not joined"); passed = false }
     }
-    print(passed ? "All within \(Int(budget)) MB." : "Over budget or incomplete.")
+    print(passed ? "All within \(Int(budget)) MB, and \(Int(restingBudget)) MB afterwards." : "Over budget or incomplete.")
     return passed
 }
 

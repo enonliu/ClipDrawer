@@ -99,7 +99,6 @@ final class CaptureSession: ObservableObject {
         case nothing
     }
 
-    let image: CGImage
     /// The screen in points.
     let bounds: CGSize
     let scale: CGFloat
@@ -107,11 +106,12 @@ final class CaptureSession: ObservableObject {
     /// nil while the selection itself is dragged around.
     @Published private(set) var tool: Mark.Tool?
     /// The page under the selection is live and being scrolled.
-    @Published var isScrolling = false
+    @Published private(set) var isScrolling = false
     @Published private(set) var isDragging = false
     /// Saves a Retina screen with one pixel per point instead of two. Every screenshot starts sharp.
     @Published var isSingleScale = false
-    private(set) lazy var annotation = AnnotationSession(screen: image, scale: scale)
+    /// Also holds the frozen picture of the screen.
+    let annotation: AnnotationSession
     private var dragging: Dragging?
 
     /// Called when a selection starts here, so that other screens drop theirs.
@@ -119,9 +119,9 @@ final class CaptureSession: ObservableObject {
     var perform: (Action) -> Void = { _ in }
 
     init(image: CGImage, bounds: CGSize) {
-        self.image = image
         self.bounds = bounds
         scale = CGFloat(image.width) / bounds.width
+        annotation = AnnotationSession(screen: image, scale: scale)
     }
 
     /// How many pixels of the screen become one in the picture.
@@ -133,7 +133,7 @@ final class CaptureSession: ObservableObject {
         return CGSize(width: size.width / reduction, height: size.height / reduction)
     }
 
-    /// In pixels of `image`, of which a Retina screen has two per point.
+    /// In pixels of the frozen picture, of which a Retina screen has two per point.
     var selectionInPixels: CGRect? {
         selection.map {
             CGRect(x: ($0.minX * scale).rounded(), y: ($0.minY * scale).rounded(),
@@ -187,4 +187,10 @@ final class CaptureSession: ObservableObject {
     }
 
     func undo() { annotation.undo() }
+
+    /// From now on the live page counts, so the frozen picture is let go.
+    func startScrolling() {
+        isScrolling = true
+        annotation.releaseImage()
+    }
 }

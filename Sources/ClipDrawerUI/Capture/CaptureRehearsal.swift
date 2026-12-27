@@ -49,12 +49,12 @@ package final class CaptureRehearsal {
         let scale = screen.backingScaleFactor
         let width = Int(1000 * scale), height = Int(800 * scale), step = Int(300 * scale)
         session.select(CGRect(x: 100, y: 100, width: 1000, height: 800))
-        for cover in controller.covers { cover.session.isScrolling = true }
+        controller.releasePictures()
         let capture = ScrollCapture(scale: scale, reduction: session.reduction)
         var taken = 0
         capture.start {
             defer { taken += 1 }
-            guard let picture = Self.page(width: width, height: height, from: min(taken, steps) * step) else {
+            guard let picture = Self.page(width: width, height: height, from: min(taken, steps) * step)?.image() else {
                 throw CocoaError(.featureUnsupported)
             }
             return picture
@@ -68,10 +68,11 @@ package final class CaptureRehearsal {
     }
 
     /// Part of an endless page of numbered lines, starting `from` pixels down.
-    private static func page(width: Int, height: Int, from: Int) -> CGImage? {
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    private static func page(width: Int, height: Int, from: Int) -> ScreenPicture? {
+        ScreenPicture(width: width, height: height) { draw(in: $0, width: width, height: height, from: from) }
+    }
+
+    private static func draw(in context: CGContext, width: Int, height: Int, from: Int) {
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         context.translateBy(x: 0, y: CGFloat(height))
@@ -87,6 +88,5 @@ package final class CaptureRehearsal {
             "Line \(number), \(number * 7919 % 1000), the quick brown fox jumps over the lazy dog".draw(
                 at: NSPoint(x: 260, y: y + 10), withAttributes: [.font: NSFont.systemFont(ofSize: 30)])
         }
-        return context.makeImage()
     }
 }
