@@ -15,7 +15,7 @@ func samplePNG(_ color: NSColor, _ label: String) -> Data {
 }
 
 @MainActor
-func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = false, to url: URL) throws {
+func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = false, tip: String? = nil, to url: URL) throws {
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                           backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
@@ -30,6 +30,22 @@ func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = fals
         window.orderOut(nil)
         // A view left alive would keep following the model and take the shared text editor away from the next one.
         window.contentView = nil
+    }
+    if let tip {
+        // The tip is a window of its own, so look at that part of the screen.
+        window.level = .statusBar
+        TipPreview.show(tip, in: window)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        defer { TipPreview.hide() }
+        guard let frame = TipPreview.frame else { throw CocoaError(.featureUnsupported) }
+        let area = frame.insetBy(dx: -150, dy: -60).intersection(window.frame.insetBy(dx: 24, dy: 24))
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        let top = NSScreen.screens[0].frame.maxY - area.maxY
+        capture.arguments = ["-x", "-R", "\(area.minX),\(top),\(area.width),\(area.height)", url.path]
+        try capture.run()
+        capture.waitUntilExit()
+        return
     }
     if onScreen {
         // The text view adapts copied colors to the dark theme itself, so look at the real result.
@@ -106,6 +122,10 @@ func main() throws {
     let root = RootView(model: model, settings: settings, drawer: drawer)
     try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark,
                to: output.appendingPathComponent("hover.png"))
+    for (name, tip) in [("history", "编辑"), ("favorite", "取消收藏"), ("todo", "以后"), ("notes", "新建笔记")] {
+        try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark, tip: tip,
+                   to: output.appendingPathComponent("tip-\(name).png"))
+    }
     if let report = model.todos.first(where: { $0.title == "看一下新的显示器" }) { model.setDone(report, true) }
     try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
     if let step = model.undoable { model.dismissUndo(step.id) }

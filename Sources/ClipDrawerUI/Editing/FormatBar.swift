@@ -52,7 +52,7 @@ struct FormatBar: View {
             Circle().fill(shown).frame(width: 14, height: 14).frame(width: width, height: 30).contentShape(Rectangle())
         }
         .buttonStyle(.plain).focusable(false)
-        .help("文字颜色：\(name)").accessibilityLabel("文字颜色：\(name)")
+        .tip("文字颜色：\(name)").accessibilityLabel("文字颜色：\(name)")
     }
 
     private var linkForm: some View {
@@ -95,6 +95,6 @@ private struct FormatButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).focusable(false)
-        .help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+        .tip(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
     }
 }

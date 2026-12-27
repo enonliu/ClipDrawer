@@ -25,7 +25,7 @@ struct HistoryColumn: View {
                     Menu("清空历史") { Button("确认清空（收藏不受影响）", role: .destructive) { model.clearHistory() } }
                         .disabled(model.history.isEmpty)
                 } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("更多")
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tip("更多").accessibilityLabel("更多")
             }
             .padding(.leading, 22).padding(.trailing, DS.Space.m)
             ScrollViewReader { scroll in
