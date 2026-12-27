@@ -20,7 +20,12 @@ struct CaptureView: View {
                 frame(selection)
                 if !session.isScrolling && !session.isDragging { toolbar(selection) }
             } else if !session.isScrolling {
-                Text("拖动选择截图区域，按 Esc 取消")
+                if let window = session.highlighted {
+                    Rectangle().strokeBorder(Self.frameColor, lineWidth: 3)
+                        .frame(width: window.width, height: window.height).offset(x: window.minX, y: window.minY)
+                        .allowsHitTesting(false)
+                }
+                Text("点一下选中窗口，拖动选择区域，按 Esc 取消")
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
                     .padding(.horizontal, 14).frame(height: 32)
                     .background(.black.opacity(0.65), in: Capsule())
@@ -35,7 +40,7 @@ struct CaptureView: View {
 
     /// Plain rectangles around the selection. One shape with a hole would need a bitmap of the whole screen.
     private var dimming: some View {
-        let hole = session.selection ?? .zero, all = session.bounds
+        let hole = session.selection ?? session.highlighted ?? .zero, all = session.bounds
         func part(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> some View {
             Color.black.opacity(0.45).frame(width: max(width, 0), height: max(height, 0)).offset(x: x, y: y)
         }
@@ -234,6 +239,22 @@ extension View {
 
 /// The screenshot interface on a made-up screen, for the interface snapshots.
 public enum CapturePreview {
+    /// Before anything is selected, with the mouse at `pointer`.
+    @MainActor
+    public static func view(screen: CGImage, size: CGSize, windows: [CGRect], pointer: CGPoint) -> some View {
+        let session = CaptureSession(image: screen, bounds: size, windows: windows)
+        session.point(at: pointer)
+        return over(screen, size, session)
+    }
+
+    @MainActor
+    private static func over(_ screen: CGImage, _ size: CGSize, _ session: CaptureSession) -> some View {
+        ZStack(alignment: .topLeading) {
+            Image(decorative: screen, scale: 1).resizable().frame(width: size.width, height: size.height)
+            CaptureView(session: session)
+        }
+    }
+
     @MainActor
     public static func view(screen: CGImage, size: CGSize, selection: CGRect, drawing: Bool, text: Bool = false) -> some View {
         let session = CaptureSession(image: screen, bounds: size)
@@ -243,9 +264,6 @@ public enum CapturePreview {
             session.annotation.fillsText = text
             session.annotation.addSamples()
         }
-        return ZStack(alignment: .topLeading) {
-            Image(decorative: screen, scale: 1).resizable().frame(width: size.width, height: size.height)
-            CaptureView(session: session)
-        }
+        return over(screen, size, session)
     }
 }

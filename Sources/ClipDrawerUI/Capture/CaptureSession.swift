@@ -102,7 +102,11 @@ final class CaptureSession: ObservableObject {
     /// The screen in points.
     let bounds: CGSize
     let scale: CGFloat
+    /// Front to back, in the same measure as the selection.
+    let windows: [CGRect]
     @Published private(set) var selection: CGRect?
+    /// The window under the mouse, which a click would select.
+    @Published private(set) var highlighted: CGRect?
     /// nil while the selection itself is dragged around.
     @Published private(set) var tool: Mark.Tool?
     /// The page under the selection is live and being scrolled.
@@ -113,15 +117,19 @@ final class CaptureSession: ObservableObject {
     /// Also holds the frozen picture of the screen.
     let annotation: AnnotationSession
     private var dragging: Dragging?
+    private var hasMoved = false
+    private static let clickReach: CGFloat = 4
 
     /// Called when a selection starts here, so that other screens drop theirs.
     var onSelect: () -> Void = {}
     var perform: (Action) -> Void = { _ in }
 
-    init(image: CGImage, bounds: CGSize) {
+    /// `picture` is where the memory of `image` comes from, if it has one.
+    init(image: CGImage, picture: ScreenPicture? = nil, bounds: CGSize, windows: [CGRect] = []) {
         self.bounds = bounds
+        self.windows = windows
         scale = CGFloat(image.width) / bounds.width
-        annotation = AnnotationSession(screen: image, scale: scale)
+        annotation = AnnotationSession(screen: image, picture: picture, scale: scale)
     }
 
     /// How many pixels of the screen become one in the picture.
@@ -141,6 +149,15 @@ final class CaptureSession: ObservableObject {
         }
     }
 
+    /// The frontmost window there. Windows behind it can be chosen where they show.
+    func window(at point: CGPoint) -> CGRect? { windows.first { $0.contains(point) } }
+
+    /// The mouse moved without a button pressed, or left the screen.
+    func point(at point: CGPoint?) {
+        let window = selection == nil && !isScrolling ? point.flatMap { self.window(at: $0) } : nil
+        if window != highlighted { highlighted = window }
+    }
+
     func drag(from start: CGPoint, to point: CGPoint) {
         if dragging == nil {
             isDragging = true
@@ -157,6 +174,10 @@ final class CaptureSession: ObservableObject {
         }
         switch dragging {
         case .new(let start):
+            // Until the mouse has moved a little this may be a click.
+            guard hasMoved || max(abs(point.x - start.x), abs(point.y - start.y)) >= Self.clickReach else { return }
+            hasMoved = true
+            highlighted = nil
             select(Selection.between(Selection.clamped(start, in: bounds), Selection.clamped(point, in: bounds)))
         case .move(let rect, let start):
             select(Selection.moved(rect, by: CGSize(width: point.x - start.x, height: point.y - start.y), in: bounds))
@@ -166,9 +187,15 @@ final class CaptureSession: ObservableObject {
     }
 
     func endDrag() {
+        if case .new(let start) = dragging, !hasMoved {
+            // A click selects the window there, or the whole screen on the desktop.
+            highlighted = nil
+            select(window(at: start) ?? CGRect(origin: .zero, size: bounds))
+        }
         dragging = nil
+        hasMoved = false
         isDragging = false
-        // A plain click chooses nothing.
+        // Too thin to be meant.
         if let selection, selection.width < 4 || selection.height < 4 { deselect() }
     }
 

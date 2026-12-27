@@ -88,6 +88,17 @@ func measure() async throws -> Bool {
     await pause(4)
     report("finished", isOver: true)
 
+    rehearsal.cover()
+    await pause(0.5)
+    rehearsal.selectWindow()
+    await pause(1)
+    report("window selected")
+    rehearsal.mark()
+    await pause(0.5)
+    rehearsal.finish()
+    await pause(4)
+    report("window finished", isOver: true)
+
     for single in [false, true] {
         rehearsal.cover()
         await pause(0.5)

@@ -87,9 +87,33 @@ final class ScreenPicture {
     }
 }
 
+extension ScreenPicture {
+    /// A copy of one part, to draw on. Drawing the image into a context would first copy all of the screen.
+    func copy(of area: CGRect) -> CGContext? {
+        let x = Int(area.minX), y = Int(area.minY), columns = Int(area.width), rows = Int(area.height)
+        guard x >= 0, y >= 0, columns > 0, rows > 0, x + columns <= width, y + rows <= height,
+              let context = CGContext(data: nil, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
+                                          | CGBitmapInfo.byteOrder32Little.rawValue),
+              let target = context.data else { return nil }
+        IOSurfaceLock(surface, .readOnly, nil)
+        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        let source = IOSurfaceGetBaseAddress(surface), stride = IOSurfaceGetBytesPerRow(surface)
+        for row in 0..<rows {
+            memcpy(target + row * context.bytesPerRow, source + (y + row) * stride + x * 4, columns * 4)
+        }
+        return context
+    }
+}
+
 /// Shows a picture behind `content`, straight from its own memory.
 final class PictureView: NSView {
     let content: NSView
+    /// Where the mouse is, in points from the top left corner, or nil once it has left. Views in SwiftUI may not
+    /// be told on a screen without the keyboard.
+    var onPointer: ((CGPoint?) -> Void)? { didSet { track() } }
+    private var tracking: NSTrackingArea?
     var picture: ScreenPicture? { didSet { layer?.contents = picture?.surface } }
 
     init(_ picture: ScreenPicture, content: NSView) {
@@ -108,4 +132,23 @@ final class PictureView: NSView {
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() { layer?.contents = picture?.surface }
+
+    private func track() {
+        if let tracking { removeTrackingArea(tracking) }
+        tracking = nil
+        guard onPointer != nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    private func report(_ event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        onPointer?(CGPoint(x: point.x, y: bounds.height - point.y))
+    }
+
+    override func mouseMoved(with event: NSEvent) { report(event) }
+    override func mouseEntered(with event: NSEvent) { report(event) }
+    override func mouseExited(with event: NSEvent) { onPointer?(nil) }
 }

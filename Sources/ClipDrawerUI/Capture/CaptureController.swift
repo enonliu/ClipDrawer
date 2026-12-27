@@ -28,6 +28,14 @@ final class CapturePanel: DrawerPanel {
 /// Runs a screenshot from the shortcut to the finished picture.
 @MainActor
 final class CaptureController {
+    /// A screen at one moment.
+    struct Shot {
+        let screen: NSScreen
+        let picture: ScreenPicture
+        /// Front to back, in points from the screen's top left corner.
+        let windows: [CGRect]
+    }
+
     struct Cover {
         let screen: NSScreen
         let panel: CapturePanel
@@ -84,27 +92,32 @@ final class CaptureController {
             defer { isStarting = false }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                var pictures: [(NSScreen, ScreenPicture)] = []
+                var shots: [Shot] = []
                 for screen in NSScreen.screens where content.displays.contains(where: { $0.displayID == ScreenCapture.displayID(screen) }) {
-                    pictures.append((screen, try await ScreenCapture.picture(of: screen, in: content)))
+                    // Right before its picture, so that the two agree.
+                    let windows = ScreenWindows.selectable(ScreenWindows.current(),
+                                                           on: CGDisplayBounds(ScreenCapture.displayID(screen) ?? CGMainDisplayID()))
+                    shots.append(Shot(screen: screen, picture: try await ScreenCapture.picture(of: screen, in: content), windows: windows))
                 }
                 // After the pictures, so that the drawer itself can be in them.
                 closeDrawer()
-                show(pictures)
+                show(shots)
             } catch {
                 explain("截图失败", error.localizedDescription)
             }
         }
     }
 
-    func show(_ pictures: [(NSScreen, ScreenPicture)]) {
-        for (screen, picture) in pictures {
-            guard let image = picture.image() else { continue }
-            let session = CaptureSession(image: image, bounds: screen.frame.size)
+    func show(_ shots: [Shot]) {
+        for shot in shots {
+            let screen = shot.screen
+            guard let image = shot.picture.image() else { continue }
+            let session = CaptureSession(image: image, picture: shot.picture, bounds: screen.frame.size, windows: shot.windows)
             let panel = CapturePanel()
             let host = NSHostingView(rootView: CaptureView(session: session))
             host.sizingOptions = []
-            let backdrop = PictureView(picture, content: host)
+            let backdrop = PictureView(shot.picture, content: host)
+            backdrop.onPointer = { [weak session] in session?.point(at: $0) }
             panel.contentView = backdrop
             panel.setFrame(screen.frame, display: true)
             panel.onEscape = { [weak self] in self?.end() }
@@ -123,7 +136,13 @@ final class CaptureController {
             panel.orderFrontRegardless()
         }
         let mouse = NSEvent.mouseLocation
-        (covers.first { NSMouseInRect(mouse, $0.screen.frame, false) } ?? covers.first)?.panel.makeKey()
+        guard let cover = covers.first(where: { NSMouseInRect(mouse, $0.screen.frame, false) }) else {
+            covers.first?.panel.makeKey()
+            return
+        }
+        cover.panel.makeKey()
+        // Before the mouse moves for the first time.
+        cover.session.point(at: CGPoint(x: mouse.x - cover.screen.frame.minX, y: cover.screen.frame.maxY - mouse.y))
     }
 
     private func end() {

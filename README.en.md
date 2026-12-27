@@ -13,7 +13,7 @@ Needs a Mac with Apple silicon and macOS 15 or later. **The interface is in Chin
 - **Favorites**: star the texts and pictures you use often, then copy them or drag them into other apps.
 - **To-dos**: jot something down and sort it into inbox, today, waiting or later.
 - **Notes**: each note is a plain text file and keeps exactly what you type. `--` and straight quotes stay as they are.
-- **Screenshots**: press ⌘⇧A, select an area, add boxes, arrows, text or a mosaic, and press Return to copy. You can also scroll a page into one long picture, or pin a screenshot to the screen.
+- **Screenshots**: press ⌘⇧A, click a window or drag over an area, add boxes, arrows, text or a mosaic, and press Return to copy. You can also scroll a page into one long picture, or pin a screenshot to the screen.
 - **Sync**: notes, to-dos and favorites can live in iCloud Drive and follow you to your other Macs.
 
 ![Boxes, arrows and a mosaic drawn on a screenshot](docs/images/capture.png)
