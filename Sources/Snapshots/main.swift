@@ -15,19 +15,13 @@ func samplePNG(_ color: NSColor, _ label: String) -> Data {
 }
 
 @MainActor
-func render(_ view: some View, size: NSSize, theme: Theme, pointer: NSPoint? = nil, onScreen: Bool = false, to url: URL) throws {
+func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = false, to url: URL) throws {
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                           backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
     let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
     window.contentView = host
     window.orderFrontRegardless()
-    if let pointer {
-        // Hover looks need a real pointer. `pointer` is measured from the view's top left corner,
-        // and Core Graphics measures from the top left of the main screen.
-        let top = NSScreen.screens[0].frame.maxY - window.frame.maxY
-        CGWarpMouseCursorPosition(CGPoint(x: window.frame.minX + pointer.x, y: top + pointer.y))
-    }
     let end = Date().addingTimeInterval(1.5)
     while Date() < end {
         if let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(event) }
@@ -110,11 +104,8 @@ func main() throws {
                    to: output.appendingPathComponent("drawer-\(theme.rawValue).png"))
     }
     let root = RootView(model: model, settings: settings, drawer: drawer)
-    for (name, point) in [("history", NSPoint(x: 260, y: 82)), ("favorite", NSPoint(x: 560, y: 74)),
-                          ("todo", NSPoint(x: 940, y: 214))] {
-        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, pointer: point,
-                   to: output.appendingPathComponent("hover-\(name).png"))
-    }
+    try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark,
+               to: output.appendingPathComponent("hover.png"))
     if let report = model.todos.first(where: { $0.title == "看一下新的显示器" }) { model.setDone(report, true) }
     try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
     if let step = model.undoable { model.dismissUndo(step.id) }

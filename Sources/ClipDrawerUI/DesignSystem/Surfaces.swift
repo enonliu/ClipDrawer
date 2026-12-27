@@ -24,13 +24,28 @@ struct ColumnHeader<Accessory: View>: View {
     }
 }
 
+private struct ShowsHoverKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Draws every row as if the pointer were over it, to review that look without moving the mouse.
+    public var showsHover: Bool {
+        get { self[ShowsHoverKey.self] }
+        set { self[ShowsHoverKey.self] = newValue }
+    }
+}
+
 /// Highlights a row under the pointer and tells its content whether it is hovered.
 struct HoverRow<Content: View>: View {
     var minHeight: CGFloat
     var radius: CGFloat = DS.Radius.row
     @ViewBuilder let content: (Bool) -> Content
 
-    @State private var isHovered = false
+    @State private var hasPointer = false
+    @Environment(\.showsHover) private var showsHover
+
+    private var isHovered: Bool { hasPointer || showsHover }
 
     var body: some View {
         content(isHovered)
@@ -40,7 +55,7 @@ struct HoverRow<Content: View>: View {
                 in: RoundedRectangle(cornerRadius: radius, style: .continuous)
             )
             .contentShape(Rectangle())
-            .onHover { isHovered = $0 }
+            .onHover { hasPointer = $0 }
             .animation(DS.Motion.hover, value: isHovered)
     }
 }
