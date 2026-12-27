@@ -3,7 +3,7 @@
 # With TEST=1 builds dist-test/ClipDrawer Test.app instead, which has its own data and settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.2.0}"
+VERSION="${VERSION:-0.3.0}"
 BUILD="${BUILD:-1}"
 if [ -n "${TEST:-}" ]; then OUT=dist-test NAME="ClipDrawer Test" ID=com.enonliu.clipdrawer.test
 else OUT=dist NAME=ClipDrawer ID=com.enonliu.clipdrawer; fi
