@@ -77,6 +77,19 @@ func press(_ title: String, within seconds: Double) {
     if result != .success { print("      pressing \(title) returned \(result.rawValue)") }
 }
 
+/// Picks from the pop-up button that shows `current`.
+func choose(_ item: String, insteadOf current: String) {
+    func find(_ title: String, _ role: String) -> AXUIElement? {
+        elements().first { $0.1 == title && attribute($0.0, kAXRoleAttribute) as? String == role }?.0
+    }
+    var popUp: AXUIElement?, choice: AXUIElement?
+    guard wait(15, until: { popUp = find(current, kAXPopUpButtonRole); return popUp != nil }), let popUp else { fail("nothing shows \(current)") }
+    // While the menu is open this may time out, although it worked.
+    AXUIElementPerformAction(popUp, kAXPressAction as CFString)
+    guard wait(10, until: { choice = find(item, kAXMenuItemRole); return choice != nil }), let choice else { fail("no choice \(item)") }
+    AXUIElementPerformAction(choice, kAXPressAction as CFString)
+}
+
 func version() -> String? {
     NSDictionary(contentsOf: appURL.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String
 }
@@ -126,6 +139,14 @@ if expected == "updated" {
     let environment = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     guard environment.contains("MallocLargeCache=0") else { fail("the new version was opened without its memory setting") }
     print("ok    updated from \(old ?? "?") to \(detail), and the settings are still there")
+
+    // The other language, chosen in the settings, shows at once.
+    let (system, other, button) = isEnglish ? ("Same as System", "简体中文", "检查更新…") : ("跟随系统", "English", "Check for Updates…")
+    open()
+    choose(other, insteadOf: system)
+    guard wait(10, until: { elements().contains { $0.1 == button } }) else { fail("the settings did not change to \(other)") }
+    shoot("language")
+    print("ok    changed the language to \(other)")
 } else {
     // Whatever Sparkle says, it must not offer to install and the app must stay as it is.
     let refusal = wait(30) { elements().contains { $0.1.contains("错误") || $0.1.contains("签名") || $0.1.contains("验证") } }
