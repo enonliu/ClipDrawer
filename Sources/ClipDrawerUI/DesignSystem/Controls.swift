@@ -1,3 +1,4 @@
+import ClipDrawerCore
 import SwiftUI
 
 /// A borderless icon button that fills in on hover.
@@ -75,7 +76,7 @@ struct SearchField: View {
                         .foregroundStyle(DS.Palette.secondaryText)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("清除搜索")
+                .accessibilityLabel(L("清除搜索", "Clear search"))
             }
         }
         .padding(.horizontal, 10)
@@ -107,7 +108,7 @@ struct StarIcon<Icon: View>: View {
     let toggle: () -> Void
     @ViewBuilder let icon: Icon
 
-    private var label: String { isStarred ? "取消收藏" : "收藏" }
+    private var label: String { isStarred ? L("取消收藏", "Remove from Favorites") : L("收藏", "Add to Favorites") }
 
     var body: some View {
         ZStack {

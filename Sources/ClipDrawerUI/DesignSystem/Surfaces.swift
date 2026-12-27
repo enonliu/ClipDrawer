@@ -1,3 +1,4 @@
+import ClipDrawerCore
 import SwiftUI
 
 struct ColumnHeader<Accessory: View>: View {
@@ -99,7 +100,7 @@ struct Toast: View {
             Text(message).font(DS.Typeface.body)
             if let undo {
                 Button(action: undo) {
-                    Text("撤销")
+                    Text(L("撤销", "Undo"))
                         .font(DS.Typeface.bodyStrong)
                         .padding(.horizontal, DS.Space.m)
                         .frame(height: 26)

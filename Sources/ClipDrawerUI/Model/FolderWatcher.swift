@@ -1,3 +1,4 @@
+import ClipDrawerCore
 import CoreServices
 import Foundation
 
@@ -43,7 +44,7 @@ enum SyncConflicts {
             guard let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: file), !versions.isEmpty else { continue }
             let base = file.deletingPathExtension().lastPathComponent
             for version in versions {
-                let copy = folder.appendingPathComponent("\(base) (冲突 \(UUID().uuidString.prefix(4))).\(file.pathExtension)")
+                let copy = folder.appendingPathComponent(L("\(base) (冲突 \(UUID().uuidString.prefix(4))).\(file.pathExtension)", "\(base) (conflict \(UUID().uuidString.prefix(4))).\(file.pathExtension)"))
                 do {
                     try version.replaceItem(at: copy, options: [])
                     version.isResolved = true

@@ -23,23 +23,23 @@ struct FormatBar: View {
 
     private func buttons(width: CGFloat) -> some View {
         HStack(spacing: width < 30 ? 0 : 2) {
-            FormatButton("bold", "粗体 ⌘B", on: session.isOn(.boldFontMask), width) { session.toggle(.boldFontMask) }
-            FormatButton("italic", "斜体 ⌘I", on: session.isOn(.italicFontMask), width) { session.toggle(.italicFontMask) }
-            FormatButton("underline", "下划线 ⌘U", on: session.isOn(.underlineStyle), width) { session.toggle(.underlineStyle) }
-            FormatButton("strikethrough", "删除线", on: session.isOn(.strikethroughStyle), width) { session.toggle(.strikethroughStyle) }
+            FormatButton("bold", L("粗体 ⌘B", "Bold ⌘B"), on: session.isOn(.boldFontMask), width) { session.toggle(.boldFontMask) }
+            FormatButton("italic", L("斜体 ⌘I", "Italic ⌘I"), on: session.isOn(.italicFontMask), width) { session.toggle(.italicFontMask) }
+            FormatButton("underline", L("下划线 ⌘U", "Underline ⌘U"), on: session.isOn(.underlineStyle), width) { session.toggle(.underlineStyle) }
+            FormatButton("strikethrough", L("删除线", "Strikethrough"), on: session.isOn(.strikethroughStyle), width) { session.toggle(.strikethroughStyle) }
             separator
-            swatch("橙", .orange, DS.Palette.amber, width)
-            swatch("蓝", .blue, Color(red: 0.42, green: 0.63, blue: 0.98), width)
-            swatch("默认", nil, DS.Palette.text, width)
+            swatch(L("橙", "Orange"), .orange, DS.Palette.amber, width)
+            swatch(L("蓝", "Blue"), .blue, Color(red: 0.42, green: 0.63, blue: 0.98), width)
+            swatch(L("默认", "Default"), nil, DS.Palette.text, width)
             separator
-            FormatButton("list.bullet", "列表", on: session.isList, width) { session.toggleList() }
-            FormatButton("link", "链接（先选中文字）", on: !session.link.isEmpty, width) {
+            FormatButton("list.bullet", L("列表", "List"), on: session.isList, width) { session.toggleList() }
+            FormatButton("link", L("链接（先选中文字）", "Link (select text first)"), on: !session.link.isEmpty, width) {
                 address = session.link
                 linking = true
             }
             .disabled(session.view.selectedRange().length == 0)
             .popover(isPresented: $linking, arrowEdge: .bottom) { linkForm }
-            FormatButton("eraser", "清除格式", on: false, width) { session.clearFormatting() }
+            FormatButton("eraser", L("清除格式", "Clear Formatting"), on: false, width) { session.clearFormatting() }
         }
         .fixedSize()
         .padding(.horizontal, width < 30 ? 4 : 10)
@@ -52,14 +52,14 @@ struct FormatBar: View {
             Circle().fill(shown).frame(width: 14, height: 14).frame(width: width, height: 30).contentShape(Rectangle())
         }
         .buttonStyle(.plain).focusable(false)
-        .tip("文字颜色：\(name)").accessibilityLabel("文字颜色：\(name)")
+        .tip(L("文字颜色：\(name)", "Text color: \(name)")).accessibilityLabel(L("文字颜色：\(name)", "Text color: \(name)"))
     }
 
     private var linkForm: some View {
         HStack {
-            TextField("网址", text: $address).textFieldStyle(.roundedBorder).frame(width: 240).onSubmit(applyLink)
-            Button("确定", action: applyLink).disabled(RichTextSession.url(from: address) == nil)
-            if !session.link.isEmpty { Button("移除") { session.setLink(nil); linking = false } }
+            TextField(L("网址", "Web address"), text: $address).textFieldStyle(.roundedBorder).frame(width: 240).onSubmit(applyLink)
+            Button(L("确定", "OK"), action: applyLink).disabled(RichTextSession.url(from: address) == nil)
+            if !session.link.isEmpty { Button(L("移除", "Remove")) { session.setLink(nil); linking = false } }
         }
         .padding(DS.Space.m)
     }

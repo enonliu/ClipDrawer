@@ -1,3 +1,4 @@
+import ClipDrawerCore
 import SwiftUI
 
 struct EmptyHint: View {
@@ -45,31 +46,36 @@ struct AppIcon: View {
 
 /// Dates in the interface language, whatever language macOS runs in.
 enum DateLabel {
-    private static let locale = Locale(identifier: "zh_CN")
-
-    private static let relative: RelativeDateTimeFormatter = {
+    private static let relative = Dictionary(uniqueKeysWithValues: Language.allCases.map { language in
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = locale
+        formatter.locale = language.locale
         formatter.unitsStyle = .full
-        return formatter
-    }()
+        return (language, formatter)
+    })
 
     static func ago(_ date: Date, now: Date) -> String {
-        now.timeIntervalSince(date) < 60 ? "刚刚" : relative.localizedString(for: date, relativeTo: now)
+        if now.timeIntervalSince(date) < 60 { return L("刚刚", "just now") }
+        return relative[.current]!.localizedString(for: date, relativeTo: now)
     }
 
     static func edited(_ date: Date, now: Date) -> String {
-        if now.timeIntervalSince(date) < 60 { return "刚刚编辑" }
+        if now.timeIntervalSince(date) < 60 { return L("刚刚编辑", "Edited just now") }
         let clock = Calendar.current.dateComponents([.hour, .minute], from: date)
         let time = String(format: "%02d:%02d", clock.hour ?? 0, clock.minute ?? 0)
-        let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
-        let year = sameYear ? "" : "\(Calendar.current.component(.year, from: date))年"
-        return "编辑于 \(year)\(day(date)) \(time)"
+        let year = Calendar.current.component(.year, from: date)
+        if Calendar.current.isDate(date, equalTo: now, toGranularity: .year) {
+            return L("编辑于 \(day(date)) \(time)", "Edited \(day(date)), \(time)")
+        }
+        return L("编辑于 \(year)年\(day(date)) \(time)", "Edited \(day(date)), \(year), \(time)")
     }
 
     static func day(_ date: Date) -> String {
-        if Calendar.current.isDateInToday(date) { return "今天" }
-        if Calendar.current.isDateInYesterday(date) { return "昨天" }
-        return date.formatted(.dateTime.month().day().locale(locale))
+        if Calendar.current.isDateInToday(date) { return L("今天", "Today") }
+        if Calendar.current.isDateInYesterday(date) { return L("昨天", "Yesterday") }
+        return monthAndDay(date)
+    }
+
+    static func monthAndDay(_ date: Date) -> String {
+        date.formatted(.dateTime.month().day().locale(Language.current.locale))
     }
 }

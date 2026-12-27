@@ -87,7 +87,17 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
+/// LANGUAGE=en uses the English interface. The names below are the Chinese ones, and this gives those on screen.
+let isEnglish = ProcessInfo.processInfo.environment["LANGUAGE"] == "en"
+let englishNames = [
+    "方框": "Box", "画笔": "Pen", "文字": "Text", "底色": "Fill",
+    "按 1 倍输出": "Save at 1×", "分享": "Share", "保存为文件": "Save to File", "钉在屏幕上": "Pin to Screen",
+    "长截图": "Scrolling screenshot", "完成并复制": "Done and Copy", "截图": "Screenshot",
+]
+func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
+
 func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGRect? {
+    let text = named(text)
     let element = element ?? AXUIElementCreateApplication(app.processIdentifier)
     for name in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute] {
         if let value = attribute(element, name) as? String, value.hasPrefix(text),
@@ -160,6 +170,7 @@ pause(0.5)
 let defaults = UserDefaults(suiteName: bundleID)!
 defaults.removePersistentDomain(forName: bundleID)
 defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
+defaults.set([isEnglish ? "en" : "zh-Hans"], forKey: "AppleLanguages")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
 app.executableURL = binary
@@ -298,7 +309,7 @@ if scale > 1 {
 
 func savedFiles() -> [URL] {
     ((try? FileManager.default.contentsOfDirectory(at: support, includingPropertiesForKeys: nil)) ?? [])
-        .filter { $0.pathExtension == "png" && $0.lastPathComponent.hasPrefix("截图") }
+        .filter { $0.pathExtension == "png" && $0.lastPathComponent.hasPrefix(named("截图")) }
 }
 
 key(0, [.maskCommand, .maskShift])

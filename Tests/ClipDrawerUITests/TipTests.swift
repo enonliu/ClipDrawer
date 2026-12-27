@@ -45,7 +45,12 @@ final class TipTests: XCTestCase {
         }
     }
 
-    func testEveryIconInTheDrawerIsNamed() throws {
+    override func tearDown() async throws { Language.current = .chinese }
+
+    func testEveryIconInTheDrawerIsNamed() throws { try checkDrawer(in: .chinese) }
+    func testEveryIconInTheDrawerIsNamedInEnglish() throws { try checkDrawer(in: .english) }
+
+    private func checkDrawer(in language: Language) throws {
         let support = FileManager.default.temporaryDirectory.appendingPathComponent("clipdrawer-\(UUID().uuidString)")
         let suite = "clipdrawer.tests.\(UUID().uuidString)"
         defer {
@@ -53,6 +58,7 @@ final class TipTests: XCTestCase {
             try? FileManager.default.removeItem(at: support)
         }
         let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+        settings.language = language
         let model = try AppModel(settings: settings, supportDirectory: support,
                                  pasteboard: NSPasteboard(name: .init(suite)))
         let picture = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8, samplesPerPixel: 4,
@@ -68,23 +74,33 @@ final class TipTests: XCTestCase {
         let panel = onScreen(RootView(model: model, settings: settings, drawer: DrawerState(open: true)),
                              size: NSSize(width: 1400, height: 440))
         defer { panel.orderOut(nil) }
-        checkTips(["更多", "收藏", "取消收藏", "编辑", "标注", "转为待办", "删除", "搜索收藏", "搜索待办", "今天", "等待", "以后",
-                   "日期", "新建笔记", "移到废纸篓", "设置"], in: panel)
+        checkTips(language == .chinese
+                  ? ["更多", "收藏", "取消收藏", "编辑", "标注", "转为待办", "删除", "搜索收藏", "搜索待办", "今天", "等待", "以后",
+                     "日期", "新建笔记", "移到废纸篓", "设置"]
+                  : ["More", "Add to Favorites", "Remove from Favorites", "Edit", "Annotate", "Make a To-Do", "Delete", "Search favorites",
+                     "Search to-dos", "Today", "Waiting", "Later", "Date", "New Note", "Move to Trash", "Settings"], in: panel)
 
         model.open(try XCTUnwrap(model.notes.first))
         let text = try XCTUnwrap(model.history.first { $0.kind == .text })
         model.edit(text)
         wait()
-        checkTips(["返回列表", "返回历史（自动保存）", "粗体 ⌘B", "列表", "清除格式", "文字颜色：蓝"], in: panel)
+        checkTips(language == .chinese ? ["返回列表", "返回历史（自动保存）", "粗体 ⌘B", "列表", "清除格式", "文字颜色：蓝"]
+                  : ["Back to the list", "Back to the history (saved automatically)", "Bold ⌘B", "List", "Clear Formatting", "Text color: Blue"],
+                  in: panel)
         model.finishTextEdit()
 
         model.annotate(try XCTUnwrap(model.history.first { $0.kind == .image }))
         wait()
-        checkTips(["返回，不保存", "存为新记录并复制，原图保留"], in: panel)
+        checkTips(language == .chinese ? ["返回，不保存", "存为新记录并复制，原图保留"]
+                  : ["Back without saving", "Save as a new entry and copy it. The original is kept"], in: panel)
         model.cancelAnnotation()
     }
 
-    func testScreenshotButtonsAreNamed() throws {
+    func testScreenshotButtonsAreNamed() throws { try checkScreenshot(in: .chinese) }
+    func testScreenshotButtonsAreNamedInEnglish() throws { try checkScreenshot(in: .english) }
+
+    private func checkScreenshot(in language: Language) throws {
+        Language.current = language
         let size = CGSize(width: 1000, height: 500)
         let screen = CGContext(data: nil, width: 1000, height: 500, bitsPerComponent: 8, bytesPerRow: 0,
                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -92,7 +108,8 @@ final class TipTests: XCTestCase {
         let panel = onScreen(CapturePreview.view(screen: screen, size: size, selection: CGRect(x: 100, y: 60, width: 700, height: 300),
                                                  drawing: true), size: size)
         defer { panel.orderOut(nil) }
-        checkTips(["撤销一步", "保存为文件", "钉在屏幕上", "分享", "取消（Esc）", "完成并复制（回车）"], in: panel)
+        checkTips(language == .chinese ? ["撤销一步", "保存为文件", "钉在屏幕上", "分享", "取消（Esc）", "完成并复制（回车）"]
+                  : ["Undo Last Step", "Save to File", "Pin to Screen", "Share", "Cancel (Esc)", "Done and Copy (Return)"], in: panel)
     }
 
     func testTheTipLeavesWithItsButton() throws {

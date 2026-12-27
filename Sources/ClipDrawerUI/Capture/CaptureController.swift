@@ -76,9 +76,9 @@ final class CaptureController {
         guard let shortcut else { return }
         hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) { [weak self] in self?.begin() }
         if hotKey == nil {
-            model.settings.captureShortcutProblem = "\(shortcut.title) 已被其他应用占用，请换一个。"
+            model.settings.captureShortcutProblem = .takenByAnotherApp
         } else if shortcut.isUsedBySystem {
-            model.settings.captureShortcutProblem = "macOS 自己也在用 \(shortcut.title)，建议换一个。"
+            model.settings.captureShortcutProblem = .usedBySystem
         }
     }
 
@@ -103,7 +103,7 @@ final class CaptureController {
                 closeDrawer()
                 show(shots)
             } catch {
-                explain("截图失败", error.localizedDescription)
+                explain(L("截图失败", "Couldn’t take the screenshot"), error.localizedDescription)
             }
         }
     }
@@ -197,7 +197,9 @@ final class CaptureController {
         session.selectionInPixels.flatMap { session.annotation.export(crop: $0, reducedBy: session.reduction) }
     }
 
-    private func explainNoPicture() { explain("截图失败", "没能生成图片。") }
+    private func explainNoPicture() {
+        explain(L("截图失败", "Couldn’t take the screenshot"), L("没能生成图片。", "The image could not be created."))
+    }
 
     /// Hides the covers while the file dialog is open, and brings them back if it is cancelled.
     private func save(_ png: Data) {
@@ -232,7 +234,7 @@ final class CaptureController {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return "截图 \(format.string(from: date)).png"
+        return L("截图 \(format.string(from: date)).png", "Screenshot \(format.string(from: date)).png")
     }
 
     private func pin(_ payload: ClipPayload, _ shown: Data, at frame: NSRect) {
@@ -249,7 +251,7 @@ final class CaptureController {
             sharing.show(at: NSRect(x: mouse.x - 1, y: mouse.y - 1, width: 2, height: 2), of: view)
         } catch {
             end()
-            explain("分享失败", error.localizedDescription)
+            explain(L("分享失败", "Couldn’t share"), error.localizedDescription)
         }
     }
 
@@ -302,7 +304,7 @@ final class CaptureController {
             // Cancelled with Escape while the picture was being made.
             guard scrolling?.capture === capture else { return }
             end()
-            guard let payload, let png = payload.png else { explain("截图失败", "没能生成图片。"); return }
+            guard let payload, let png = payload.png else { explainNoPicture(); return }
             // Too much work to lose to a cancelled dialog: the picture is also kept in the history.
             if action == .save, Self.saveFile(png) { return }
             model.addScreenshot(payload)
@@ -332,10 +334,10 @@ final class CaptureController {
             return
         }
         let alert = NSAlert()
-        alert.messageText = "截图需要“屏幕录制”权限"
-        alert.informativeText = "请在“系统设置 > 隐私与安全性 > 录屏与系统录音”里打开 ClipDrawer，然后重新打开 ClipDrawer。\n\n如果开关已经是打开的，说明 ClipDrawer 更新过：请选中它，点“−”移除，再重新添加。"
-        alert.addButton(withTitle: "打开系统设置")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L("截图需要“屏幕录制”权限", "Screenshots need permission to record the screen")
+        alert.informativeText = L("请在“系统设置 > 隐私与安全性 > 录屏与系统录音”里打开 ClipDrawer，然后重新打开 ClipDrawer。\n\n如果开关已经是打开的，说明 ClipDrawer 更新过：请选中它，点“−”移除，再重新添加。", "Turn on ClipDrawer in System Settings > Privacy & Security > Screen & System Audio Recording, then reopen ClipDrawer.\n\nIf it is already on, ClipDrawer has been updated: select it, click “−” to remove it, and add it again.")
+        alert.addButton(withTitle: L("打开系统设置", "Open System Settings"))
+        alert.addButton(withTitle: L("取消", "Cancel"))
         NSApp.activate()
         if alert.runModal() == .alertFirstButtonReturn { ScreenCapture.openSystemSettings() }
     }

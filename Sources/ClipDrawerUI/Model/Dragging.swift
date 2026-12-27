@@ -11,7 +11,7 @@ extension UTType {
 extension AppModel {
     func drag(_ favorite: Favorite) -> NSItemProvider {
         switch favorite.kind {
-        case .image: return drag(favorite.id, picture: imageURL(favorite), name: favorite.name.isEmpty ? "图片" : favorite.name)
+        case .image: return drag(favorite.id, picture: imageURL(favorite), name: favorite.name.isEmpty ? L("图片", "Image") : favorite.name)
         case .text:
             func blob(_ ext: String) -> Data? { try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext)) }
             return drag(favorite.id, text: favorite.text ?? "", rtf: blob("rtf"), html: blob("html"))
@@ -23,7 +23,7 @@ extension AppModel {
 
     func drag(_ item: ClipItem) -> NSItemProvider {
         if let url = imageURL(item) {
-            return drag(item.id, picture: url, name: item.kind == .image ? "图片" : url.deletingPathExtension().lastPathComponent)
+            return drag(item.id, picture: url, name: item.kind == .image ? L("图片", "Image") : url.deletingPathExtension().lastPathComponent)
         }
         return drag(item.id, text: storedText(of: item) ?? item.text ?? "", rtf: storedData(of: item, ext: "rtf"),
                     html: storedData(of: item, ext: "html"))
@@ -81,7 +81,7 @@ enum DraggedFiles {
         let place = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let safe = name.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.newlines)).joined(separator: "-")
         let short = String(safe.prefix(60)), ext = file.pathExtension.isEmpty ? "png" : file.pathExtension
-        let copy = place.appendingPathComponent((short.hasPrefix(".") ? "图片\(short)" : short) + ".\(ext)")
+        let copy = place.appendingPathComponent((short.hasPrefix(".") ? L("图片\(short)", "Image\(short)") : short) + ".\(ext)")
         do {
             try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
             // On the same disk this takes neither time nor space.

@@ -19,8 +19,8 @@ struct FavoritesColumn: View {
     var body: some View {
         let texts = items(.text), images = items(.image)
         VStack(spacing: 0) {
-            ColumnHeader(title: "收藏", count: model.favorites.count) {
-                ExpandingSearch(prompt: "搜索收藏", text: $query)
+            ColumnHeader(title: L("收藏", "Favorites"), count: model.favorites.count) {
+                ExpandingSearch(prompt: L("搜索收藏", "Search favorites"), text: $query)
             }
             .padding(.leading, 20).padding(.trailing, DS.Space.m)
             GeometryReader { geometry in
@@ -28,7 +28,7 @@ struct FavoritesColumn: View {
                     ScrollView {
                         LazyVStack(spacing: 2) { ForEach(texts) { row($0) } }
                             .padding(.leading, 10).padding(.trailing, DS.Space.m)
-                        if texts.isEmpty { hint("文字") }
+                        if texts.isEmpty { hint(L("文字", "texts")) }
                     }
                     .frame(height: geometry.size.height * 0.5)
                     DS.Palette.line.frame(height: 1).padding(.horizontal, 20)
@@ -37,7 +37,7 @@ struct FavoritesColumn: View {
                             ForEach(images) { tile($0) }
                         }
                         .padding(.horizontal, 20).padding(.vertical, DS.Space.m)
-                        if images.isEmpty { hint("图片") }
+                        if images.isEmpty { hint(L("图片", "images")) }
                     }
                 }
                 .scrollIndicators(.never)
@@ -47,12 +47,12 @@ struct FavoritesColumn: View {
     }
 
     private func hint(_ kind: String) -> some View {
-        EmptyHint(text: query.isEmpty ? "在历史里点星标，\(kind)会放到这里" : "没有找到")
+        EmptyHint(text: query.isEmpty ? L("在历史里点星标，\(kind)会放到这里", "Star \(kind) in the history to keep them here") : L("没有找到", "Nothing found"))
     }
 
     private func removeButton(_ favorite: Favorite) -> some View {
         ActionCluster {
-            IconButton("star.fill", help: "取消收藏", tint: DS.Palette.amber, size: 24) {
+            IconButton("star.fill", help: L("取消收藏", "Remove from Favorites"), tint: DS.Palette.amber, size: 24) {
                 withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion)) { model.delete(favorite) }
             }
         }
@@ -106,7 +106,7 @@ struct FavoritesColumn: View {
     }
 
     private func nameField(_ favorite: Favorite) -> some View {
-        InlineField(text: favorite.name, prompt: "名称") { name in
+        InlineField(text: favorite.name, prompt: L("名称", "Name")) { name in
             if let name { model.rename(favorite, to: name) }
             renaming = nil
         }
@@ -121,7 +121,7 @@ private struct FavoriteActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onTapGesture { if renaming != favorite.id { model.copy(favorite) } }
-            .accessibilityAction(named: "复制") { model.copy(favorite) }
+            .accessibilityAction(named: L("复制", "Copy")) { model.copy(favorite) }
             .onDrag { model.drag(favorite) }
             .onDrop(of: [.clipDrawerItem], isTargeted: nil) { _ in
                 guard let id = model.dragged, model.favorites.contains(where: { $0.id == id }) else { return false }
@@ -129,10 +129,10 @@ private struct FavoriteActions: ViewModifier {
                 return true
             }
             .contextMenu {
-                Button("复制") { model.copy(favorite) }
-                Button("重命名") { renaming = favorite.id }
+                Button(L("复制", "Copy")) { model.copy(favorite) }
+                Button(L("重命名", "Rename")) { renaming = favorite.id }
                 Divider()
-                Button("取消收藏", role: .destructive) { model.delete(favorite) }
+                Button(L("取消收藏", "Remove from Favorites"), role: .destructive) { model.delete(favorite) }
             }
     }
 }

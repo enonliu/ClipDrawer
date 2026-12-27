@@ -124,7 +124,7 @@ public struct NotesFolder: Sendable {
 
     public func conflictName(_ filename: String) -> String {
         let name = filename as NSString
-        return freeName("\(name.deletingPathExtension) (冲突).\(name.pathExtension)")
+        return freeName(L("\(name.deletingPathExtension) (冲突).\(name.pathExtension)", "\(name.deletingPathExtension) (conflict).\(name.pathExtension)"))
     }
 
     /// Copies notes from another folder and leaves the originals alone. Running it again adds nothing twice.

@@ -1,4 +1,5 @@
 import AppKit
+import ClipDrawerCore
 import SwiftUI
 
 public enum Theme: String, CaseIterable, Identifiable {
@@ -7,9 +8,9 @@ public enum Theme: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .dark: return "深色"
-        case .light: return "浅色"
-        case .system: return "跟随系统"
+        case .dark: return L("深色", "Dark")
+        case .light: return L("浅色", "Light")
+        case .system: return L("跟随系统", "Same as System")
         }
     }
 
@@ -28,9 +29,9 @@ public enum Column: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .history: return "剪贴板历史"
-        case .favorites: return "收藏"
-        case .todos: return "待办"
+        case .history: return L("剪贴板历史", "Clipboard")
+        case .favorites: return L("收藏", "Favorites")
+        case .todos: return L("待办", "To-Dos")
         case .notes: return "Notes"
         }
     }
@@ -48,6 +49,15 @@ public final class AppSettings: ObservableObject {
     @Published public var showsMenuBarIcon: Bool { didSet { defaults.set(showsMenuBarIcon, forKey: "showsMenuBarIcon") } }
     @Published public var historyLimit: Int { didSet { defaults.set(historyLimit, forKey: "historyLimit") } }
     @Published public var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    /// nil follows macOS.
+    @Published public var language: Language? {
+        didSet {
+            defaults.set(language?.rawValue, forKey: "language")
+            // macOS reads this at launch for its own parts, such as file dialogs, and for Sparkle's windows.
+            if let language { defaults.set([language.rawValue], forKey: Self.systemKey) } else { defaults.removeObject(forKey: Self.systemKey) }
+            applyLanguage()
+        }
+    }
     @Published public var hiddenColumns: Set<String> { didSet { defaults.set(Array(hiddenColumns), forKey: "hiddenColumns") } }
     @Published public var columnWeights: [String: Double] { didSet { defaults.set(columnWeights, forKey: "columnWeights") } }
     @Published public var panelHeight: Double { didSet { defaults.set(panelHeight, forKey: "panelHeight") } }
@@ -58,9 +68,14 @@ public final class AppSettings: ObservableObject {
         didSet { defaults.set(captureShortcut.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: "captureShortcut") }
     }
     /// Why the shortcut does not work, if it does not.
-    @Published var captureShortcutProblem: String?
+    @Published var captureShortcutProblem: ShortcutProblem?
     /// The shortcut is off meanwhile, so that pressing the current one can be recorded too.
     @Published var isRecordingShortcut = false
+
+    /// Holds the languages set for this app in System Settings, or else those of the whole Mac.
+    private static let systemKey = "AppleLanguages"
+    /// The language macOS uses for its own parts until the app is opened again.
+    private let languageAtLaunch: Language
 
     public static let historyLimits = [50, 100, 200, 500]
 
@@ -71,13 +86,24 @@ public final class AppSettings: ObservableObject {
         showsMenuBarIcon = defaults.object(forKey: "showsMenuBarIcon") as? Bool ?? true
         historyLimit = defaults.object(forKey: "historyLimit") as? Int ?? 50
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .dark
+        language = defaults.string(forKey: "language").flatMap(Language.init)
+        languageAtLaunch = Self.preferredLanguage(defaults)
         hiddenColumns = Set(defaults.stringArray(forKey: "hiddenColumns") ?? [])
         columnWeights = defaults.dictionary(forKey: "columnWeights") as? [String: Double] ?? [:]
         panelHeight = defaults.object(forKey: "panelHeight") as? Double ?? 480
         dataFolderPath = defaults.string(forKey: "dataFolderPath")
         captureShortcut = defaults.data(forKey: "captureShortcut").map { try? JSONDecoder().decode(Shortcut.self, from: $0) }
             ?? .capture
+        applyLanguage()
     }
+
+    private static func preferredLanguage(_ defaults: UserDefaults) -> Language {
+        .preferred(from: defaults.stringArray(forKey: systemKey) ?? Locale.preferredLanguages)
+    }
+
+    private func applyLanguage() { Language.current = language ?? Self.preferredLanguage(defaults) }
+
+    var needsReopeningForLanguage: Bool { Language.current != languageAtLaunch }
 
     public var visibleColumns: [Column] { Column.allCases.filter { !hiddenColumns.contains($0.rawValue) } }
 

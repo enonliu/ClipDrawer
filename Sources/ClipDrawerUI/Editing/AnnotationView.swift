@@ -1,14 +1,15 @@
+import ClipDrawerCore
 import SwiftUI
 
 extension Mark.Tool {
     var title: String {
         switch self {
-        case .arrow: return "箭头"
-        case .rect: return "方框"
-        case .oval: return "圆圈"
-        case .pen: return "画笔"
-        case .text: return "文字"
-        case .mosaic: return "马赛克"
+        case .arrow: return L("箭头", "Arrow")
+        case .rect: return L("方框", "Box")
+        case .oval: return L("圆圈", "Oval")
+        case .pen: return L("画笔", "Pen")
+        case .text: return L("文字", "Text")
+        case .mosaic: return L("马赛克", "Mosaic")
         }
     }
 
@@ -46,15 +47,15 @@ struct AnnotationView: View {
     private var content: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
-                IconButton("chevron.left", help: "返回，不保存") { model.cancelAnnotation() }
-                Text("标注图片").font(DS.Typeface.title).accessibilityAddTraits(.isHeader)
+                IconButton("chevron.left", help: L("返回，不保存", "Back without saving")) { model.cancelAnnotation() }
+                Text(L("标注图片", "Annotate Image")).font(DS.Typeface.title).accessibilityAddTraits(.isHeader)
                 Spacer()
-                QuietButton(title: "撤销一步") { session.undo() }
+                QuietButton(title: L("撤销一步", "Undo Last Step")) { session.undo() }
                     // While typing, ⌘Z belongs to the text field.
                     .keyboardShortcut(session.typing == nil ? KeyboardShortcut("z") : nil)
                     .disabled(session.marks.isEmpty && session.typing == nil)
-                PrimaryButton(title: "完成") { model.finishAnnotation() }
-                    .tip("存为新记录并复制，原图保留").accessibilityHint("存为新记录并复制，原图保留")
+                PrimaryButton(title: L("完成", "Done")) { model.finishAnnotation() }
+                    .tip(Self.doneHint).accessibilityHint(Self.doneHint)
             }
             .frame(height: DS.Size.header)
             HStack(alignment: .top, spacing: DS.Space.l) {
@@ -65,6 +66,8 @@ struct AnnotationView: View {
         }
         .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.s)
     }
+
+    private static var doneHint: String { L("存为新记录并复制，原图保留", "Save as a new entry and copy it. The original is kept") }
 
     private var tools: some View {
         VStack(spacing: DS.Space.xs) {
@@ -89,7 +92,7 @@ struct AnnotationView: View {
     private var options: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: DS.Space.s) {
-                Text("颜色").font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+                Text(L("颜色", "Color")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 6), count: 3), spacing: 6) {
                     ForEach(AnnotationSession.colors.indices, id: \.self) { index in
                         let option = AnnotationSession.colors[index], on = session.colorIndex == index
@@ -116,7 +119,7 @@ struct AnnotationView: View {
 
     private var widths: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("粗细").font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+            Text(L("粗细", "Thickness")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
             ForEach(AnnotationSession.widths.indices, id: \.self) { index in
                 let option = AnnotationSession.widths[index], on = session.widthIndex == index
                 Button { session.widthIndex = index } label: {
@@ -151,6 +154,8 @@ struct AnnotationView: View {
 struct TextFillButton: View {
     @ObservedObject var session: AnnotationSession
 
+    private static var hint: String { L("给文字加底色，在相近的背景上也看得清", "Put a color behind the text, so it stands out from the image") }
+
     var body: some View {
         let on = session.fillsText
         Button { session.fillsText.toggle() } label: {
@@ -160,7 +165,7 @@ struct TextFillButton: View {
                     .frame(width: 18, height: 18)
                     .background(Color(nsColor: AnnotationSession.fill(behind: session.color)),
                                 in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                Text("底色").font(DS.Typeface.body)
+                Text(L("底色", "Fill")).font(DS.Typeface.body)
             }
             .foregroundStyle(on ? DS.Palette.text : DS.Palette.secondaryText)
             .padding(.horizontal, 7).frame(height: 26)
@@ -169,8 +174,8 @@ struct TextFillButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).fixedSize()
-        .tip("给文字加底色，在相近的背景上也看得清").accessibilityHint("给文字加底色，在相近的背景上也看得清")
-        .accessibilityLabel("底色").accessibilityAddTraits(on ? .isSelected : [])
+        .tip(Self.hint).accessibilityHint(Self.hint)
+        .accessibilityLabel(L("底色", "Fill")).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -212,7 +217,7 @@ struct AnnotationCanvas: View {
                     session.release(scale: scale)
                 }
             })
-        .accessibilityLabel("图片画布")
+        .accessibilityLabel(L("图片画布", "Image canvas"))
     }
 
     /// A canvas just large enough for one mark.
@@ -234,7 +239,7 @@ struct AnnotationCanvas: View {
     }
 
     private func textField(_ typing: Mark) -> some View {
-        TextField("输入后按回车", text: $session.typed)
+        TextField(L("输入后按回车", "Type, then press Return"), text: $session.typed)
             .textFieldStyle(.plain)
             .font(.system(size: typing.size * fit, weight: .bold))
             .foregroundStyle(Color(nsColor: session.color))

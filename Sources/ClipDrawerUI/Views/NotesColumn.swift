@@ -22,14 +22,14 @@ struct NotesColumn: View {
     private var list: some View {
         VStack(spacing: 0) {
             ColumnHeader(title: "Notes") {
-                SearchField(prompt: "搜索笔记", text: $query).frame(maxWidth: 150)
-                IconButton("plus", help: "新建笔记") { model.newNote() }
+                SearchField(prompt: L("搜索笔记", "Search notes"), text: $query).frame(maxWidth: 150)
+                IconButton("plus", help: L("新建笔记", "New Note")) { model.newNote() }
             }
             .padding(.leading, 20).padding(.trailing, DS.Space.m)
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(notes) { row($0) }
-                    if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? "点 + 写第一条笔记" : "没有找到") }
+                    if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? L("点 + 写第一条笔记", "Click + to write your first note") : L("没有找到", "Nothing found")) }
                 }
                 .padding(.leading, 10).padding(.trailing, DS.Space.m)
             }
@@ -40,11 +40,11 @@ struct NotesColumn: View {
     private func editor(_ editor: AppModel.NoteEditor) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: DS.Space.xs) {
-                IconButton("chevron.left", help: "返回列表") { model.closeNote() }
-                Text("自动保存").font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText)
+                IconButton("chevron.left", help: L("返回列表", "Back to the list")) { model.closeNote() }
+                Text(L("自动保存", "Saved automatically")).font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText)
                 Spacer()
-                IconButton("trash", help: "移到废纸篓") { deleteOpenNote() }
-                IconButton("plus", help: "新建笔记") { model.newNote() }
+                IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { deleteOpenNote() }
+                IconButton("plus", help: L("新建笔记", "New Note")) { model.newNote() }
             }
             .padding(.leading, 10).padding(.trailing, DS.Space.m)
             .frame(height: DS.Size.header)
@@ -67,7 +67,7 @@ struct NotesColumn: View {
         return HoverRow(minHeight: 50) { hovering in
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(lines.first ?? "空白笔记").font(DS.Typeface.bodyStrong)
+                    Text(lines.first ?? L("空白笔记", "Empty note")).font(DS.Typeface.bodyStrong)
                     Spacer(minLength: 0)
                     Text(DateLabel.day(note.modified)).font(DS.Typeface.caption)
                         .foregroundStyle(DS.Palette.secondaryText)
@@ -79,14 +79,14 @@ struct NotesColumn: View {
             .padding(.horizontal, 10).padding(.vertical, DS.Space.s)
             .overlay(alignment: .trailing) {
                 if hovering {
-                    ActionCluster { IconButton("trash", help: "移到废纸篓") { model.delete(note) } }
+                    ActionCluster { IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { model.delete(note) } }
                         .padding(.trailing, DS.Space.s)
                 }
             }
         }
         .onTapGesture { model.open(note) }
-        .accessibilityAction(named: "打开") { model.open(note) }
-        .contextMenu { Button("移到废纸篓", role: .destructive) { model.delete(note) } }
+        .accessibilityAction(named: L("打开", "Open")) { model.open(note) }
+        .contextMenu { Button(L("移到废纸篓", "Move to Trash"), role: .destructive) { model.delete(note) } }
     }
 }
 

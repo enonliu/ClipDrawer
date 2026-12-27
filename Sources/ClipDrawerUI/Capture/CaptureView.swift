@@ -1,3 +1,4 @@
+import ClipDrawerCore
 import SwiftUI
 
 /// Lies over the frozen picture of a screen, which `PictureView` shows, and dims it around the selection.
@@ -25,7 +26,7 @@ struct CaptureView: View {
                         .frame(width: window.width, height: window.height).offset(x: window.minX, y: window.minY)
                         .allowsHitTesting(false)
                 }
-                Text("点一下选中窗口，拖动选择区域，按 Esc 取消")
+                Text(L("点一下选中窗口，拖动选择区域，按 Esc 取消", "Click to select a window, drag to select an area, press Esc to cancel"))
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
                     .padding(.horizontal, 14).frame(height: 32)
                     .background(.black.opacity(0.65), in: Capsule())
@@ -62,7 +63,7 @@ struct CaptureView: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { session.drag(from: $0.startLocation, to: $0.location) }
                 .onEnded { _ in session.endDrag() })
-            .accessibilityLabel("截图区域")
+            .accessibilityLabel(L("截图区域", "Screenshot area"))
     }
 
     private var pointerStyle: PointerStyle {
@@ -126,22 +127,22 @@ struct CaptureToolbar: View {
                 CaptureButton(symbol: tool.symbol, help: tool.title, isOn: session.tool == tool) { session.choose(tool) }
             }
             divider
-            CaptureButton(symbol: "arrow.up.and.down.square", help: "长截图：滚动页面，拼成一张") { session.perform(.scroll) }
+            CaptureButton(symbol: "arrow.up.and.down.square", help: L("长截图：滚动页面，拼成一张", "Scrolling screenshot: scroll the page to make one long image")) { session.perform(.scroll) }
             if session.scale > 1 {
-                CaptureButton(label: "1×", help: "按 1 倍输出：图片尺寸减半，清晰度降低", isOn: session.isSingleScale) {
+                CaptureButton(label: "1×", help: L("按 1 倍输出：图片尺寸减半，清晰度降低", "Save at 1×: half the size, less sharp"), isOn: session.isSingleScale) {
                     session.isSingleScale.toggle()
                 }
             }
             divider
-            CaptureButton(symbol: "arrow.uturn.backward", help: "撤销一步") { session.undo() }
+            CaptureButton(symbol: "arrow.uturn.backward", help: L("撤销一步", "Undo Last Step")) { session.undo() }
                 // While typing, ⌘Z belongs to the text field.
                 .keyboardShortcut(annotation.typing == nil ? KeyboardShortcut("z") : nil)
                 .disabled(annotation.marks.isEmpty && annotation.typing == nil)
-            CaptureButton(symbol: "square.and.arrow.down", help: "保存为文件") { session.perform(.save) }
-            CaptureButton(symbol: "pin", help: "钉在屏幕上") { session.perform(.pin) }
-            CaptureButton(symbol: "square.and.arrow.up", help: "分享") { session.perform(.share) }
-            CaptureButton(symbol: "xmark", help: "取消（Esc）", tint: Color(red: 0.94, green: 0.36, blue: 0.34)) { session.perform(.cancel) }
-            CaptureButton(symbol: "checkmark", help: "完成并复制（回车）", tint: CaptureView.frameColor) { session.perform(.done) }
+            CaptureButton(symbol: "square.and.arrow.down", help: L("保存为文件", "Save to File")) { session.perform(.save) }
+            CaptureButton(symbol: "pin", help: L("钉在屏幕上", "Pin to Screen")) { session.perform(.pin) }
+            CaptureButton(symbol: "square.and.arrow.up", help: L("分享", "Share")) { session.perform(.share) }
+            CaptureButton(symbol: "xmark", help: L("取消（Esc）", "Cancel (Esc)"), tint: Color(red: 0.94, green: 0.36, blue: 0.34)) { session.perform(.cancel) }
+            CaptureButton(symbol: "checkmark", help: L("完成并复制（回车）", "Done and Copy (Return)"), tint: CaptureView.frameColor) { session.perform(.done) }
         }
         .padding(.horizontal, 10)
         .frame(width: Self.width(scale: session.scale), height: Self.bar)
@@ -187,7 +188,7 @@ struct CaptureToolbar: View {
                     TextFillButton(session: annotation)
                 }
             } else {
-                Text("拖动选择要遮住的地方").font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
+                Text(L("拖动选择要遮住的地方", "Drag over what to hide")).font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
             }
         }
         .padding(.horizontal, 10).frame(height: Self.options)

@@ -183,10 +183,10 @@ struct Mosaic {
 
 @MainActor
 public final class AnnotationSession: ObservableObject {
-    static let colors: [(name: String, color: NSColor)] = [
-        ("红", rgb(0xE5383B)), ("橙", rgb(0xF28C18)), ("黄", rgb(0xF6D13A)),
-        ("蓝", rgb(0x2E6FE8)), ("黑", rgb(0x1B1C1F)), ("白", rgb(0xFFFFFF)),
-    ]
+    static var colors: [(name: String, color: NSColor)] { [
+        (L("红", "Red"), rgb(0xE5383B)), (L("橙", "Orange"), rgb(0xF28C18)), (L("黄", "Yellow"), rgb(0xF6D13A)),
+        (L("蓝", "Blue"), rgb(0x2E6FE8)), (L("黑", "Black"), rgb(0x1B1C1F)), (L("白", "White"), rgb(0xFFFFFF)),
+    ] }
 
     /// White or near black, whichever makes text of this color easier to read.
     static func fill(behind color: NSColor) -> NSColor {
@@ -203,7 +203,7 @@ public final class AnnotationSession: ObservableObject {
         return NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
     }
 
-    static let widths: [(name: String, points: CGFloat)] = [("细", 2), ("中", 4), ("粗", 7)]
+    static var widths: [(name: String, points: CGFloat)] { [(L("细", "Thin"), 2), (L("中", "Medium"), 4), (L("粗", "Thick"), 7)] }
     static let fontPoints: CGFloat = 22
 
     /// The history entry the image comes from. A screenshot has none.
@@ -326,9 +326,9 @@ public final class AnnotationSession: ObservableObject {
         add(.rect, CGPoint(x: w * 0.6, y: h * 0.1), CGPoint(x: w * 0.9, y: h * 0.35))
         add(.oval, CGPoint(x: w * 0.6, y: h * 0.65), CGPoint(x: w * 0.9, y: h * 0.9))
         add(.arrow, CGPoint(x: w * 0.4, y: h * 0.8), CGPoint(x: w * 0.58, y: h * 0.3))
-        add(.text, CGPoint(x: w * 0.1, y: h * 0.08), .zero, size: h * 0.1, text: "这里下降")
+        add(.text, CGPoint(x: w * 0.1, y: h * 0.08), .zero, size: h * 0.1, text: L("这里下降", "Drops here"))
         marks.append(Mark(tool: .text, start: CGPoint(x: w * 0.32, y: h * 0.45), end: .zero, color: color, size: h * 0.06,
-                          text: "加了底色", fill: Self.fill(behind: color)))
+                          text: L("加了底色", "With a fill"), fill: Self.fill(behind: color)))
         var line = Mark(tool: .pen, start: .zero, end: .zero, color: color, size: 4)
         line.path = stride(from: 0.0, through: 1, by: 0.02).map { CGPoint(x: w * (0.1 + 0.25 * $0), y: h * (0.82 + 0.06 * sin($0 * 12))) }
         marks.append(line)

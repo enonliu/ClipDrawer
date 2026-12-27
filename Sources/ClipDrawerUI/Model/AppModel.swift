@@ -73,7 +73,7 @@ public final class AppModel: ObservableObject {
         } catch {
             // For example an external disk that is not connected: stay usable and say so.
             folder = try DataFolder(root: localFolder)
-            errorMessage = "打不开存储文件夹 \(root.path)，暂时使用本机文件夹。"
+            errorMessage = L("打不开存储文件夹 \(root.path)，暂时使用本机文件夹。", "Couldn’t open the storage folder \(root.path). Using the folder on this Mac for now.")
         }
         history = historyStore.items
         // A synced folder may first have to download its files, so `start` reads that one in the background.
@@ -97,7 +97,7 @@ public final class AppModel: ObservableObject {
     }
 
     private func attempt(_ what: String, _ action: () throws -> Void) {
-        do { try action() } catch { errorMessage = "\(what)失败：\(error.localizedDescription)" }
+        do { try action() } catch { errorMessage = L("\(what)失败：\(error.localizedDescription)", "Couldn’t \(what): \(error.localizedDescription)") }
     }
 
     public func undo() {
@@ -170,7 +170,7 @@ public final class AppModel: ObservableObject {
     // MARK: History
 
     public func record(_ payload: ClipPayload) {
-        attempt("记录剪贴板") { try historyStore.add(payload) }
+        attempt(L("记录剪贴板", "record the clipboard")) { try historyStore.add(payload) }
         history = historyStore.items
         if payload.kind == .image || (payload.text?.utf8.count ?? 0) > 100_000 { FreedMemory.returnSoon() }
     }
@@ -180,7 +180,7 @@ public final class AppModel: ObservableObject {
         guard let png = payload.png else { return }
         var payload = payload
         payload.sourceBundleID = "com.enonliu.clipdrawer"
-        payload.sourceName = "截图"
+        payload.sourceName = L("截图", "Screenshot")
         record(payload)
         copyNewest(or: png)
     }
@@ -215,37 +215,37 @@ public final class AppModel: ObservableObject {
         switch item.kind {
         case .text:
             guard let text = historyStore.text(of: item) else {
-                errorMessage = "找不到这段文字的文件。"
+                errorMessage = L("找不到这段文字的文件。", "The file with this text is missing.")
                 return
             }
             PasteboardWriter.write(text: text, rtf: historyStore.data(item.id, ext: "rtf"),
                                    html: historyStore.data(item.id, ext: "html"), to: pasteboard)
         case .image:
             guard let png = historyStore.data(item.id, ext: "png") else {
-                errorMessage = "找不到这张图片的文件。"
+                errorMessage = L("找不到这张图片的文件。", "The file with this image is missing.")
                 return
             }
             PasteboardWriter.write(png: png, to: pasteboard)
         case .files:
             guard item.paths.contains(where: { FileManager.default.fileExists(atPath: $0) }) else {
-                errorMessage = item.paths.count > 1 ? "这些文件已被移走或删除。" : "这个文件已被移走或删除。"
+                errorMessage = item.paths.count > 1 ? L("这些文件已被移走或删除。", "These files have been moved or deleted.") : L("这个文件已被移走或删除。", "This file has been moved or deleted.")
                 return
             }
             PasteboardWriter.write(paths: item.paths, to: pasteboard)
         }
-        attempt("更新历史") { try historyStore.touch(item.id) }
+        attempt(L("更新历史", "update the history")) { try historyStore.touch(item.id) }
         history = historyStore.items
         closeDrawer()
     }
 
     public func delete(_ item: ClipItem) {
-        attempt("删除") {
+        attempt(L("删除", "delete it")) {
             let removed = historyStore.snapshot(item.id)
             try historyStore.remove(item.id)
             guard let removed else { return }
-            offerUndo("已删除") { [weak self] in
+            offerUndo(L("已删除", "Deleted")) { [weak self] in
                 guard let self else { return }
-                self.attempt("撤销") { try self.historyStore.restore(removed) }
+                self.attempt(L("撤销", "undo that")) { try self.historyStore.restore(removed) }
                 self.history = self.historyStore.items
             }
         }
@@ -253,12 +253,12 @@ public final class AppModel: ObservableObject {
     }
 
     public func clearHistory() {
-        attempt("清空历史") { try historyStore.removeAll() }
+        attempt(L("清空历史", "clear the history")) { try historyStore.removeAll() }
         history = historyStore.items
     }
 
     public func applyHistoryLimit() {
-        attempt("调整历史条数") { try historyStore.setLimit(settings.historyLimit) }
+        attempt(L("调整历史条数", "change the history size")) { try historyStore.setLimit(settings.historyLimit) }
         history = historyStore.items
     }
 
@@ -280,7 +280,7 @@ public final class AppModel: ObservableObject {
         finishTextEdit()
         guard item.kind == .text else { return }
         guard let text = historyStore.text(of: item) else {
-            errorMessage = "找不到这段文字的文件。"
+            errorMessage = L("找不到这段文字的文件。", "The file with this text is missing.")
             return
         }
         textEdit = TextEditSession(item: item, content: RichText.load(
@@ -307,12 +307,12 @@ public final class AppModel: ObservableObject {
     public func restoreOriginalText() {
         guard let session = textEdit else { return }
         let edited = session.content, id = session.itemID
-        attempt("恢复原文") { try historyStore.restoreOriginal(id) }
+        attempt(L("恢复原文", "restore the original")) { try historyStore.restoreOriginal(id) }
         history = historyStore.items
         textEdit = nil
         guard let item = history.first(where: { $0.id == id }) else { return }
         edit(item)
-        offerUndo("已恢复原文") { [weak self] in
+        offerUndo(L("已恢复原文", "Original restored")) { [weak self] in
             guard let self else { return }
             self.store(edited, for: id)
             guard self.textEdit?.itemID == id, let item = self.history.first(where: { $0.id == id }) else { return }
@@ -322,14 +322,14 @@ public final class AppModel: ObservableObject {
     }
 
     private func store(_ content: RichText.Content, for id: UUID) {
-        attempt("保存编辑") { try historyStore.edit(id, text: content.text, rtf: content.rtf, html: content.html) }
+        attempt(L("保存编辑", "save the edit")) { try historyStore.edit(id, text: content.text, rtf: content.rtf, html: content.html) }
         history = historyStore.items
     }
 
     public func annotate(_ item: ClipItem) {
         guard let url = imageURL(item), let session = AnnotationSession(
             item: item, url: url, maxHeight: max(settings.panelHeight, 480) * 2) else {
-            errorMessage = "打不开这张图片。"
+            errorMessage = L("打不开这张图片。", "Couldn’t open this image.")
             return
         }
         annotation = session
@@ -339,7 +339,7 @@ public final class AppModel: ObservableObject {
         guard let session = annotation else { return }
         annotation = nil
         if !session.marks.isEmpty {
-            offerUndo("已放弃标注") { [weak self] in self?.annotation = session }
+            offerUndo(L("已放弃标注", "Annotations discarded")) { [weak self] in self?.annotation = session }
         }
     }
 
@@ -349,7 +349,7 @@ public final class AppModel: ObservableObject {
         session.commitText()
         guard !session.marks.isEmpty else { annotation = nil; return }
         guard var payload = session.export() else {
-            errorMessage = "生成标注图片失败。"
+            errorMessage = L("生成标注图片失败。", "Couldn’t create the annotated image.")
             return
         }
         payload.sourceBundleID = session.item?.sourceBundleID
@@ -358,9 +358,9 @@ public final class AppModel: ObservableObject {
         copyNewest(or: payload.png!)
         annotation = nil
         guard let added = history.first else { return }
-        offerUndo("已存为新记录，并已复制") { [weak self] in
+        offerUndo(L("已存为新记录，并已复制", "Saved as a new entry and copied")) { [weak self] in
             guard let self else { return }
-            self.attempt("撤销") { try self.historyStore.remove(added.id) }
+            self.attempt(L("撤销", "undo that")) { try self.historyStore.remove(added.id) }
             self.history = self.historyStore.items
             self.annotation = session
         }
@@ -387,7 +387,7 @@ public final class AppModel: ObservableObject {
             deleteFavorites(existing)
             return
         }
-        attempt("收藏") {
+        attempt(L("收藏", "add it to Favorites")) {
             let order = Ordering.position(before: nil, in: favorites, moving: nil)
             var blobs: [String: Data] = [:]
             var favorite = Favorite(kind: .text, text: historyStore.text(of: item), order: order, fingerprint: item.fingerprint)
@@ -406,7 +406,7 @@ public final class AppModel: ObservableObject {
             }
             try folder.favorites.write(favorite, blobs: blobs)
             changed { favorites.append(favorite) }
-            offerUndo("已收藏") { [weak self] in self?.remove(favorite) }
+            offerUndo(L("已收藏", "Added to Favorites")) { [weak self] in self?.remove(favorite) }
         }
     }
 
@@ -417,7 +417,7 @@ public final class AppModel: ObservableObject {
             PasteboardWriter.write(text: favorite.text ?? "", rtf: blob("rtf"), html: blob("html"), to: pasteboard)
         case .image:
             guard let png = blob("png") else {
-                errorMessage = "这张图片还没有从 iCloud 下载完成，请稍后再试。"
+                errorMessage = L("这张图片还没有从 iCloud 下载完成，请稍后再试。", "This image is still downloading from iCloud. Try again later.")
                 return
             }
             PasteboardWriter.write(png: png, to: pasteboard)
@@ -453,9 +453,9 @@ public final class AppModel: ObservableObject {
             if remove(favorite) { removed.append((favorite, blobs)) }
         }
         guard !removed.isEmpty else { return }
-        offerUndo("已取消收藏") { [weak self] in
+        offerUndo(L("已取消收藏", "Removed from Favorites")) { [weak self] in
             guard let self else { return }
-            self.attempt("撤销") {
+            self.attempt(L("撤销", "undo that")) {
                 for (favorite, blobs) in removed {
                     try self.folder.favorites.write(favorite, blobs: blobs)
                     self.changed { self.favorites = (self.favorites + [favorite]).sorted(by: Ordering.precedes) }
@@ -467,7 +467,7 @@ public final class AppModel: ObservableObject {
     @discardableResult
     private func remove(_ favorite: Favorite) -> Bool {
         var removed = false
-        attempt("移除收藏") {
+        attempt(L("移除收藏", "remove the favorite")) {
             try folder.favorites.delete(favorite.id, using: Self.trash)
             changed { favorites.removeAll { $0.id == favorite.id } }
             removed = true
@@ -476,7 +476,7 @@ public final class AppModel: ObservableObject {
     }
 
     private func updateFavorite(_ id: UUID, _ change: (inout Favorite) -> Void) {
-        attempt("保存收藏") {
+        attempt(L("保存收藏", "save the favorite")) {
             guard let updated = try folder.favorites.update(id, change) else { return }
             changed {
                 favorites = favorites.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes)
@@ -501,7 +501,7 @@ public final class AppModel: ObservableObject {
         let title = Todo.title(from: text)
         guard !title.isEmpty else { return nil }
         var added: Todo?
-        attempt("添加待办") {
+        attempt(L("添加待办", "add the to-do")) {
             let todo = Todo(title: title, group: group, order: Ordering.position(before: nil, in: todos, moving: nil))
             try folder.todos.write(todo)
             changed { todos.append(todo) }
@@ -512,12 +512,12 @@ public final class AppModel: ObservableObject {
 
     public func addTodo(from item: ClipItem) {
         guard let text = item.text, let todo = addTodo(text) else { return }
-        offerUndo("已转为待办") { [weak self] in self?.remove([todo]) }
+        offerUndo(L("已转为待办", "To-do added")) { [weak self] in self?.remove([todo]) }
     }
 
     public func setDone(_ todo: Todo, _ done: Bool) {
         updateTodo(todo.id) { $0.doneAt = done ? Date() : nil }
-        if done { offerUndo("已完成") { [weak self] in self?.updateTodo(todo.id) { $0.doneAt = nil } } }
+        if done { offerUndo(L("已完成", "Done")) { [weak self] in self?.updateTodo(todo.id) { $0.doneAt = nil } } }
     }
 
     public func rename(_ todo: Todo, to text: String) {
@@ -546,9 +546,9 @@ public final class AppModel: ObservableObject {
     private func deleteTodos(_ list: [Todo]) {
         let removed = remove(list)
         guard !removed.isEmpty else { return }
-        offerUndo("已删除") { [weak self] in
+        offerUndo(L("已删除", "Deleted")) { [weak self] in
             guard let self else { return }
-            self.attempt("撤销") {
+            self.attempt(L("撤销", "undo that")) {
                 for todo in removed {
                     try self.folder.todos.write(todo)
                     self.changed { self.todos = (self.todos + [todo]).sorted(by: Ordering.precedes) }
@@ -560,7 +560,7 @@ public final class AppModel: ObservableObject {
     @discardableResult
     private func remove(_ list: [Todo]) -> [Todo] {
         var removed: [Todo] = []
-        attempt("删除待办") {
+        attempt(L("删除待办", "delete the to-do")) {
             for todo in list {
                 try folder.todos.delete(todo.id) { try FileManager.default.removeItem(at: $0) }
                 changed { todos.removeAll { $0.id == todo.id } }
@@ -571,7 +571,7 @@ public final class AppModel: ObservableObject {
     }
 
     private func updateTodo(_ id: UUID, _ change: (inout Todo) -> Void) {
-        attempt("保存待办") {
+        attempt(L("保存待办", "save the to-do")) {
             guard let updated = try folder.todos.update(id, change) else { return }
             changed { todos = todos.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes) }
         }
@@ -590,7 +590,7 @@ public final class AppModel: ObservableObject {
         closeNote()
         // Still open when it could not be saved: opening another would lose what was typed.
         guard editor == nil else { return }
-        attempt("新建笔记") {
+        attempt(L("新建笔记", "create a note")) {
             let note = try folder.notes.create()
             changed { notes.insert(note, at: 0) }
             open(note)
@@ -616,12 +616,12 @@ public final class AppModel: ObservableObject {
     public func saveNote() {
         NSObject.cancelPreviousPerformRequests(withTarget: saver)
         guard let current = editor, !current.isSaved else { return }
-        attempt("保存笔记") {
+        attempt(L("保存笔记", "save the note")) {
             var filename = current.filename
             if case .conflict(let copy) = try folder.notes.save(
                 filename, text: current.text, format: current.format, base: current.saved) {
                 filename = copy
-                errorMessage = "这条笔记同时在另一台 Mac 上改过，两个版本都已保留。"
+                errorMessage = L("这条笔记同时在另一台 Mac 上改过，两个版本都已保留。", "This note was also changed on another Mac. Both versions were kept.")
             }
             let note = Note(filename: filename, text: current.text, format: current.format, modified: Date())
             editor = NoteEditor(note)
@@ -641,7 +641,7 @@ public final class AppModel: ObservableObject {
     }
 
     public func delete(_ note: Note) {
-        attempt("删除笔记") {
+        attempt(L("删除笔记", "delete the note")) {
             let notesFolder = folder.notes
             let file = notesFolder.url.appendingPathComponent(note.filename)
             if note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -650,9 +650,9 @@ public final class AppModel: ObservableObject {
                 var trashed: NSURL?
                 try FileManager.default.trashItem(at: file, resultingItemURL: &trashed)
                 if let trashed = trashed as URL? {
-                    offerUndo("已移到废纸篓") { [weak self] in
+                    offerUndo(L("已移到废纸篓", "Moved to Trash")) { [weak self] in
                         guard let self else { return }
-                        self.attempt("撤销") {
+                        self.attempt(L("撤销", "undo that")) {
                             try FileManager.default.moveItem(at: trashed, to: file)
                             try notesFolder.write(note.format, of: note.filename, text: note.text)
                             self.changed { self.notes.insert(note, at: 0) }
@@ -669,7 +669,7 @@ public final class AppModel: ObservableObject {
 
     public func importNotes(from source: URL) -> Int? {
         var count: Int?
-        attempt("导入笔记") { count = try folder.notes.importNotes(from: source) }
+        attempt(L("导入笔记", "import the notes")) { count = try folder.notes.importNotes(from: source) }
         generation += 1
         reload()
         return count
@@ -712,7 +712,7 @@ public final class AppModel: ObservableObject {
             reload()
             return true
         } catch {
-            errorMessage = "切换存储文件夹失败：\(error.localizedDescription)"
+            errorMessage = L("切换存储文件夹失败：\(error.localizedDescription)", "Couldn’t switch the storage folder: \(error.localizedDescription)")
             return false
         }
     }

@@ -1,4 +1,5 @@
 import AppKit
+import ClipDrawerCore
 import Combine
 import ServiceManagement
 import SwiftUI
@@ -24,7 +25,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             model = try AppModel(settings: AppSettings(), supportDirectory: support)
         } catch {
             let alert = NSAlert(error: error)
-            alert.messageText = "ClipDrawer 无法打开它的数据文件夹"
+            alert.messageText = L("ClipDrawer 无法打开它的数据文件夹", "ClipDrawer can’t open its data folder")
             alert.runModal()
             NSApp.terminate(nil)
             return
@@ -37,6 +38,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         let settings = model.settings
         settings.$showsMenuBarIcon.sink { [weak self] in self?.showStatusItem($0) }.store(in: &subscriptions)
         settings.$theme.sink { NSApp.appearance = $0.appearance }.store(in: &subscriptions)
+
+        // Sent before the setting changes.
+        settings.$language.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.nameSettingsWindow() }.store(in: &subscriptions)
 
         let firstLaunch = settings.dataFolderPath == nil
         FolderChooser.askAtFirstLaunch(model: model)
@@ -75,19 +79,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         guard NSApp.currentEvent?.type == .rightMouseDown else { drawer.toggle(); return }
         drawer.close()
         let menu = NSMenu()
-        menu.addItem(withTitle: "打开面板", action: #selector(openDrawer), keyEquivalent: "").target = self
-        let shot = menu.addItem(withTitle: "截图", action: #selector(takeScreenshot), keyEquivalent: "")
+        menu.addItem(withTitle: L("打开面板", "Open Drawer"), action: #selector(openDrawer), keyEquivalent: "").target = self
+        let shot = menu.addItem(withTitle: L("截图", "Take Screenshot"), action: #selector(takeScreenshot), keyEquivalent: "")
         shot.target = self
         if let shortcut = model.settings.captureShortcut, shortcut.key.count == 1 {
             shot.keyEquivalent = shortcut.key.lowercased()
             shot.keyEquivalentModifierMask = shortcut.flags
         }
-        menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("设置…", "Settings…"), action: #selector(showSettings), keyEquivalent: "").target = self
         if updater != nil {
-            menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+            menu.addItem(withTitle: L("检查更新…", "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "").target = self
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 ClipDrawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: L("退出 ClipDrawer", "Quit ClipDrawer"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         if let button = statusItem?.button {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
         }
@@ -104,16 +108,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         if notification.object as? NSWindow === settingsWindow { settingsWindow = nil }
     }
 
+    private func nameSettingsWindow() { settingsWindow?.title = L("ClipDrawer 设置", "ClipDrawer Settings") }
+
     @objc private func showSettings() {
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model, updater: updater)))
-            window.title = "ClipDrawer 设置"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.center()
             settingsWindow = window
         }
+        nameSettingsWindow()
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
