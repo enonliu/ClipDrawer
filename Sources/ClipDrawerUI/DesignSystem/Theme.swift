@@ -5,7 +5,7 @@ import SwiftUI
 enum DS {
     enum Palette {
         static let panel = dynamic(light: 0xE9EAED, dark: 0x1D1E21)
-        /// The raised surface behind the favorites column.
+        /// The raised surface behind the text being edited.
         static let tray = dynamic(light: 0xFFFFFF, dark: 0x292A2E)
         /// Floating groups of hover actions.
         static let popover = dynamic(light: 0xFFFFFF, dark: 0x3A3B41)

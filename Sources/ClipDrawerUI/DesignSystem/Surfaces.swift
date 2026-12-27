@@ -3,17 +3,10 @@ import SwiftUI
 struct ColumnHeader<Accessory: View>: View {
     let title: String
     var count: Int?
-    var showsStar = false
     @ViewBuilder let accessory: Accessory
 
     var body: some View {
         HStack(spacing: DS.Space.s) {
-            if showsStar {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(DS.Palette.amber)
-                    .accessibilityHidden(true)
-            }
             Text(title)
                 .font(DS.Typeface.title)
                 .lineLimit(1)
