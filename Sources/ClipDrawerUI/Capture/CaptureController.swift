@@ -145,7 +145,7 @@ final class CaptureController {
         case .save, .pin, .share, .done:
             session.annotation.commitText()
             guard let selection = session.selection, let pixels = session.selectionInPixels,
-                  let payload = session.annotation.export(crop: pixels), let png = payload.png else {
+                  let payload = session.annotation.export(crop: pixels, reducedBy: session.reduction), let png = payload.png else {
                 end()
                 explain("截图失败", "没能生成图片。")
                 return
@@ -155,9 +155,8 @@ final class CaptureController {
                 end()
                 model.addScreenshot(payload)
             case .pin:
-                // On screen it stays as sharp as the original. Copied or saved it is like any other.
-                let sharp = cover.screen.backingScaleFactor > 1
-                    ? session.annotation.export(crop: pixels, sharp: true)?.png : nil
+                // On screen it stays as sharp as the original. Copied or saved it has the chosen size.
+                let sharp = session.reduction > 1 ? session.annotation.export(crop: pixels)?.png : nil
                 end()
                 pin(payload, sharp ?? png, at: Self.onScreen(selection, cover.screen))
             case .share: share(png, from: cover)
@@ -225,7 +224,7 @@ final class CaptureController {
     private func startScrolling(_ cover: Cover) {
         guard scrolling == nil, let selection = cover.session.selection else { return }
         let screen = cover.screen, scale = screen.backingScaleFactor
-        let capture = ScrollCapture(scale: scale)
+        let capture = ScrollCapture(scale: scale, reduction: cover.session.reduction)
         let bar = CapturePanel()
         bar.acceptsKeyboard = false
         let host = NSHostingView(rootView: ScrollCaptureBar(capture: capture) { [weak self] in self?.endScrolling($0) })

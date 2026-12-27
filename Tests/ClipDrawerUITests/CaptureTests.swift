@@ -73,8 +73,14 @@ final class CaptureTests: XCTestCase {
         session.annotation.press(at: CGPoint(x: 240, y: 140), scale: 2)
         session.annotation.drag(to: CGPoint(x: 400, y: 220))
         session.annotation.release(scale: 2)
-        let payload = try XCTUnwrap(session.annotation.export(crop: session.selectionInPixels))
-        XCTAssertEqual([payload.width, payload.height], [120, 80], "100 points on a Retina screen are 100 pixels")
+        let sharp = try XCTUnwrap(session.annotation.export(crop: session.selectionInPixels, reducedBy: session.reduction))
+        XCTAssertEqual([sharp.width, sharp.height], [240, 160], "every pixel of the screen, unless asked otherwise")
+        XCTAssertEqual(session.pictureSize, CGSize(width: 240, height: 160))
+        XCTAssertEqual(try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(sharp.png))).size.width, 120, accuracy: 0.5)
+        session.isSingleScale = true
+        XCTAssertEqual(session.pictureSize, CGSize(width: 120, height: 80))
+        let payload = try XCTUnwrap(session.annotation.export(crop: session.selectionInPixels, reducedBy: session.reduction))
+        XCTAssertEqual([payload.width, payload.height], [120, 80])
         let data = try XCTUnwrap(payload.png), rep = try XCTUnwrap(NSBitmapImageRep(data: data))
         XCTAssertEqual(rep.size.width, 120, accuracy: 0.5, "pastes at the size it had on screen")
         for (x, y) in [(2, 2), (115, 75), (50, 3)] {
@@ -83,11 +89,9 @@ final class CaptureTests: XCTestCase {
         }
         let line = pixel(rep, 50, 20)
         XCTAssertTrue(line[0] > 180 && line[2] > 30, "the mark is where it was drawn, got \(line)")
-        let sharp = try XCTUnwrap(session.annotation.export(crop: session.selectionInPixels, sharp: true))
-        XCTAssertEqual([sharp.width, sharp.height], [240, 160], "a pinned picture stays sharp")
     }
 
-    func testSelectionsAreWholePixelsOfThePicture() {
+    func testSelectionsAreWholePixelsAtEitherScale() {
         let session = session()
         session.select(CGRect(x: 10.5, y: 20.4, width: 99.8, height: 100.2))
         XCTAssertEqual(session.selection, CGRect(x: 11, y: 20, width: 99, height: 101))
@@ -119,7 +123,7 @@ final class CaptureTests: XCTestCase {
         type(2, at: CGPoint(x: 400, y: 300))
         session.fillsText = false
         XCTAssertNotNil(session.marks[1].fill, "switching it off leaves earlier text alone")
-        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(session.export()?.png)))
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(session.export(reducedBy: 2)?.png)))
         // Just left of the text, inside the background.
         XCTAssertGreaterThan(pixel(rep, 47, 164).prefix(3).min()!, 240, "white behind red")
         XCTAssertLessThan(pixel(rep, 197, 164).prefix(3).max()!, 50, "dark behind yellow")

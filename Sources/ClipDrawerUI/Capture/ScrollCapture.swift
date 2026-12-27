@@ -13,9 +13,14 @@ final class ScrollCapture: ObservableObject {
 
     private let joiner = Joiner()
     private let scale: CGFloat
+    /// How many pixels of the screen become one in the picture.
+    private let reduction: CGFloat
     private var loop: Task<Void, Never>?
 
-    init(scale: CGFloat) { self.scale = scale }
+    init(scale: CGFloat, reduction: CGFloat) {
+        self.scale = scale
+        self.reduction = reduction
+    }
 
     /// `takePicture` returns the region as it is now.
     func start(_ takePicture: @escaping @MainActor () async throws -> CGImage) {
@@ -36,7 +41,7 @@ final class ScrollCapture: ObservableObject {
     }
 
     private func show(_ outcome: ScrollStitcher.Outcome, _ size: CGSize) {
-        self.size = CGSize(width: (size.width / scale).rounded(), height: (size.height / scale).rounded(.down))
+        self.size = CGSize(width: (size.width / reduction).rounded(), height: (size.height / reduction).rounded(.down))
         switch outcome {
         case .extended: message = "继续滚动，截够后点完成"
         case .lost: message = "滚动太快，请往回滚一点"
@@ -50,7 +55,7 @@ final class ScrollCapture: ObservableObject {
     func finish() async -> ClipPayload? {
         isFinishing = true
         stop()
-        return await joiner.payload(reducedBy: scale)
+        return await joiner.payload(reducedBy: reduction, dpi: 72 * scale / reduction)
     }
 
     /// Does the pixel work off the main thread.
@@ -71,14 +76,14 @@ final class ScrollCapture: ObservableObject {
         }
 
         /// Joined with every pixel of the screen, because pages scroll by half points too, and reduced at the end.
-        func payload(reducedBy scale: CGFloat) -> ClipPayload? {
+        func payload(reducedBy reduction: CGFloat, dpi: Double) -> ClipPayload? {
             guard let stitcher, let pixels = try? stitcher.pixels(), let provider = CGDataProvider(data: pixels as CFData),
                   let image = CGImage(width: stitcher.width, height: stitcher.height, bitsPerComponent: 8, bitsPerPixel: 32,
                                       bytesPerRow: stitcher.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
             else { return nil }
-            return Images.reduced(image, by: scale).flatMap { Images.payload(from: $0, dpi: 72) }
+            return Images.reduced(image, by: reduction).flatMap { Images.payload(from: $0, dpi: dpi) }
         }
     }
 }

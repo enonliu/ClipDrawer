@@ -74,8 +74,7 @@ struct CaptureView: View {
                     RoundedRectangle(cornerRadius: 1.5).fill(Self.frameColor).frame(width: 7, height: 7)
                         .position(grip.point(in: selection.insetBy(dx: -1, dy: -1)))
                 }
-                // Also the size of the finished picture in pixels.
-                Text(verbatim: "\(Int(selection.width)) × \(Int(selection.height))")
+                Text(verbatim: "\(Int(session.pictureSize.width)) × \(Int(session.pictureSize.height))")
                     .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white)
                     .shadow(color: .black, radius: 2).fixedSize()
                     // Inside the selection when it touches the top of the screen.
@@ -86,7 +85,7 @@ struct CaptureView: View {
     }
 
     private func toolbar(_ selection: CGRect) -> some View {
-        let size = CGSize(width: CaptureToolbar.width, height: CaptureToolbar.height(options: session.tool != nil))
+        let size = CGSize(width: CaptureToolbar.width(scale: session.scale), height: CaptureToolbar.height(options: session.tool != nil))
         let origin = Selection.toolbarOrigin(for: selection, size: size, in: session.bounds)
         // Above the selection the options go on top, so that the buttons stay where they were.
         return CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: origin.y < selection.minY)
@@ -102,7 +101,8 @@ struct CaptureToolbar: View {
 
     private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .mosaic, .text]
     private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38, gap: CGFloat = 6
-    static let width = 13 * button + 2 * 13 + 20
+    /// The switch to single scale only makes sense on a Retina screen.
+    static func width(scale: CGFloat) -> CGFloat { (scale > 1 ? 14 : 13) * button + 2 * 13 + 20 }
     static func height(options shown: Bool) -> CGFloat { shown ? bar + gap + options : bar }
 
     var body: some View {
@@ -120,6 +120,11 @@ struct CaptureToolbar: View {
             }
             divider
             CaptureButton(symbol: "arrow.up.and.down.square", help: "长截图：滚动页面，拼成一张") { session.perform(.scroll) }
+            if session.scale > 1 {
+                CaptureButton(label: "1×", help: "按 1 倍输出：图片尺寸减半，清晰度降低", isOn: session.isSingleScale) {
+                    session.isSingleScale.toggle()
+                }
+            }
             divider
             CaptureButton(symbol: "arrow.uturn.backward", help: "撤销一步") { session.undo() }
                 // While typing, ⌘Z belongs to the text field.
@@ -132,7 +137,7 @@ struct CaptureToolbar: View {
             CaptureButton(symbol: "checkmark", help: "完成并复制（回车）", tint: CaptureView.frameColor) { session.perform(.done) }
         }
         .padding(.horizontal, 10)
-        .frame(width: Self.width, height: Self.bar)
+        .frame(width: Self.width(scale: session.scale), height: Self.bar)
         .captureSurface()
     }
 
@@ -184,7 +189,9 @@ struct CaptureToolbar: View {
 }
 
 struct CaptureButton: View {
-    let symbol: String
+    var symbol = ""
+    /// Shown instead of a symbol.
+    var label: String?
     let help: String
     var isOn = false
     var tint: Color?
@@ -194,7 +201,9 @@ struct CaptureButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Group {
+                if let label { Text(label) } else { Image(systemName: symbol) }
+            }
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(tint ?? (isOn ? CaptureView.frameColor : DS.Palette.text))
                 .opacity(isEnabled ? 1 : 0.35)
