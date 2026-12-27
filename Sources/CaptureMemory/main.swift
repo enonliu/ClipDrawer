@@ -1,7 +1,8 @@
 // Measures the memory that screenshots take, on the screens of this Mac, with made-up pictures.
 // Usage: swift run -c release CaptureMemory [drawer]
 // With `drawer` it measures what the drawer leaves behind instead; see Drawer.swift.
-// Needs no permission and leaves the clipboard and ClipDrawer's data alone, but covers the screens for about 30 seconds.
+// Needs no permission and leaves the clipboard and ClipDrawer's data alone, but covers the screens on and off for about
+// a minute and a half, and then takes another minute.
 import AppKit
 import ClipDrawerUI
 
@@ -112,6 +113,28 @@ func measure() async throws -> Bool {
         report("long screenshot, \(Int(size.width)) x \(Int(size.height))", isOver: true)
         if size.height < 2000 { print("FAIL  the long screenshot was not joined"); passed = false }
     }
+    rehearsal.cover()
+    await pause(0.5)
+    rehearsal.select()
+    rehearsal.mark()
+    await pause(0.5)
+    rehearsal.cancel()
+    await pause(4)
+    report("cancelled", isOver: true)
+
+    // Nothing may pile up over a day of screenshots.
+    for round in 1...10 {
+        rehearsal.cover()
+        await pause(0.5)
+        rehearsal.select()
+        rehearsal.mark()
+        await pause(0.5)
+        rehearsal.finish()
+        await pause(2)
+        if round < 10 { print(String(format: "      round %d: %.1f MB", round, footprint())) }
+    }
+    await pause(60)
+    report("one minute after 10 more", isOver: true)
     print(passed ? "All within \(Int(budget)) MB, and \(Int(restingBudget)) MB afterwards." : "Over budget or incomplete.")
     return passed
 }
