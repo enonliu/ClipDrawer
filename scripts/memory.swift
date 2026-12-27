@@ -214,7 +214,10 @@ func details(_ name: String) {
     for line in output.split(separator: "\n").dropFirst(4).prefix(16) { print("        \(line)") }
 }
 
+/// Blocks in use come with who made them. Blocks that were freed but kept for reuse only show in the summary, as empty.
 func trace() {
+    let summary = inspect("/usr/bin/vmmap", ["--summary", "\(app.processIdentifier)"])
+    for line in summary.split(separator: "\n") where line.contains("MALLOC") || line.contains("REGION") || line.contains("ZONE") { print("TRACE \(line)") }
     let output = inspect("/usr/bin/malloc_history", ["\(app.processIdentifier)", "-allBySize"])
     for line in output.split(separator: "\n").prefix(60) { print("TRACE \(line.prefix(2500))") }
 }
@@ -246,6 +249,7 @@ func fillStores() {
     let favorites = data.appendingPathComponent("Favorites"), notes = data.appendingPathComponent("Notes")
     for folder in [history, favorites, notes] { try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     let pictures = (0..<8).map { number in autoreleasepool { picture(number).representation(using: .png, properties: [:])! } }
+    print("4K test pictures as PNG: \(pictures.map { $0.count / 1024 }) KB")
     let date = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600))
     let apps = ["com.apple.Safari", "com.apple.finder", "com.apple.Notes", "com.apple.TextEdit"]
     write((0..<500).map { index -> [String: Any] in
