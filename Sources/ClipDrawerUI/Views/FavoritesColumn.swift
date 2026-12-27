@@ -52,7 +52,7 @@ struct FavoritesColumn: View {
 
     private func removeButton(_ favorite: Favorite) -> some View {
         ActionCluster {
-            IconButton("star.fill", help: "取消收藏", tint: DS.Palette.amber) {
+            IconButton("star.fill", help: "取消收藏", tint: DS.Palette.amber, size: 24) {
                 withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion)) { model.delete(favorite) }
             }
         }
@@ -97,7 +97,7 @@ struct FavoritesColumn: View {
                 if renaming == favorite.id {
                     nameField(favorite)
                 } else if !favorite.name.isEmpty {
-                    Text(favorite.name).font(.system(size: 12)).lineLimit(1).padding(.horizontal, 4).padding(.bottom, 3)
+                    Text(favorite.name).font(.system(size: 12)).lineLimit(1).padding(.bottom, 3)
                 }
             }
         }

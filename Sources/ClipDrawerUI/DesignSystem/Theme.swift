@@ -69,7 +69,7 @@ enum DS {
         static let iconButton: CGFloat = 28
         static let appIcon: CGFloat = 28
         static let historyRow: CGFloat = 60
-        static let favoriteRow: CGFloat = 44
+        static let favoriteRow: CGFloat = 32
         static let todoRow: CGFloat = 34
         static let thumbnail = CGSize(width: 104, height: 60)
     }
