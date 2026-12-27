@@ -33,6 +33,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>com.enonliu.clipdrawer.item</string>
+<key>UTTypeDescription</key><string>ClipDrawer item</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+</dict></array>
 $ICON
 </dict></plist>
 PLIST

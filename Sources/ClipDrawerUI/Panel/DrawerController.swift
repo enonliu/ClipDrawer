@@ -31,6 +31,9 @@ public final class DrawerController {
     private var memoryPressure: (any DispatchSourceMemoryPressure)?
     private let model: AppModel
     private var trigger: ScrollTrigger?
+    private var notchTrigger: NotchTrigger?
+    /// Runs while something is dragged out of the drawer.
+    private var dragTimer: Timer?
     private var outsideClicks: Any?
     private var hiding: DispatchWorkItem?
     private var screen: NSScreen?
@@ -45,6 +48,7 @@ public final class DrawerController {
         panel.contentView = frame
         panel.onEscape = { [weak self] in self?.close() }
         model.closeDrawer = { [weak self] in self?.close() }
+        model.dragBegan = { [weak self] in self?.followDrag() }
         model.settings.$theme.sink { [weak self] in self?.panel.appearance = $0.appearance }.store(in: &subscriptions)
     }
 
@@ -64,6 +68,8 @@ public final class DrawerController {
     /// The app spends nearly all its time closed, so then it keeps only its data.
     func unload() {
         guard !state.isOpen, let host else { return }
+        // The app that gets what was dragged may still be asking for it.
+        guard dragTimer == nil else { unloadLater(); return }
         hiding?.cancel()
         panel.orderOut(nil)
         // AppKit may hold on to the view itself for a while, so it is emptied first.
@@ -100,6 +106,10 @@ public final class DrawerController {
         trigger.start()
         self.trigger = trigger
         model.settings.$opensByScrolling.sink { [weak trigger] in trigger?.isEnabled = $0 }.store(in: &subscriptions)
+        let notch = NotchTrigger { [weak self] screen in self?.open(on: screen) }
+        notch.start()
+        notchTrigger = notch
+        model.settings.$opensAtNotch.sink { [weak notch] in notch?.isEnabled = $0 }.store(in: &subscriptions)
         // The screen it is on may be gone or have a new size.
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.close() } }.store(in: &subscriptions)
@@ -126,6 +136,7 @@ public final class DrawerController {
         layout()
         model.reload()
         model.promoteDueTodos()
+        panel.alphaValue = 1
         panel.acceptsKeyboard = true
         panel.makeKeyAndOrderFront(nil)
         state.openings += 1
@@ -161,6 +172,33 @@ public final class DrawerController {
         hiding = hide
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.animation, execute: hide)
         unloadLater()
+    }
+
+    // MARK: Dragging out
+
+    private func followDrag() {
+        dragTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dragMoved(to: NSEvent.mouseLocation, isPressed: NSEvent.pressedMouseButtons & 1 != 0)
+            }
+        }
+        // Also while AppKit is busy with the drag.
+        RunLoop.main.add(timer, forMode: .common)
+        dragTimer = timer
+    }
+
+    /// Once the pointer leaves the drawer with something, the drawer gets out of the way of what it covers.
+    /// It closes only after the drop, because the drag comes from its window.
+    func dragMoved(to point: NSPoint, isPressed: Bool) {
+        if !isPressed {
+            dragTimer?.invalidate()
+            dragTimer = nil
+            if panel.alphaValue == 0 { close() }
+        } else if state.isOpen, let screen, point.y < panel.frame.minY || !NSMouseInRect(point, screen.frame, false) {
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+        }
     }
 
     /// Core Animation only draws the movement: the drawer already stands in its final place. Moving it with

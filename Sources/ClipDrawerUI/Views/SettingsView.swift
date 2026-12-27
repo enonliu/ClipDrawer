@@ -8,6 +8,7 @@ public struct SettingsView: View {
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var pasteboardStatus = Self.currentPasteboardStatus
     @State private var canCapture = ScreenCapture.isAllowed
+    @State private var hasNotch = NotchTrigger.isAvailable
     @State private var message: String?
 
     public init(model: AppModel) {
@@ -19,6 +20,7 @@ public struct SettingsView: View {
         Form {
             Section("打开方式") {
                 Toggle("鼠标移到屏幕顶端并向下滚动", isOn: $settings.opensByScrolling)
+                if hasNotch { Toggle("鼠标停在刘海或灵动岛上", isOn: $settings.opensAtNotch) }
                 Toggle("显示菜单栏图标", isOn: $settings.showsMenuBarIcon)
                 Toggle("开机启动", isOn: Binding(get: { opensAtLogin }, set: setOpensAtLogin))
             }
@@ -75,11 +77,12 @@ public struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 640)
-        // Both can change in System Settings while this window stays open.
+        // These can change while this window stays open.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             opensAtLogin = SMAppService.mainApp.status == .enabled
             pasteboardStatus = Self.currentPasteboardStatus
             canCapture = ScreenCapture.isAllowed
+            hasNotch = NotchTrigger.isAvailable
         }
     }
 

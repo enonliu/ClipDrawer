@@ -43,6 +43,8 @@ public final class AppSettings: ObservableObject {
     private let defaults: UserDefaults
 
     @Published public var opensByScrolling: Bool { didSet { defaults.set(opensByScrolling, forKey: "opensByScrolling") } }
+    /// Only does something on a Mac with a notch or Dynamic Island.
+    @Published public var opensAtNotch: Bool { didSet { defaults.set(opensAtNotch, forKey: "opensAtNotch") } }
     @Published public var showsMenuBarIcon: Bool { didSet { defaults.set(showsMenuBarIcon, forKey: "showsMenuBarIcon") } }
     @Published public var historyLimit: Int { didSet { defaults.set(historyLimit, forKey: "historyLimit") } }
     @Published public var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
@@ -65,6 +67,7 @@ public final class AppSettings: ObservableObject {
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         opensByScrolling = defaults.object(forKey: "opensByScrolling") as? Bool ?? true
+        opensAtNotch = defaults.object(forKey: "opensAtNotch") as? Bool ?? true
         showsMenuBarIcon = defaults.object(forKey: "showsMenuBarIcon") as? Bool ?? true
         historyLimit = defaults.object(forKey: "historyLimit") as? Int ?? 50
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .dark

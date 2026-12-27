@@ -1,5 +1,6 @@
 import AppKit
 import ClipDrawerCore
+import UniformTypeIdentifiers
 import XCTest
 @testable import ClipDrawerUI
 
@@ -189,6 +190,96 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(ScrollTrigger.isAtTop(NSPoint(x: 700, y: 981.5), of: frame))
         XCTAssertFalse(ScrollTrigger.isAtTop(NSPoint(x: 700, y: 970), of: frame))
         XCTAssertFalse(ScrollTrigger.isAtTop(NSPoint(x: 1600, y: 981.5), of: frame))
+    }
+
+    func testTheCameraHousingLiesBetweenTheFreeAreas() {
+        // A 14-inch MacBook Pro with a notch, and one with a Dynamic Island as reported by its owner.
+        XCTAssertEqual(NotchTrigger.housing(top: 32, frame: NSRect(x: 0, y: 0, width: 1512, height: 982),
+                                            left: NSRect(x: 0, y: 950, width: 663, height: 32), right: NSRect(x: 848, y: 950, width: 664, height: 32)),
+                       NSRect(x: 663, y: 950, width: 185, height: 32))
+        XCTAssertEqual(NotchTrigger.housing(top: 47.5, frame: NSRect(x: 0, y: 0, width: 2064, height: 1347),
+                                            left: NSRect(x: 0, y: 1299.5, width: 997, height: 47.5), right: NSRect(x: 1067, y: 1299.5, width: 997, height: 47.5)),
+                       NSRect(x: 997, y: 1299.5, width: 70, height: 47.5))
+        XCTAssertNil(NotchTrigger.housing(top: 0, frame: NSRect(x: 0, y: 0, width: 2240, height: 1260), left: nil, right: nil))
+    }
+
+    func testRestingOnTheHousingOpensOnceUntilThePointerLeaves() throws {
+        let screen = try XCTUnwrap(NSScreen.main), rect = NSRect(x: 100, y: 100, width: 100, height: 30)
+        var point = NSPoint(x: 150, y: 130), opened = 0
+        let trigger = NotchTrigger(areas: { [.init(rect: rect, screen: screen)] }, pointer: { point }) { _ in opened += 1 }
+        func rest(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        func move(_ x: CGFloat, clicked: Bool = false) {
+            point.x = x
+            trigger.pointerChanged(clicked: clicked)
+        }
+        // Passing over it.
+        move(110); rest(0.1); move(300); rest(0.6)
+        XCTAssertEqual(opened, 0)
+        // A click is meant for the island.
+        move(110); move(110, clicked: true); rest(0.6)
+        XCTAssertEqual(opened, 0)
+        move(300); move(110); rest(0.6); move(120); rest(0.6)
+        XCTAssertEqual(opened, 1)
+        move(300); move(110); rest(0.6)
+        XCTAssertEqual(opened, 2)
+    }
+
+    private func load(_ provider: NSItemProvider, _ type: UTType) -> Data? {
+        var data: Data?, done = false
+        _ = provider.loadDataRepresentation(for: type) { loaded, _ in
+            DispatchQueue.main.async { data = loaded; done = true }
+        }
+        wait("\(type) is loaded") { done }
+        return data
+    }
+
+    func testPicturesAreDraggedAsFilesAndPictures() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(png: png(), width: 4, height: 2))
+        model.toggleFavorite(model.history[0])
+        model.rename(model.favorites[0], to: "报价/截图")
+        var began = 0
+        model.dragBegan = { began += 1 }
+        for provider in [model.drag(model.favorites[0]), model.drag(model.history[0])] {
+            XCTAssertEqual(provider.registeredTypeIdentifiers.first, UTType.fileURL.identifier)
+            XCTAssertFalse(provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier), "\(provider.registeredTypeIdentifiers)")
+            XCTAssertEqual(load(provider, .png), png())
+            let url = try XCTUnwrap(load(provider, .fileURL).flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
+            XCTAssertEqual(try Data(contentsOf: url), png())
+            // Whatever an app does with it, the original stays.
+            try FileManager.default.removeItem(at: url)
+        }
+        XCTAssertEqual(began, 2)
+        XCTAssertEqual(model.dragged, model.history[0].id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: model.imageURL(model.favorites[0]).path))
+        XCTAssertEqual(DraggedFiles.copy(model.imageURL(model.favorites[0]), name: "报价/截图")?.lastPathComponent, "报价-截图.png")
+    }
+
+    func testTextIsDraggedAsItself() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(text: "run --refresh"))
+        model.toggleFavorite(model.history[0])
+        let todo = try XCTUnwrap(model.addTodo("买牛奶"))
+        for (provider, text) in [(model.drag(model.favorites[0]), "run --refresh"), (model.drag(model.history[0]), "run --refresh"),
+                                 (model.drag(todo), "买牛奶")] {
+            XCTAssertEqual(load(provider, .utf8PlainText).map { String(decoding: $0, as: UTF8.self) }, text)
+        }
+    }
+
+    func testTheDrawerGetsOutOfTheWayOfADrag() throws {
+        let controller = DrawerController(model: try makeModel())
+        controller.open(on: try XCTUnwrap(NSScreen.main))
+        let frame = controller.panel.frame
+        controller.dragMoved(to: NSPoint(x: frame.midX, y: frame.midY), isPressed: true)
+        XCTAssertEqual(controller.panel.alphaValue, 1)
+        controller.dragMoved(to: NSPoint(x: frame.midX, y: frame.minY - 20), isPressed: true)
+        XCTAssertEqual(controller.panel.alphaValue, 0)
+        XCTAssertTrue(controller.state.isOpen, "the window has to stay until the drop")
+        controller.dragMoved(to: NSPoint(x: frame.midX, y: frame.minY - 20), isPressed: false)
+        XCTAssertFalse(controller.state.isOpen)
+        controller.open(on: try XCTUnwrap(NSScreen.main))
+        XCTAssertEqual(controller.panel.alphaValue, 1)
+        controller.close()
     }
 
     func testDrawerFrameStaysUnderMenuBarAndOnScreen() {

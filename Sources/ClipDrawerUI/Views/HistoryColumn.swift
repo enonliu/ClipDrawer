@@ -48,6 +48,15 @@ struct HistoryColumn: View {
     }
 }
 
+private struct DragOut: ViewModifier {
+    let isOn: Bool
+    let provider: () -> NSItemProvider
+
+    func body(content: Content) -> some View {
+        if isOn { content.onDrag(provider) } else { content }
+    }
+}
+
 private struct HistoryRow: View {
     let model: AppModel
     let item: ClipItem
@@ -79,6 +88,7 @@ private struct HistoryRow: View {
             }
         }
         .onTapGesture { model.copy(item) }
+        .modifier(DragOut(isOn: model.canDrag(item)) { model.drag(item) })
         .accessibilityAction(named: "复制") { model.copy(item) }
         .contextMenu {
             Button("复制") { model.copy(item) }

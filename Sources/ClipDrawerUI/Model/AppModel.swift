@@ -21,6 +21,9 @@ public final class AppModel: ObservableObject {
     public let settings: AppSettings
     public var closeDrawer: () -> Void = {}
     public var openSettings: () -> Void = {}
+    /// What was last dragged from the drawer, to find it again when it is dropped inside.
+    var dragged: UUID?
+    var dragBegan: () -> Void = {}
 
     private let pasteboard: NSPasteboard
     private let historyStore: HistoryStore
@@ -267,6 +270,9 @@ public final class AppModel: ObservableObject {
         case .text: return nil
         }
     }
+
+    func storedText(of item: ClipItem) -> String? { historyStore.text(of: item) }
+    func storedData(of item: ClipItem, ext: String) -> Data? { historyStore.data(item.id, ext: ext) }
 
     // MARK: Editing history entries
 

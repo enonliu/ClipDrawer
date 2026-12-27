@@ -122,9 +122,9 @@ private struct FavoriteActions: ViewModifier {
         content
             .onTapGesture { if renaming != favorite.id { model.copy(favorite) } }
             .accessibilityAction(named: "复制") { model.copy(favorite) }
-            .draggable(favorite.id.uuidString)
-            .dropDestination(for: String.self) { ids, _ in
-                guard let id = ids.first.flatMap(UUID.init(uuidString:)) else { return false }
+            .onDrag { model.drag(favorite) }
+            .onDrop(of: [.clipDrawerItem], isTargeted: nil) { _ in
+                guard let id = model.dragged, model.favorites.contains(where: { $0.id == id }) else { return false }
                 model.moveFavorite(id, onto: favorite.id)
                 return true
             }

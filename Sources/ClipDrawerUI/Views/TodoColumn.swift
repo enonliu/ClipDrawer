@@ -84,17 +84,16 @@ struct TodoColumn: View {
             .padding(.horizontal, 10).frame(height: 30)
             ForEach(todos) { todo in
                 TodoRow(model: model, todo: todo, now: now)
-                    .draggable(todo.id.uuidString)
-                    .dropDestination(for: String.self) { ids, _ in drop(ids, group, onto: todo.id) }
+                    .onDrag { model.drag(todo) }
+                    .onDrop(of: [.clipDrawerItem], isTargeted: nil) { _ in drop(group, onto: todo.id) }
             }
         }
         .contentShape(Rectangle())
-        .dropDestination(for: String.self) { ids, _ in drop(ids, group, onto: nil) }
+        .onDrop(of: [.clipDrawerItem], isTargeted: nil) { _ in drop(group, onto: nil) }
     }
 
-    private func drop(_ ids: [String], _ group: TodoGroup, onto target: UUID?) -> Bool {
-        guard let id = ids.first.flatMap(UUID.init(uuidString:)),
-              model.todos.contains(where: { $0.id == id }) else { return false }
+    private func drop(_ group: TodoGroup, onto target: UUID?) -> Bool {
+        guard let id = model.dragged, model.todos.contains(where: { $0.id == id }) else { return false }
         animate { model.moveTodo(id, to: group, onto: target) }
         return true
     }
