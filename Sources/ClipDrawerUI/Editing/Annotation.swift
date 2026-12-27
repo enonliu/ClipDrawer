@@ -29,8 +29,21 @@ struct Mark: Equatable {
         return CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
+    /// What it covers, or a little more. `cell` is the size of a mosaic cell.
+    func extent(cell: CGFloat) -> CGRect {
+        switch tool {
+        case .rect, .oval, .pen: return rect.insetBy(dx: -size, dy: -size)
+        // The head reaches beyond the line.
+        case .arrow: return rect.insetBy(dx: -size * 6, dy: -size * 6)
+        case .mosaic: return rect.insetBy(dx: -cell, dy: -cell)
+        case .text:
+            let area = (text as NSString).size(withAttributes: Self.textAttributes(size: size, color: color))
+            return CGRect(origin: start, size: area).insetBy(dx: -size * 0.4, dy: -size * 0.2)
+        }
+    }
+
     /// Draws into a context whose origin is the top left corner of the image.
-    func draw(in context: CGContext, mosaic: Mosaic) {
+    func draw(in context: CGContext, mosaic: Mosaic?) {
         context.saveGState()
         defer { context.restoreGState() }
         context.setStrokeColor(color.cgColor)
@@ -73,7 +86,7 @@ struct Mark: Equatable {
             }
             (text as NSString).draw(at: start, withAttributes: attributes)
             NSGraphicsContext.restoreGraphicsState()
-        case .mosaic: mosaic.draw(over: rect, in: context)
+        case .mosaic: mosaic?.draw(over: rect, in: context)
         }
     }
 
@@ -82,18 +95,23 @@ struct Mark: Equatable {
     }
 }
 
-/// The whole image as a grid of flat color cells. A mosaic mark shows the cells it touches.
+/// The whole image as a grid of small cells. A mosaic mark joins the cells it touches into flat blocks,
+/// larger ones for a larger area: cells that hide small text leave big letters readable.
 struct Mosaic {
     let cell: CGFloat
     private let columns: Int
     private let rows: Int
-    /// Red, green and blue of every cell.
-    private let colors: [UInt8]
+    /// The shorter side of an area never has more blocks than this.
+    static let blocksAcross = 3
+    /// Average color of every cell, as premultiplied red, green, blue and alpha.
+    private let averages: [UInt8]
+    /// Exact averages can be matched against rendered text to guess it. Noise spoils that.
+    /// It is kept, so that a block does not flicker when it is drawn again.
+    private let noise: [Int8]
     private let size: CGSize
 
     /// `image` may be a smaller version of a picture of `size`.
-    init(_ image: CGImage, size: CGSize, cell: CGFloat? = nil) {
-        let cell = cell ?? max(16, (max(size.width, size.height) / 60).rounded())
+    init(_ image: CGImage, size: CGSize, cell: CGFloat) {
         let columns = Int((size.width / cell).rounded(.up)), rows = Int((size.height / cell).rounded(.up))
         var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
         pixels.withUnsafeMutableBytes { buffer in
@@ -104,35 +122,62 @@ struct Mosaic {
             let height = size.height / cell
             context?.draw(image, in: CGRect(x: 0, y: CGFloat(rows) - height, width: size.width / cell, height: height))
         }
-        // Exact averages can be matched against rendered text to guess it. Noise spoils that.
-        var cells: [UInt8] = []
-        cells.reserveCapacity(columns * rows * 3)
-        for index in 0..<(columns * rows) {
-            let shift = Int.random(in: -15...15)
-            for part in 0..<3 { cells.append(UInt8(min(max(Int(pixels[index * 4 + part]) + shift, 0), 255))) }
-        }
         self.size = size
         self.cell = cell
         self.columns = columns
         self.rows = rows
-        colors = cells
+        averages = pixels
+        noise = (0..<(columns * rows)).map { _ in Int8.random(in: -15...15) }
     }
 
     func draw(over rect: CGRect, in context: CGContext) {
         let area = rect.intersection(CGRect(origin: .zero, size: size))
         guard !area.isNull, area.width > 0, area.height > 0 else { return }
         context.setShouldAntialias(false)
-        let lastColumn = min(Int(((area.maxX - 0.001) / cell).rounded(.down)), columns - 1)
-        let lastRow = min(Int(((area.maxY - 0.001) / cell).rounded(.down)), rows - 1)
-        for row in Int(area.minY / cell)...max(lastRow, Int(area.minY / cell)) {
-            for column in Int(area.minX / cell)...max(lastColumn, Int(area.minX / cell)) {
-                let index = (row * columns + column) * 3
-                func part(_ offset: Int) -> CGFloat { CGFloat(colors[index + offset]) / 255 }
-                // Cells are opaque, so nothing below shows through.
-                context.setFillColor(CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1))
-                context.fill(CGRect(x: CGFloat(column) * cell, y: CGFloat(row) * cell, width: cell, height: cell))
+        let touchedColumns = touched(from: area.minX, to: area.maxX, of: columns)
+        let touchedRows = touched(from: area.minY, to: area.maxY, of: rows)
+        let shorter = min(touchedColumns.count, touchedRows.count)
+        let block = (shorter + Self.blocksAcross - 1) / Self.blocksAcross
+        let across = Self.split(touchedColumns, by: block)
+        for down in Self.split(touchedRows, by: block) {
+            for part in across {
+                // Blocks are opaque, so nothing below shows through.
+                context.setFillColor(color(columns: part, rows: down))
+                context.fill(CGRect(x: CGFloat(part.lowerBound) * cell, y: CGFloat(down.lowerBound) * cell,
+                                    width: CGFloat(part.count) * cell, height: CGFloat(down.count) * cell))
             }
         }
+    }
+
+    private func touched(from start: CGFloat, to end: CGFloat, of count: Int) -> Range<Int> {
+        let first = min(Int(start / cell), count - 1)
+        let last = min(Int(((end - 0.001) / cell).rounded(.down)), count - 1)
+        return first..<(max(first, last) + 1)
+    }
+
+    /// Parts of nearly the same length, none shorter than `length`: a thin rest would show more detail.
+    private static func split(_ range: Range<Int>, by length: Int) -> [Range<Int>] {
+        let parts = max(range.count / length, 1)
+        return (0..<parts).map { index in
+            (range.lowerBound + range.count * index / parts)..<(range.lowerBound + range.count * (index + 1) / parts)
+        }
+    }
+
+    private func color(columns part: Range<Int>, rows down: Range<Int>) -> CGColor {
+        var red = 0, green = 0, blue = 0, alpha = 0
+        for row in down {
+            for column in part {
+                let index = (row * columns + column) * 4
+                red += Int(averages[index])
+                green += Int(averages[index + 1])
+                blue += Int(averages[index + 2])
+                alpha += Int(averages[index + 3])
+            }
+        }
+        // Cells at the right and bottom edge may be partly outside the image; alpha leaves that part out.
+        let shift = CGFloat(noise[down.lowerBound * columns + part.lowerBound]) / 255
+        func level(_ sum: Int) -> CGFloat { min(max(CGFloat(sum) / CGFloat(max(alpha, 1)) + shift, 0), 1) }
+        return CGColor(srgbRed: level(red), green: level(green), blue: level(blue), alpha: 1)
     }
 }
 
@@ -164,11 +209,14 @@ public final class AnnotationSession: ObservableObject {
     /// The history entry the image comes from. A screenshot has none.
     let item: ClipItem?
     /// What is shown. For a copied picture this is a smaller version; `original` has all of it.
-    let image: CGImage
+    /// nil once a long screenshot has begun, which needs no frozen picture.
+    private(set) var image: CGImage?
     private let original: Images.Compressed?
     /// In pixels of the full picture. Marks use the same measure.
     let size: CGSize
-    let mosaic: Mosaic
+    private let mosaicCell: CGFloat
+    /// Made when the first mark needs it.
+    private var madeMosaic: Mosaic?
     private let dpi: Double?
 
     @Published private(set) var marks: [Mark] = []
@@ -193,7 +241,7 @@ public final class AnnotationSession: ObservableObject {
         self.image = image
         self.original = original
         size = original.size
-        mosaic = Mosaic(image, size: size)
+        mosaicCell = max(16, (max(size.width, size.height) / 60).rounded())
         dpi = original.dpi
     }
 
@@ -203,8 +251,21 @@ public final class AnnotationSession: ObservableObject {
         self.image = image
         original = nil
         size = CGSize(width: image.width, height: image.height)
-        mosaic = Mosaic(image, size: size, cell: (10 * scale).rounded())
+        mosaicCell = (10 * scale).rounded()
         dpi = 72 * scale
+    }
+
+    private var mosaic: Mosaic? {
+        if madeMosaic == nil, let image { madeMosaic = Mosaic(image, size: size, cell: mosaicCell) }
+        return madeMosaic
+    }
+
+    func releaseImage() { image = nil }
+
+    func extent(of mark: Mark) -> CGRect { mark.extent(cell: mosaicCell) }
+
+    func draw(_ mark: Mark, in context: CGContext) {
+        mark.draw(in: context, mosaic: mark.tool == .mosaic ? mosaic : nil)
     }
 
     /// `scale` is image pixels per point on screen, so marks look the same size on any image.
@@ -269,14 +330,15 @@ public final class AnnotationSession: ObservableObject {
     }
 
     /// Mosaics first: they hide the image, never the marks made on it.
-    static func draw(_ marks: [Mark], mosaic: Mosaic, in context: CGContext) {
-        for mark in marks where mark.tool == .mosaic { mark.draw(in: context, mosaic: mosaic) }
-        for mark in marks where mark.tool != .mosaic { mark.draw(in: context, mosaic: mosaic) }
+    static func inDrawingOrder(_ marks: [Mark]) -> [(offset: Int, element: Mark)] {
+        let all = Array(marks.enumerated())
+        return all.filter { $0.element.tool == .mosaic } + all.filter { $0.element.tool != .mosaic }
     }
 
     /// The image with its marks, or only the part of it inside `crop`, in image pixels.
     /// `reduction` is how many image pixels become one, in each direction.
     func export(crop: CGRect? = nil, reducedBy reduction: CGFloat = 1) -> ClipPayload? {
+        guard let image else { return nil }
         let area = crop ?? CGRect(origin: .zero, size: size)
         let dpi = dpi.map { $0 / reduction }
         // A plain part of the screen needs no second copy of its pixels.
@@ -295,7 +357,7 @@ public final class AnnotationSession: ObservableObject {
         context.draw(full, in: CGRect(origin: CGPoint(x: -area.minX, y: area.maxY - size.height), size: size))
         context.translateBy(x: -area.minX, y: area.maxY)
         context.scaleBy(x: 1, y: -1)
-        Self.draw(marks, mosaic: mosaic, in: context)
+        for (_, mark) in Self.inDrawingOrder(marks) { draw(mark, in: context) }
         return context.makeImage().flatMap { Images.payload(from: $0, dpi: dpi) }
     }
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Covers a screen with its frozen picture, dimmed around the selection.
+/// Lies over the frozen picture of a screen, which `PictureView` shows, and dims it around the selection.
 struct CaptureView: View {
     @ObservedObject var session: CaptureSession
     @State private var pointer: CGPoint?
@@ -9,10 +9,6 @@ struct CaptureView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if !session.isScrolling {
-                Image(decorative: session.image, scale: 1).resizable()
-                    .frame(width: session.bounds.width, height: session.bounds.height)
-            }
             dimming
             if !session.isScrolling { selecting }
             if let selection = session.selection {
@@ -247,6 +243,9 @@ public enum CapturePreview {
             session.annotation.fillsText = text
             session.annotation.addSamples()
         }
-        return CaptureView(session: session)
+        return ZStack(alignment: .topLeading) {
+            Image(decorative: screen, scale: 1).resizable().frame(width: size.width, height: size.height)
+            CaptureView(session: session)
+        }
     }
 }

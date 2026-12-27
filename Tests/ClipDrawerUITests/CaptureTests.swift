@@ -24,6 +24,49 @@ final class CaptureTests: XCTestCase {
 
     private func session() -> CaptureSession { CaptureSession(image: screen(), bounds: bounds) }
 
+    func testScreenPictureLendsItsOwnMemory() throws {
+        let source = screen()
+        // The picture itself is let go; the image keeps its memory.
+        let image = try XCTUnwrap(ScreenPicture(source)?.image())
+        XCTAssertEqual([image.width, image.height], [800, 600])
+        let before = NSBitmapImageRep(cgImage: source), after = NSBitmapImageRep(cgImage: image)
+        for (x, y) in [(0, 0), (799, 0), (400, 300), (3, 599)] {
+            let old = before.colorAt(x: x, y: y)!, new = after.colorAt(x: x, y: y)!
+            XCTAssertEqual(old.redComponent, new.redComponent, accuracy: 0.01, "\(x),\(y)")
+            XCTAssertEqual(old.greenComponent, new.greenComponent, accuracy: 0.01, "\(x),\(y)")
+        }
+    }
+
+    /// Every mark is shown in a canvas of its own, which must not cut anything off.
+    func testMarksStayInsideTheirExtent() throws {
+        let annotation = session().annotation
+        annotation.addSamples()
+        XCTAssertEqual(Set(annotation.marks.map(\.tool)), Set(Mark.Tool.allCases))
+        for mark in annotation.marks {
+            let context = try XCTUnwrap(Images.context(width: 1000, height: 800))
+            // Room around the 800 x 600 image, whose origin is the top left corner.
+            context.translateBy(x: 100, y: 700)
+            context.scaleBy(x: 1, y: -1)
+            annotation.draw(mark, in: context)
+            let extent = annotation.extent(of: mark).integral.offsetBy(dx: 100, dy: 100)
+            let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            var inside = 0, outside = 0
+            for y in 0..<800 { for x in 0..<1000 where bytes[y * context.bytesPerRow + x * 4 + 3] > 0 {
+                if extent.contains(CGPoint(x: x, y: y)) { inside += 1 } else { outside += 1 }
+            } }
+            XCTAssertGreaterThan(inside, 0, "\(mark.tool)")
+            XCTAssertEqual(outside, 0, "\(mark.tool)")
+        }
+    }
+
+    func testALongScreenshotLetsTheFrozenPictureGo() {
+        let session = session()
+        session.select(CGRect(x: 10, y: 10, width: 100, height: 100))
+        session.startScrolling()
+        XCTAssertNil(session.annotation.image)
+        XCTAssertNil(session.annotation.export())
+    }
+
     private func drag(_ session: CaptureSession, _ from: CGPoint, _ to: CGPoint) {
         session.drag(from: from, to: from)
         session.drag(from: from, to: to)
