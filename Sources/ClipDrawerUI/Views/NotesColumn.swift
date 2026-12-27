@@ -67,7 +67,7 @@ struct NotesColumn: View {
         return HoverRow(minHeight: 50) { hovering in
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(lines.first ?? L("空白笔记", "Empty note")).font(DS.Typeface.bodyStrong)
+                    Text(lines.first.map(String.init) ?? L("空白笔记", "Empty note")).font(DS.Typeface.bodyStrong)
                     Spacer(minLength: 0)
                     Text(DateLabel.day(note.modified)).font(DS.Typeface.caption)
                         .foregroundStyle(DS.Palette.secondaryText)
