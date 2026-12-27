@@ -1,5 +1,6 @@
 import AppKit
 import ClipDrawerCore
+import SwiftUI
 
 /// Conversion between stored clipboard data and editable text.
 @MainActor
@@ -10,8 +11,24 @@ enum RichText {
         var html: Data?
     }
 
-    /// A font every Mac app and Word knows. The system font's private name would not travel.
+    /// Editors show everything in the system font, large enough to read. What a text is saved with is another matter:
+    /// each part keeps the font it came with, as `savedFont`, and gets it back when saved.
+    static let size: CGFloat = 15
+    static let bodyFont = NSFont.systemFont(ofSize: size)
+    static let savedFont = NSAttributedString.Key("clipdrawer.savedFont")
+    /// Where the system font has no glyph, AppKit puts in another font and leaves the one asked for here.
+    private static let askedFont = NSAttributedString.Key("NSOriginalFont")
+
+    /// The font of text written here. Every Mac app and Word knows it; the system font's private name would not travel.
     static let baseFont = NSFont(name: "Helvetica", size: 14) ?? .systemFont(ofSize: 14)
+    /// Dark enough for a white page; the dark theme shows them lighter.
+    static func color(_ color: NoteFormat.Color) -> NSColor {
+        switch color {
+        case .orange: NSColor(srgbRed: 0.78, green: 0.5, blue: 0, alpha: 1)
+        case .blue: NSColor(srgbRed: 0.18, green: 0.435, blue: 0.91, alpha: 1)
+        }
+    }
+
     static let bullet = "\t•\t"
 
     static func load(text: String, rtf: Data?, html: Data?) -> NSAttributedString {
@@ -20,11 +37,76 @@ enum RichText {
         return NSAttributedString(string: text, attributes: [.font: baseFont])
     }
 
+    static func listStyle(_ lists: [NSTextList], _ base: NSParagraphStyle) -> NSParagraphStyle {
+        let style = base.mutableCopy() as! NSMutableParagraphStyle
+        let indent = CGFloat(lists.count - 1) * 20
+        style.textLists = lists
+        style.tabStops = [NSTextTab(textAlignment: .left, location: 11 + indent), NSTextTab(textAlignment: .natural, location: 28 + indent)]
+        style.headIndent = 28 + indent
+        return style
+    }
+
+    static func systemFont(_ size: CGFloat, bold: Bool, italic: Bool) -> NSFont {
+        let font = NSFont.systemFont(ofSize: size)
+        var traits: NSFontDescriptor.SymbolicTraits = []
+        if bold { traits.insert(.bold) }
+        if italic { traits.insert(.italic) }
+        return traits.isEmpty ? font : NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(traits), size: size) ?? font
+    }
+
+    static func font(in attributes: [NSAttributedString.Key: Any]) -> NSFont {
+        attributes[askedFont] as? NSFont ?? attributes[.font] as? NSFont ?? bodyFont
+    }
+
+    static func has(_ trait: NSFontTraitMask, _ attributes: [NSAttributedString.Key: Any]) -> Bool {
+        NSFontManager.shared.traits(of: font(in: attributes)).contains(trait)
+    }
+
+    static func set(_ font: NSFont, in attributes: inout [NSAttributedString.Key: Any]) {
+        attributes[.font] = font
+        attributes[askedFont] = nil
+    }
+
+    /// For the editor: the same text in the system font. Headings stay larger.
+    static func shown(_ stored: NSAttributedString) -> NSAttributedString {
+        mapped(stored) { attributes in
+            let font = font(in: attributes)
+            attributes[savedFont] = font
+            set(systemFont(max(size, font.pointSize), bold: has(.boldFontMask, attributes), italic: has(.italicFontMask, attributes)),
+                in: &attributes)
+        }
+    }
+
+    /// For saving: the original fonts again, bold and italic as they are now.
+    static func stored(_ shown: NSAttributedString) -> NSAttributedString {
+        let manager = NSFontManager.shared
+        return mapped(shown) { attributes in
+            var font = attributes[savedFont] as? NSFont ?? baseFont
+            for trait in [NSFontTraitMask.boldFontMask, .italicFontMask] {
+                let wanted = has(trait, attributes)
+                if manager.traits(of: font).contains(trait) == wanted { continue }
+                font = wanted ? manager.convert(font, toHaveTrait: trait) : manager.convert(font, toNotHaveTrait: trait)
+            }
+            set(font, in: &attributes)
+            attributes[savedFont] = nil
+        }
+    }
+
+    private static func mapped(_ source: NSAttributedString,
+                               _ change: (inout [NSAttributedString.Key: Any]) -> Void) -> NSAttributedString {
+        let result = NSMutableAttributedString(attributedString: source)
+        source.enumerateAttributes(in: NSRange(location: 0, length: source.length)) { attributes, range, _ in
+            var changed = attributes
+            change(&changed)
+            result.setAttributes(changed, range: range)
+        }
+        return result
+    }
+
     static func content(of source: NSAttributedString) -> Content {
         let range = NSRange(location: 0, length: source.length)
-        // List markers are part of the text, set off by tabs.
-        let text = source.string
-            .replacingOccurrences(of: "(?m)^\\t([^\\t\\n]{1,4})\\t", with: "$1 ", options: .regularExpression)
+        // List markers are part of the text, set off by tabs in the view only.
+        let text = NoteText.read(source).stored().text
             .replacingOccurrences(of: "\u{FFFC}", with: "")
         return Content(
             text: text,
@@ -60,43 +142,52 @@ enum RichText {
     }
 }
 
+/// A text view with what a formatting toolbar needs. Subclasses and callers decide what is loaded and saved.
 @MainActor
-public final class TextEditSession: ObservableObject {
-    let itemID: UUID
-    let hasOriginal: Bool
-    let source: String
-    let initial: NSAttributedString
+public class RichTextSession: ObservableObject {
     @Published var isDirty = false
     /// Tells the toolbar to look at the selection again.
     @Published var selectionChanges = 0
-    /// Owned by the session so its text outlives the view when the drawer closes.
-    let view: NSTextView
+    /// Owned by the session so its text can outlive the view.
+    let view: FocusingTextView
     let scroll: NSScrollView
+    /// Of text without any format.
+    let plainAttributes: [NSAttributedString.Key: Any]
 
-    init(item: ClipItem, content: NSAttributedString) {
-        itemID = item.id
-        hasOriginal = item.originalText != nil
-        source = [item.sourceName.map { "来自 \($0)" }, DateLabel.ago(item.copiedAt, now: Date())]
-            .compactMap { $0 }.joined(separator: " · ")
-        initial = content
+    init(paragraph: NSParagraphStyle? = nil) {
+        var attributes: [NSAttributedString.Key: Any] = [.font: RichText.bodyFont]
+        attributes[.paragraphStyle] = paragraph
+        plainAttributes = attributes
         scroll = FocusingTextView.inScrollView()
-        view = scroll.documentView as! NSTextView
+        view = scroll.documentView as! FocusingTextView
         view.isRichText = true
         view.importsGraphics = false
         view.allowsUndo = true
         // Shows colors chosen for a white page legibly in the dark theme, without changing them.
         view.usesAdaptiveColorMappingForDarkAppearance = true
-        view.textStorage?.setAttributedString(content)
-        if content.length == 0 { view.typingAttributes = [.font: RichText.baseFont] }
+        view.insertionPointColor = NSColor(DS.Palette.amber)
+        view.typingAttributes = attributes
+        // Not menu or button shortcuts: two editors can be open, and only the one with the keyboard is meant.
+        view.formatShortcut = { [weak self] key in
+            switch key {
+            case "b": self?.toggle(.boldFontMask)
+            case "i": self?.toggle(.italicFontMask)
+            case "u": self?.toggle(.underlineStyle)
+            default: return false
+            }
+            return true
+        }
     }
 
-    var content: RichText.Content { RichText.content(of: view.textStorage ?? NSTextStorage()) }
+    func show(_ content: NSAttributedString) {
+        view.textStorage?.setAttributedString(content)
+        if content.length == 0 { view.typingAttributes = plainAttributes }
+    }
 
     // MARK: Formatting
 
     func isOn(_ trait: NSFontTraitMask) -> Bool {
-        guard let font = attributes[.font] as? NSFont else { return false }
-        return NSFontManager.shared.traits(of: font).contains(trait)
+        RichText.has(trait, attributes)
     }
 
     func isOn(_ key: NSAttributedString.Key) -> Bool { (attributes[key] as? Int ?? 0) != 0 }
@@ -113,10 +204,12 @@ public final class TextEditSession: ObservableObject {
     }
 
     func toggle(_ trait: NSFontTraitMask) {
-        let manager = NSFontManager.shared, on = isOn(trait)
+        let on = isOn(trait)
         change { attributes in
-            let font = attributes[.font] as? NSFont ?? RichText.baseFont
-            attributes[.font] = on ? manager.convert(font, toNotHaveTrait: trait) : manager.convert(font, toHaveTrait: trait)
+            func wanted(_ other: NSFontTraitMask) -> Bool { other == trait ? !on : RichText.has(other, attributes) }
+            let font = RichText.systemFont(RichText.font(in: attributes).pointSize,
+                                           bold: wanted(.boldFontMask), italic: wanted(.italicFontMask))
+            RichText.set(font, in: &attributes)
         }
     }
 
@@ -129,12 +222,13 @@ public final class TextEditSession: ObservableObject {
 
     /// Without a selection this formats everything, which is what one wants after pasting.
     func clearFormatting() {
+        let plain = plainAttributes
         if view.selectedRange().length == 0 {
             view.setSelectedRange(NSRange(location: 0, length: view.textStorage?.length ?? 0))
         }
         change { attributes in
             let paragraph = attributes[.paragraphStyle] as? NSParagraphStyle
-            attributes = [.font: RichText.baseFont]
+            attributes = plain
             // A list keeps its bullets: they are content, not decoration.
             if let paragraph, !paragraph.textLists.isEmpty { attributes[.paragraphStyle] = paragraph }
         }
@@ -187,12 +281,8 @@ public final class TextEditSession: ObservableObject {
         let remove = isList
         let result = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
         let list = NSTextList(markerFormat: .disc, options: 0)
-        let style = NSMutableParagraphStyle()
-        if !remove {
-            style.textLists = [list]
-            style.tabStops = [NSTextTab(textAlignment: .left, location: 11), NSTextTab(textAlignment: .natural, location: 28)]
-            style.headIndent = 28
-        }
+        let base = plainAttributes[.paragraphStyle] as? NSParagraphStyle ?? NSParagraphStyle()
+        let style = remove ? base : RichText.listStyle([list], base)
 
         var starts: [Int] = []
         var location = 0
@@ -224,4 +314,23 @@ public final class TextEditSession: ObservableObject {
             : NSRange(location: range.location, length: end - range.location))
         selectionChanges += 1
     }
+}
+
+/// Edits a copied text.
+@MainActor
+public final class TextEditSession: RichTextSession {
+    let itemID: UUID
+    let hasOriginal: Bool
+    let source: String
+
+    init(item: ClipItem, content: NSAttributedString) {
+        itemID = item.id
+        hasOriginal = item.originalText != nil
+        source = [item.sourceName.map { "来自 \($0)" }, DateLabel.ago(item.copiedAt, now: Date())]
+            .compactMap { $0 }.joined(separator: " · ")
+        super.init()
+        show(RichText.shown(content))
+    }
+
+    var content: RichText.Content { RichText.content(of: RichText.stored(view.textStorage ?? NSTextStorage())) }
 }

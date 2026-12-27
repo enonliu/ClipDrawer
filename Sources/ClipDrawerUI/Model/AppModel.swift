@@ -43,8 +43,19 @@ public final class AppModel: ObservableObject {
     public struct NoteEditor: Equatable {
         public var filename: String
         public var text: String
+        public var format: NoteFormat
         /// What the file held when last read or written by us.
         var saved: String
+        var savedFormat: NoteFormat
+        var isSaved: Bool { text == saved && format == savedFormat }
+
+        init(_ note: Note) {
+            filename = note.filename
+            text = note.text
+            format = note.format
+            saved = note.text
+            savedFormat = note.format
+        }
     }
 
     public init(settings: AppSettings, supportDirectory: URL, pasteboard: NSPasteboard = .general) throws {
@@ -145,9 +156,10 @@ public final class AppModel: ObservableObject {
         if todos != contents.todos { todos = contents.todos }
         if notes != contents.notes { notes = contents.notes }
         // An open note without unsaved typing follows changes from the other Mac.
-        if let editor, editor.text == editor.saved,
-           let note = notes.first(where: { $0.filename == editor.filename }), note.text != editor.text {
-            self.editor = NoteEditor(filename: note.filename, text: note.text, saved: note.text)
+        if let editor, editor.isSaved,
+           let note = notes.first(where: { $0.filename == editor.filename }),
+           note.text != editor.text || note.format != editor.format {
+            self.editor = NoteEditor(note)
         }
         promoteDueTodos()
     }
@@ -579,13 +591,15 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    public func open(_ note: Note) {
-        editor = NoteEditor(filename: note.filename, text: note.text, saved: note.text)
-    }
+    public func open(_ note: Note) { editor = NoteEditor(note) }
 
-    public func editNote(_ text: String) {
-        guard editor != nil, editor?.text != text else { return }
+    /// Without a format, the present one moves along with the text.
+    public func editNote(_ text: String, format: NoteFormat? = nil) {
+        guard let current = editor else { return }
+        let format = format ?? current.format.adapted(from: current.text, to: text)
+        guard current.text != text || current.format != format else { return }
         editor?.text = text
+        editor?.format = format
         NSObject.cancelPreviousPerformRequests(withTarget: saver)
         saver.action = { [weak self] in self?.saveNote() }
         saver.perform(#selector(DelayedAction.run), with: nil, afterDelay: 0.6)
@@ -595,15 +609,16 @@ public final class AppModel: ObservableObject {
 
     public func saveNote() {
         NSObject.cancelPreviousPerformRequests(withTarget: saver)
-        guard let current = editor, current.text != current.saved else { return }
+        guard let current = editor, !current.isSaved else { return }
         attempt("保存笔记") {
             var filename = current.filename
-            if case .conflict(let copy) = try folder.notes.save(filename, text: current.text, base: current.saved) {
+            if case .conflict(let copy) = try folder.notes.save(
+                filename, text: current.text, format: current.format, base: current.saved) {
                 filename = copy
                 errorMessage = "这条笔记同时在另一台 Mac 上改过，两个版本都已保留。"
             }
-            editor = NoteEditor(filename: filename, text: current.text, saved: current.text)
-            let note = Note(filename: filename, text: current.text, modified: Date())
+            let note = Note(filename: filename, text: current.text, format: current.format, modified: Date())
+            editor = NoteEditor(note)
             changed {
                 notes.removeAll { $0.filename == filename }
                 notes.insert(note, at: 0)
@@ -613,7 +628,7 @@ public final class AppModel: ObservableObject {
 
     public func closeNote() {
         saveNote()
-        guard let current = editor, current.text == current.saved else { return }
+        guard let current = editor, current.isSaved else { return }
         editor = nil
         if current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let note = notes.first(where: { $0.filename == current.filename }) { delete(note) }
@@ -621,7 +636,8 @@ public final class AppModel: ObservableObject {
 
     public func delete(_ note: Note) {
         attempt("删除笔记") {
-            let file = folder.notes.url.appendingPathComponent(note.filename)
+            let notesFolder = folder.notes
+            let file = notesFolder.url.appendingPathComponent(note.filename)
             if note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 try FileManager.default.removeItem(at: file)
             } else {
@@ -632,12 +648,14 @@ public final class AppModel: ObservableObject {
                         guard let self else { return }
                         self.attempt("撤销") {
                             try FileManager.default.moveItem(at: trashed, to: file)
+                            try notesFolder.write(note.format, of: note.filename, text: note.text)
                             self.changed { self.notes.insert(note, at: 0) }
                         }
                         self.reload()
                     }
                 }
             }
+            try notesFolder.write(NoteFormat(), of: note.filename, text: "")
             if editor?.filename == note.filename { editor = nil }
             changed { notes.removeAll { $0.filename == note.filename } }
         }
@@ -672,7 +690,7 @@ public final class AppModel: ObservableObject {
     @discardableResult
     public func useFolder(_ root: URL, merging: Bool) -> Bool {
         saveNote()
-        if let editor, editor.text != editor.saved { return false }
+        if let editor, !editor.isSaved { return false }
         guard root.standardizedFileURL != folder.root.standardizedFileURL else {
             settings.dataFolderPath = root.path
             return true

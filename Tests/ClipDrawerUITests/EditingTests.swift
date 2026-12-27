@@ -98,13 +98,35 @@ final class EditingTests: XCTestCase {
         XCTAssertTrue(again.isList)
     }
 
+    func testTheEditorShowsTheSystemFontAndSavesTheOriginal() throws {
+        let times = NSFont(name: "Times New Roman", size: 12)!
+        let rich = NSMutableAttributedString(string: "one 二 three", attributes: [.font: times])
+        rich.addAttribute(.font, value: NSFont(name: "Times New Roman Bold", size: 24)!, range: NSRange(location: 6, length: 5))
+        let session = try startEditing(ClipPayload(text: "one 二 three", rtf: rich.rtf(from: NSRange(location: 0, length: 11))))
+        let storage = session.view.textStorage!
+        XCTAssertEqual(storage.attributes(at: 0, effectiveRange: nil)[.font] as? NSFont, RichText.bodyFont)
+        let heading = storage.attributes(at: 6, effectiveRange: nil)
+        XCTAssertEqual(RichText.font(in: heading).pointSize, 24)
+        XCTAssertTrue(RichText.has(.boldFontMask, heading))
+
+        session.view.setSelectedRange(NSRange(location: 0, length: 3))
+        session.toggle(.boldFontMask)
+        model.finishTextEditAndCopy()
+        let saved = try saved()
+        let first = saved.attributes(at: 0, effectiveRange: nil)[.font] as! NSFont
+        XCTAssertEqual(first.familyName, "Times New Roman")
+        XCTAssertEqual(first.pointSize, 12)
+        XCTAssertTrue(NSFontManager.shared.traits(of: first).contains(.boldFontMask))
+        XCTAssertEqual((saved.attributes(at: 6, effectiveRange: nil)[.font] as! NSFont).pointSize, 24)
+    }
+
     func testClearFormattingKeepsText() throws {
         let rich = NSAttributedString(string: "x y", attributes: [.font: NSFont.boldSystemFont(ofSize: 30), .foregroundColor: NSColor.red])
         let session = try startEditing(ClipPayload(text: "x y", rtf: rich.rtf(from: NSRange(location: 0, length: 3))))
         session.view.setSelectedRange(NSRange(location: 0, length: 0))
         session.clearFormatting()
         let attributes = session.view.textStorage!.attributes(at: 0, effectiveRange: nil)
-        XCTAssertEqual(attributes[.font] as? NSFont, RichText.baseFont)
+        XCTAssertEqual(attributes[.font] as? NSFont, RichText.bodyFont)
         XCTAssertNil(attributes[.foregroundColor])
         XCTAssertEqual(session.content.text, "x y")
     }

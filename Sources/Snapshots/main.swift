@@ -145,7 +145,14 @@ func main() throws {
         try render(CapturePreview.view(screen: screen.makeImage()!, size: screenSize, selection: selection, drawing: drawing, text: name == "low"),
                    size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-\(name).png"))
     }
-    if let note = model.notes.first { model.open(note) }
+    if let note = model.notes.first {
+        model.open(note)
+        let text = "周报要点\n• 完成第一阶段\n• 运行 git status --short\n下周继续", source = text as NSString
+        model.editNote(text, format: NoteFormat(
+            runs: [.init(start: 0, length: 4, style: .init(marks: .bold)),
+                   .init(start: source.range(of: "第一阶段").location, length: 4, style: .init(color: .orange))],
+            items: [.init(start: 5, levels: ["{disc}"]), .init(start: source.range(of: "• 运行").location, levels: ["{disc}"])]))
+    }
     try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
                theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))
     try render(SettingsView(model: model), size: NSSize(width: 520, height: 640), theme: .dark,

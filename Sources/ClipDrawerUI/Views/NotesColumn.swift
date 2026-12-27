@@ -48,7 +48,7 @@ struct NotesColumn: View {
             }
             .padding(.leading, 10).padding(.trailing, DS.Space.m)
             .frame(height: DS.Size.header)
-            PlainTextEditor(text: Binding(get: { editor.text }, set: { model.editNote($0) }))
+            NoteTextEditor(text: editor.text, format: editor.format) { model.editNote($0, format: $1) }
                 .id(editor.filename)
                 .padding(.leading, 10).padding(.trailing, DS.Space.m)
         }
@@ -90,52 +90,75 @@ struct NotesColumn: View {
     }
 }
 
-/// SwiftUI's TextEditor turns "--" into a dash and straightens quotes, which breaks pasted commands.
-struct PlainTextEditor: NSViewRepresentable {
-    @Binding var text: String
+/// A text view of our own, because SwiftUI's TextEditor turns "--" into a dash and straight quotes into curly ones.
+struct NoteTextEditor: View {
+    let text: String
+    let format: NoteFormat
+    let onChange: (String, NoteFormat) -> Void
+    @StateObject private var session = RichTextSession(paragraph: NoteText.paragraph)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            FormatBar(session: session)
+            NoteTextView(session: session, text: text, format: format, onChange: onChange)
+        }
+    }
+}
+
+private struct NoteTextView: NSViewRepresentable {
+    let session: RichTextSession
+    let text: String
+    let format: NoteFormat
+    let onChange: (String, NoteFormat) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = FocusingTextView.inScrollView()
-        let view = scroll.documentView as! NSTextView
+        let view = session.view
         view.delegate = context.coordinator
-        view.isRichText = false
-        view.allowsUndo = true
-        view.font = .systemFont(ofSize: 14)
-        view.textColor = NSColor(DS.Palette.text)
-        view.insertionPointColor = NSColor(DS.Palette.amber)
-        view.textContainerInset = NSSize(width: 5, height: 4)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 5
-        view.defaultParagraphStyle = paragraph
-        view.typingAttributes[.paragraphStyle] = paragraph
-        view.string = text
-        return scroll
+        view.textContainerInset = NSSize(width: 5, height: 10)
+        view.defaultParagraphStyle = NoteText.paragraph
+        view.formatted = { NoteText.pasted(from: $0) }
+        context.coordinator.show(text, format)
+        view.setSelectedRange(NSRange(location: view.textStorage?.length ?? 0, length: 0))
+        return session.scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
-        let view = scroll.documentView as! NSTextView
         // Replacing the text while an input method is composing would cancel the composition.
-        if view.string != text, !view.hasMarkedText() {
-            view.string = text
-            // The recorded steps refer to the old text.
-            context.coordinator.undoManager.removeAllActions()
-        }
+        if !session.view.hasMarkedText() { context.coordinator.show(text, format) }
     }
 
+    @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: PlainTextEditor
+        var parent: NoteTextView
+        /// What the view holds, the way it is stored.
+        private var shown: (text: String, format: NoteFormat)?
         /// Its own, so that ⌘Z in one note never replays typing from another.
-        let undoManager = UndoManager()
-        init(_ parent: PlainTextEditor) { self.parent = parent }
+        private let undoManager = UndoManager()
+        init(_ parent: NoteTextView) { self.parent = parent }
 
         func undoManager(for view: NSTextView) -> UndoManager? { undoManager }
 
+        func show(_ text: String, _ format: NoteFormat) {
+            if let shown, shown.text == text, shown.format == format { return }
+            shown = (text, format)
+            parent.session.show(NoteText.attributed(text, format))
+            // The recorded steps refer to the old text.
+            undoManager.removeAllActions()
+        }
+
         func textDidChange(_ notification: Notification) {
-            guard let view = notification.object as? NSTextView, !view.hasMarkedText() else { return }
-            parent.text = view.string
+            guard let view = notification.object as? NSTextView, !view.hasMarkedText(), let storage = view.textStorage else { return }
+            let stored = NoteText.read(storage).stored()
+            shown = stored
+            parent.onChange(stored.text, stored.format)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            // Also sent while SwiftUI is updating, when publishing is not allowed.
+            DispatchQueue.main.async { self.parent.session.selectionChanges += 1 }
         }
     }
 }
