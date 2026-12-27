@@ -1,31 +1,41 @@
-# ClipDrawer
+<p align="center"><img src="docs/images/icon.png" width="112" alt="ClipDrawer 图标"></p>
+<h1 align="center">ClipDrawer</h1>
+<p align="center">从屏幕顶部下拉的 Mac 小抽屉：剪贴板历史、收藏、待办、笔记和截图。</p>
+<p align="center"><a href="https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip"><b>下载最新版</b></a> · <a href="https://github.com/enonliu/ClipDrawer/releases">所有版本</a> · <a href="README.en.md">English</a></p>
 
-从屏幕顶部下拉的 Mac 小工具：剪贴板历史、收藏、待办和笔记。原生支持 Apple 芯片，需要 macOS 15 或更新版本。
+![打开的 ClipDrawer 面板，从左到右是剪贴板历史、收藏、待办和笔记](docs/images/drawer.png)
+
+需要 Apple 芯片的 Mac 和 macOS 15 或更新版本。界面只有中文。
+
+## 能做什么
+
+- **剪贴板历史**：自动记下复制过的文字、图片和文件，点一下就能再次复制。文字可以改格式，图片可以标注。
+- **收藏**：把常用的文字和图片加上星标，随时取用，也能直接拖进其他应用。
+- **待办**：随手记一件事，分成收集箱、今天、等待和以后。
+- **笔记**：每条笔记是一个普通的文本文件。输入什么就保存什么，`--` 和直引号不会被系统改写。
+- **截图**：按 ⌘⇧A 框选，加方框、箭头、文字或马赛克，按回车复制。也能滚动页面拼成长图，或把截图钉在屏幕上。
+- **同步**：笔记、待办和收藏可以放进 iCloud Drive，在几台 Mac 之间同步。
+
+![在截图上画方框、箭头和马赛克](docs/images/capture.png)
 
 ## 安装
 
-1. 从仓库的 Releases 页面下载草稿“ClipDrawer 试用版”里的 `ClipDrawer.zip`，解压后把 `ClipDrawer.app` 拖进“应用程序”。
-2. 第一次打开会被 macOS 拦下，因为应用没有 Apple 开发者签名。到“系统设置 > 隐私与安全性”，在页面下方点“仍要打开”。
+1. 下载 [ClipDrawer.zip](https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip)，解压后把 `ClipDrawer.app` 拖进“应用程序”。
+2. 第一次打开会被 macOS 拦下，因为应用没有经过 Apple 公证（notarization）。到“系统设置 > 隐私与安全性”，在页面下方点“仍要打开”。
+3. 要用截图，再到“隐私与安全性 > 录屏与系统录音”里允许 ClipDrawer。
 
-## 打开和拖拽
+以后的新版可以直接在应用里安装：打开 ClipDrawer 的设置，在“更新”里点“检查更新…”。每个更新都要通过签名校验才会安装。
 
-- 鼠标移到屏幕顶端并向下滚动，或点菜单栏图标。带刘海或灵动岛的 MacBook 上，鼠标在那里停约半秒也会打开，可在设置里关闭。点灵动岛仍是系统自己的操作。
-- 收藏和历史里的图片、文字可以直接拖进其他应用。图片同时以文件和图片数据提供；只收纯文字的输入框放不了图片，可能会变成文件路径。拖出面板后面板会让开。
+## 怎么打开
 
-## 截图
+- 鼠标移到屏幕顶端并向下滚动，或点菜单栏图标。
+- 在带刘海或灵动岛的 MacBook 上，鼠标在那里停约半秒也会打开，可以在设置里关闭。
 
-按 ⌘⇧A（可在设置里修改）框选区域，可以加方框、圆圈、箭头、画笔、马赛克和文字，然后按回车复制，图片同时进入剪贴板历史。也可以保存、钉在屏幕上、分享，或滚动页面拼成长图。Retina 屏上默认按 2 倍输出，和屏幕一样清晰；点工具条上的“1×”改为 1 倍，尺寸减半。
+## 数据和隐私
 
-第一次使用要在“系统设置 > 隐私与安全性 > 录屏与系统录音”里允许 ClipDrawer。应用没有 Apple 开发者签名，所以每次更新后可能要在那里移除再重新添加。
-
-## 数据放在哪里
-
-- 剪贴板历史：`~/Library/Application Support/ClipDrawer/History`，只存本机，不加密。复制过的密码也在里面。
-- 笔记、待办、收藏：默认同在本机，可在设置里改到 iCloud Drive 或任意文件夹。每条笔记是一个 `.txt` 文件，只有原样的文字；粗体、颜色等格式另存在旁边的 `NoteFormats` 文件夹，删掉它只会丢格式，不会丢文字。
-
-## 内存
-
-应用平时收在后台，所以内存占用有专门的设计和上限，用 `scripts/memory.swift` 实测。设计见 [docs/memory.md](docs/memory.md)，测试方法见 [docs/testing.md](docs/testing.md)。
+- 没有账号，也不上传任何内容。应用只会联网检查和下载更新，可以在设置里关掉自动检查。
+- 剪贴板历史在 `~/Library/Application Support/ClipDrawer/History`，只存本机，**不加密。复制过的密码也会留在里面。**
+- 笔记、待办、收藏默认也在本机，可以改到 iCloud Drive 或任意文件夹。笔记是 `.txt` 文件，粗体、颜色等格式另存在旁边的 `NoteFormats` 文件夹，删掉它只会丢格式。
 
 ## 开发
 
@@ -35,4 +45,6 @@ scripts/package.sh      # 生成 dist/ClipDrawer.app
 swift run Snapshots out # 用示例数据把界面渲染成 PNG
 ```
 
-`ClipDrawerCore` 是只依赖 Foundation 的数据层，`ClipDrawerUI` 是界面和窗口，`ClipDrawer` 是启动入口。
+`ClipDrawerCore` 是只依赖 Foundation 的数据层，`ClipDrawerUI` 是界面和窗口，`ClipDrawer` 是启动入口，并用 [Sparkle](https://sparkle-project.org) 更新应用。
+
+应用整天在后台，所以内存占用有专门的设计和上限，见 [docs/memory.md](docs/memory.md)。测试方法见 [docs/testing.md](docs/testing.md)，发布方法见 [docs/releasing.md](docs/releasing.md)。

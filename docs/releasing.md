@@ -1,0 +1,26 @@
+# 发布新版
+
+安装好的应用读取最新一个 GitHub Release 里的 `appcast.xml`，再从那里下载 `ClipDrawer.zip`。
+
+## 钥匙
+
+发布需要两样秘密，由 `scripts/make-keys.sh` 生成一次，放在仓库之外的文件夹里，绝不提交：
+
+- **更新私钥** `update-key`：应用只安装用它签名的更新。丢了它，已安装的应用再也收不到更新，只能重新下载安装；泄露了，别人就能伪造更新。
+- **签名证书** `signing.p12` 和它的密码 `signing-password`：macOS 靠它认出每一版都是同一个应用。换了证书，录屏等权限要重新允许。
+
+整个文件夹要另外备份一份。
+
+## 步骤
+
+1. 在 `docs/releases/<版本>.md` 里写这一版的变化，用户会在更新窗口里看到。
+2. 在 Mac 上打包：
+
+   ```sh
+   KEYS=<钥匙文件夹> VERSION=0.5.0 scripts/release.sh
+   ```
+
+   版本号写成三段，后两段不超过 99。脚本会检查公钥和本机路径，任何一项不对就停下。
+3. 在 GitHub 上新建 Release，标签（tag）是 `v` 加版本号，附上 `dist/ClipDrawer.zip` 和 `dist/appcast.xml`。文件名不能改，不要勾选“pre-release”，否则应用找不到。
+
+发布前可以先在本机走一遍更新：用 `TEST=1 FEED=http://localhost:8123/appcast.xml DOWNLOAD=http://localhost:8123` 打出两个版本的测试版，再用 `python3 -m http.server 8123` 提供较新的那一个。
