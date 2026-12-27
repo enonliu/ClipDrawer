@@ -40,6 +40,7 @@ package final class CaptureRehearsal {
 
     package func useSingleScale() { session?.isSingleScale = true }
     package func finish() { session?.perform(.done) }
+    package func cancel() { session?.perform(.cancel) }
     package func pin() { session?.perform(.pin) }
     package func closePins() { PinnedImage.closeAll() }
 
