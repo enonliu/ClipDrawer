@@ -30,6 +30,8 @@ let budgets: [String: (settled: Double, peak: Double)] = [
     "Open and close 30 times": (70, 90),
 ]
 /// Lists the largest blocks and who made them. Recording that takes memory itself, so nothing is compared then.
+/// Only the steps that need no mouse or keyboard, and so no permission to control other apps.
+let withoutInput = ProcessInfo.processInfo.environment["NO_INPUT"] != nil
 let isTracing = ProcessInfo.processInfo.environment["TRACE"] != nil
 
 func pause(_ seconds: Double) {
@@ -354,6 +356,7 @@ func pointAtPicture() -> CGPoint? {
 
 measure("Launch, 500 entries", settle: 6) {}
 details("idle")
+if !withoutInput {
 measure("Open the drawer") { open() }
 details("open")
 measure("Scroll through the whole history") {
@@ -363,6 +366,7 @@ measure("Scroll through the whole history") {
 details("scrolled")
 measure("Close the drawer", settle: 14) { close() }
 details("closed")
+}
 
 measure("Copy 6 pictures of 4K elsewhere") {
     for number in 100..<106 {
@@ -388,6 +392,13 @@ measure("Copy 5 texts of 5 MB elsewhere") {
         NSPasteboard.general.setString("\(number) " + String(repeating: "a line of a long log\n", count: 250_000), forType: .string)
         check("the text is recorded", wait(10) { newestID() != before })
     }
+}
+if withoutInput {
+    measure("Wait two minutes", settle: 120) {}
+    details("waited")
+    print(table.joined(separator: "\n"))
+    app.terminate()
+    exit(failures == 0 ? 0 : 1)
 }
 measure("Copy a 4K picture from the drawer", settle: 14) {
     open()

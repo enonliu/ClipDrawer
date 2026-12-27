@@ -15,6 +15,8 @@ done
 否则测试内容会进入它们的历史，快捷键也会冲突。脚本会清空测试版的数据，所以只接受测试版。
 测试版的数据和保存的截图都在它旁边的 `ClipDrawer Test Data` 文件夹里，设置在 `com.enonliu.clipdrawer.test`，与正式版分开。
 
-运行脚本的终端需要“辅助功能”和“录屏与系统录音”权限。
+运行脚本的应用需要“录屏与系统录音”权限，以及控制其他应用的权限。后者在 macOS 27.3 里从“辅助功能”移到了
+“隐私与安全性 > System & App Protection Override”。权限很大，测完请关掉。不想授权时，可以只测不需要模拟操作的内存部分：
+`NO_INPUT=1 .build/memory "dist-test/ClipDrawer Test.app" .build/shots`。ClipDrawer 自己不需要这项权限。
 
 GitHub Actions 只能手动启动，因为私有仓库的 macOS 运行时间要计费。
