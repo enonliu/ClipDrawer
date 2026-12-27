@@ -151,6 +151,8 @@ public class RichTextSession: ObservableObject {
     /// Owned by the session so its text can outlive the view.
     let view: FocusingTextView
     let scroll: NSScrollView
+    /// Its own. The window's would keep every text that was ever edited, and ⌘Z in one would replay typing from another.
+    let undoManager = UndoManager()
     /// Of text without any format.
     let plainAttributes: [NSAttributedString.Key: Any]
 

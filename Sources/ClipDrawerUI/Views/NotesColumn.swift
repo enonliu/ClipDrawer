@@ -135,18 +135,16 @@ private struct NoteTextView: NSViewRepresentable {
         var parent: NoteTextView
         /// What the view holds, the way it is stored.
         private var shown: (text: String, format: NoteFormat)?
-        /// Its own, so that ⌘Z in one note never replays typing from another.
-        private let undoManager = UndoManager()
         init(_ parent: NoteTextView) { self.parent = parent }
 
-        func undoManager(for view: NSTextView) -> UndoManager? { undoManager }
+        func undoManager(for view: NSTextView) -> UndoManager? { parent.session.undoManager }
 
         func show(_ text: String, _ format: NoteFormat) {
             if let shown, shown.text == text, shown.format == format { return }
             shown = (text, format)
             parent.session.show(NoteText.attributed(text, format))
             // The recorded steps refer to the old text.
-            undoManager.removeAllActions()
+            parent.session.undoManager.removeAllActions()
         }
 
         func textDidChange(_ notification: Notification) {

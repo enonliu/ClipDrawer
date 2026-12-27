@@ -77,6 +77,8 @@ private struct RichTextEditor: NSViewRepresentable {
         let session: TextEditSession
         init(_ session: TextEditSession) { self.session = session }
 
+        func undoManager(for view: NSTextView) -> UndoManager? { session.undoManager }
+
         func textDidChange(_ notification: Notification) {
             if !session.isDirty { session.isDirty = true }
         }

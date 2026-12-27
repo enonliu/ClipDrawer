@@ -115,6 +115,21 @@ final class MemoryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(model.imageURL(model.history[0]))), payload.png)
     }
 
+    func testTheDrawerKeepsNothingOfAnEditedText() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(text: "copied"))
+        let controller = DrawerController(model: model)
+        controller.open(on: try XCTUnwrap(NSScreen.main))
+        defer { controller.close() }
+        model.edit(model.history[0])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let view = try XCTUnwrap(model.textEdit).view
+        XCTAssertTrue(controller.panel.firstResponder === view)
+        view.insertText("!", replacementRange: NSRange(location: 6, length: 0))
+        XCTAssertEqual(view.undoManager?.canUndo, true)
+        XCTAssertNotEqual(controller.panel.undoManager?.canUndo, true)
+    }
+
     func testAClosedDrawerReleasesItsViewsButNotWhatWasTyped() throws {
         let model = try makeModel()
         model.record(ClipPayload(text: "copied"))

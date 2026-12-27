@@ -28,6 +28,8 @@ let budgets: [String: (settled: Double, peak: Double)] = [
     "Take a screenshot of the whole screen": (80, 100),
     "Take a long screenshot": (80, 130),
     "Open and close 30 times": (70, 90),
+    // The state the app is in nearly all day.
+    "Quiet for two minutes": (60, 90),
 ]
 /// Lists the largest blocks and who made them. Recording that takes memory itself, so nothing is compared then.
 /// Only the steps that need no mouse or keyboard, and so no permission to control other apps.
@@ -406,7 +408,7 @@ measure("Copy 5 texts of 5 MB elsewhere") {
     }
 }
 if withoutInput {
-    measure("Wait two minutes", settle: 120) {}
+    measure("Quiet for two minutes", settle: 120) {}
     details("waited")
     print(table.joined(separator: "\n"))
     app.terminate()
@@ -470,6 +472,7 @@ measure("Take a long screenshot", settle: 5) {
 measure("Open and close 30 times", settle: 14) {
     for _ in 0..<30 { open(); close() }
 }
+measure("Quiet for two minutes", settle: 120) {}
 details("end")
 
 let summary = table.joined(separator: "\n") + "\n"

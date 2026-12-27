@@ -1,5 +1,6 @@
 // Measures the memory that screenshots take, on the screens of this Mac, with made-up pictures.
-// Usage: swift run -c release CaptureMemory
+// Usage: swift run -c release CaptureMemory [drawer]
+// With `drawer` it measures what the drawer leaves behind instead; see Drawer.swift.
 // Needs no permission and leaves the clipboard and ClipDrawer's data alone, but covers the screens for about 30 seconds.
 import AppKit
 import ClipDrawerUI
@@ -117,6 +118,9 @@ func measure() async throws -> Bool {
 
 NSApplication.shared.setActivationPolicy(.accessory)
 Task { @MainActor in
-    do { exit(try await measure() ? 0 : 1) } catch { print("FAIL  \(error)"); exit(1) }
+    do {
+        let passed = CommandLine.arguments.contains("drawer") ? try await measureDrawer() : try await measure()
+        exit(passed ? 0 : 1)
+    } catch { print("FAIL  \(error)"); exit(1) }
 }
 NSApplication.shared.run()

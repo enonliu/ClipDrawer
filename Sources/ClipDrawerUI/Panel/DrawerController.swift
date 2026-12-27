@@ -74,6 +74,11 @@ public final class DrawerController {
         // The window has buffers of its own size too. `layout` gives it back its size.
         panel.setFrame(NSRect(x: 0, y: 0, width: 1, height: 1), display: false)
         FreedMemory.returnSoon()
+        // The small pictures make opening it again soon instant. After a while nobody is coming back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 300) { [weak self] in
+            guard self?.host == nil else { return }
+            Task { await Thumbnails.shared.clear() }
+        }
     }
 
     private func unloadLater() {
