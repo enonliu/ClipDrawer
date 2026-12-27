@@ -16,7 +16,7 @@ Needs a Mac with Apple silicon and macOS 15 or later. **The interface is in Chin
 - **Screenshots**: press ⌘⇧A, click a window or drag over an area, add boxes, arrows, text or a mosaic, and press Return to copy. You can also scroll a page into one long picture, or pin a screenshot to the screen.
 - **Sync**: notes, to-dos and favorites can live in iCloud Drive and follow you to your other Macs.
 
-![Boxes, arrows and a mosaic drawn on a screenshot](docs/images/capture.png)
+![While taking a screenshot, the window under the pointer is highlighted and a click selects it](docs/images/capture.png)
 
 ## Install
 
