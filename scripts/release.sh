@@ -32,7 +32,7 @@ else OUT=dist APP=dist/ClipDrawer.app; fi
 BUILT="$(plutil -extract SUPublicEDKey raw "$APP/Contents/Info.plist")"
 [ "$BUILT" = "$(cat "$KEYS/update-key.pub")" ] || { echo "PUBLIC_KEY in scripts/package.sh is not the one in $KEYS." >&2; exit 1; }
 # The download is public, so it must not tell who built it and where.
-if grep -rqF "$HOME" "$APP"; then echo "$APP contains the path of your home folder:" >&2; grep -rlF "$HOME" "$APP" >&2; exit 1; fi
+if [ -z "${TEST:-}" ] && grep -rqF "$HOME" "$APP"; then echo "$APP contains the path of your home folder:" >&2; grep -rlF "$HOME" "$APP" >&2; exit 1; fi
 # macOS remembers permissions by this line, so it must be the same in every version.
 codesign -d -r- "$APP" 2> /dev/null | grep 'certificate leaf'
 

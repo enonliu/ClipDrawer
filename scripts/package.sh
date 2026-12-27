@@ -11,7 +11,7 @@ BUILD=$((MAJOR * 10000 + MINOR * 100 + PATCH))
 # macOS takes every such build for another app and asks for screen recording again.
 SIGN=(--force --sign "${SIGN_IDENTITY:--}")
 if [ -n "${SIGN_KEYCHAIN:-}" ]; then SIGN+=(--keychain "$SIGN_KEYCHAIN"); fi
-PUBLIC_KEY="${PUBLIC_KEY:-@PUBLIC_KEY@}"
+PUBLIC_KEY="${PUBLIC_KEY:-IjcTXWQI2EFS77il/Ab7PpoNRswuiX3pxQNwqb7Ev9Q=}"
 if [ -n "${TEST:-}" ]; then OUT=dist-test NAME="ClipDrawer Test" ID=com.enonliu.clipdrawer.test FEED="${FEED:-}"
 else OUT=dist NAME=ClipDrawer ID=com.enonliu.clipdrawer
   FEED="${FEED:-https://github.com/enonliu/ClipDrawer/releases/latest/download/appcast.xml}"; fi
@@ -22,8 +22,8 @@ APP="$OUT/$NAME.app"
 rm -rf "$OUT"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN/ClipDrawer" "$APP/Contents/MacOS/ClipDrawer"
-# The debug symbols name folders on this Mac.
-strip -S -x "$APP/Contents/MacOS/ClipDrawer"
+# The debug symbols name folders on this Mac. Test builds stay here, and need them to tell what takes memory.
+if [ -z "${TEST:-}" ]; then strip -S -x "$APP/Contents/MacOS/ClipDrawer"; fi
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 ditto "$BIN/Sparkle.framework" "$SPARKLE"
 # Only sandboxed apps need these.

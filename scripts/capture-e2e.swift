@@ -262,8 +262,15 @@ key(0, [.maskCommand, .maskShift])
 wait { cover() != nil }
 pause(0.4)
 drag(CGPoint(x: 150, y: 250), CGPoint(x: 450, y: 450))
+/// Whether any app shows a menu. The first share menu after the Mac starts can take several seconds, and Escape
+/// before it is there ends the screenshot.
+func menuIsOpen() -> Bool {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.contains { $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.popUpMenuWindow)) }
+}
 clickOn("分享")
-pause(1.5)
+check("the share menu opens", wait(15) { menuIsOpen() })
+pause(0.5)
 shoot("share")
 key(53)
 pause(0.6)
