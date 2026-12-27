@@ -241,6 +241,25 @@ final class EditingTests: XCTestCase {
         XCTAssertNotNil(model.annotation)
     }
 
+    /// Large letters can be read through many small cells, so a large area gets few, large blocks.
+    func testMosaicBlocksGrowWithTheArea() throws {
+        model.record(ClipPayload(png: stripes(), width: 320, height: 200))
+        model.annotate(model.history[0])
+        let session = try XCTUnwrap(model.annotation)
+        drag(session, .mosaic, CGPoint(x: 16, y: 32), CGPoint(x: 304, y: 192))
+        model.finishAnnotation()
+        let result = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(pasteboard.data(forType: .png))))
+        for y in [33, 110, 190] {
+            let changes = (16..<303).filter { pixel(result, $0, y) != pixel(result, $0 + 1, y) }
+            XCTAssertLessThanOrEqual(changes.count, 5, "row \(y) changes at \(changes)")
+        }
+        for x in [17, 160, 302] {
+            let changes = (32..<191).filter { pixel(result, x, $0) != pixel(result, x, $0 + 1) }
+            XCTAssertLessThan(changes.count, Mosaic.blocksAcross, "column \(x) changes at \(changes)")
+        }
+        XCTAssertNotEqual(pixel(result, 310, 110), pixel(result, 311, 110), "outside is untouched")
+    }
+
     func testMosaicAtTheEdgesAndOutOfBounds() throws {
         model.record(ClipPayload(png: stripes(), width: 320, height: 200))
         model.annotate(model.history[0])
