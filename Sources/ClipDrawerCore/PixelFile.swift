@@ -1,15 +1,15 @@
 import Foundation
 
-/// Rows of pixels kept in a temporary file instead of memory, because a long screenshot can take 160 MB.
+/// Pixels or a picture kept in a temporary file instead of memory, because a long screenshot can take 160 MB.
 /// The file has no name any more, so nobody else can open it and it is gone when this is, even after a crash.
 /// Not thread-safe: use it from one place at a time.
-final class PixelFile {
+public final class PixelFile {
     struct Failure: Error {}
 
     private let descriptor: Int32
     private(set) var count = 0
 
-    init() throws {
+    public init() throws {
         var path = Array(FileManager.default.temporaryDirectory.appendingPathComponent("clipdrawer-XXXXXX").path.utf8CString)
         descriptor = mkstemp(&path)
         guard descriptor >= 0 else { throw Failure() }
@@ -17,6 +17,17 @@ final class PixelFile {
     }
 
     deinit { close(descriptor) }
+
+    /// For another process to write to. Valid as long as this is.
+    public var handle: FileHandle { FileHandle(fileDescriptor: descriptor, closeOnDealloc: false) }
+
+    /// The contents after something else wrote them through `handle`.
+    public func mappedAsWritten() throws -> Data {
+        let end = lseek(descriptor, 0, SEEK_END)
+        guard end >= 0 else { throw Failure() }
+        count = Int(end)
+        return try mapped()
+    }
 
     /// Cuts the file to `end` and continues there. After a failure the file is as before, up to `end`.
     func write(_ bytes: UnsafeRawBufferPointer, at end: Int) throws {

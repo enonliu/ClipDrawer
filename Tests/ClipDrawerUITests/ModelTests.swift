@@ -58,6 +58,37 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(seen[1].text, "hello")
     }
 
+    func testAnotherProcessReadsPictures() throws {
+        let products = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+        let app = products.appendingPathComponent("ClipDrawer")
+        guard FileManager.default.isExecutableFile(atPath: app.path) else { throw XCTSkip("the app is not built") }
+        PictureReader.helper = app
+        defer { PictureReader.helper = nil }
+        pasteboard.clearContents()
+        pasteboard.setData(NSBitmapImageRep(data: png())!.tiffRepresentation!, forType: .tiff)
+        let raw = try XCTUnwrap(RawClip.read(pasteboard, change: pasteboard.changeCount))
+        guard case .elsewhere = raw else { return XCTFail("read in this process") }
+        let payload = try XCTUnwrap(raw.payload())
+        XCTAssertEqual([payload.width, payload.height], [4, 2])
+        XCTAssertNotNil(NSBitmapImageRep(data: try XCTUnwrap(payload.png)))
+
+        // Something else was copied in the meantime.
+        let late = try XCTUnwrap(RawClip.read(pasteboard, change: pasteboard.changeCount - 1))
+        guard case .nothing = late.outcome() else { return XCTFail("read the wrong copy") }
+    }
+
+    func testAPictureIsKeptWhenTheOtherProcessFails() throws {
+        PictureReader.helper = URL(fileURLWithPath: "/usr/bin/false")
+        defer { PictureReader.helper = nil }
+        var seen: [ClipPayload] = []
+        let monitor = PasteboardMonitor(pasteboard: pasteboard) { seen.append($0) }
+        pasteboard.clearContents()
+        pasteboard.setData(png(), forType: .png)
+        monitor.check()
+        wait("the picture arrives") { seen.count == 1 }
+        XCTAssertEqual(seen.map(\.width), [4])
+    }
+
     func testFilesWinOverTheirNames() throws {
         let file = URL(fileURLWithPath: "/tmp/a.txt")
         pasteboard.clearContents()

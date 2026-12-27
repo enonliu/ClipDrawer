@@ -12,19 +12,23 @@ extension NSPasteboard.PasteboardType {
 public enum RawClip: Sendable {
     case ready(ClipPayload)
     case image(Data)
+    /// Being read by another process.
+    case elsewhere(PictureReader)
+
+    enum Outcome { case payload(ClipPayload), nothing, failed }
 
     static let maxRichBytes = 5_000_000
 
     /// Files first, because Finder also offers their names as text; text before images,
     /// because spreadsheets also offer a picture of the copied cells. The exception is an image
     /// copied in Safari, whose text is only its address.
+    /// With the pasteboard's `change`, pictures are read in another process where possible.
     @MainActor
-    static func read(_ pasteboard: NSPasteboard) -> RawClip? {
+    static func read(_ pasteboard: NSPasteboard, change: Int? = nil) -> RawClip? {
         let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL], !urls.isEmpty {
             return .ready(ClipPayload(paths: urls.map(\.path)))
         }
-        let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
         let offersImage = pasteboard.availableType(from: imageTypes) != nil
         if let text = pasteboard.string(forType: .string), !text.isEmpty,
            !(offersImage && isAddress(text, of: pasteboard)) {
@@ -33,8 +37,17 @@ public enum RawClip: Sendable {
             }
             return .ready(ClipPayload(text: text, rtf: rich(.rtf), html: rich(.html)))
         }
+        guard offersImage else { return nil }
+        if let change, let reader = PictureReader(pasteboard, change: change) { return .elsewhere(reader) }
+        return picture(on: pasteboard).map { .image($0) }
+    }
+
+    private static let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
+
+    @MainActor
+    static func picture(on pasteboard: NSPasteboard) -> Data? {
         for type in imageTypes {
-            if let data = pasteboard.data(forType: type) { return .image(data) }
+            if let data = pasteboard.data(forType: type) { return data }
         }
         return nil
     }
@@ -47,9 +60,15 @@ public enum RawClip: Sendable {
     }
 
     func payload() -> ClipPayload? {
+        if case .payload(let payload) = outcome() { return payload }
+        return nil
+    }
+
+    func outcome() -> Outcome {
         switch self {
-        case .ready(let payload): return payload
-        case .image(let data): return Images.payload(from: data)
+        case .ready(let payload): return .payload(payload)
+        case .image(let data): return Images.payload(from: data).map { .payload($0) } ?? .nothing
+        case .elsewhere(let reader): return reader.outcome()
         }
     }
 }
@@ -219,6 +238,7 @@ final class PasteboardMonitor {
     private let onCopy: (ClipPayload) -> Void
     private var lastChange: Int
     private var timer: Timer?
+    private var canReadElsewhere = true
     private let converter = DispatchQueue(label: "clipdrawer.images", qos: .userInitiated)
 
     init(pasteboard: NSPasteboard, onCopy: @escaping (ClipPayload) -> Void) {
@@ -246,17 +266,33 @@ final class PasteboardMonitor {
         // The drawer takes the keyboard without becoming the frontmost app.
         let app = NSApplication.shared.keyWindow is DrawerPanel
             ? NSRunningApplication.current : NSWorkspace.shared.frontmostApplication
-        guard let raw = RawClip.read(pasteboard) else { return }
+        let change = lastChange
+        guard let raw = RawClip.read(pasteboard, change: canReadElsewhere ? change : nil) else { return }
         let bundleID = app?.bundleIdentifier, name = app?.localizedName
         // One serial queue keeps copies in the order they were made.
         converter.async { [weak self] in
             autoreleasepool {
-                guard var payload = raw.payload() else { return }
+                var payload: ClipPayload
+                switch raw.outcome() {
+                case .payload(let read): payload = read
+                case .nothing: return
+                case .failed:
+                    DispatchQueue.main.async { self?.readAgain(change) }
+                    return
+                }
                 payload.sourceBundleID = bundleID
                 payload.sourceName = name
                 let finished = payload
                 DispatchQueue.main.async { autoreleasepool { self?.onCopy(finished) } }
             }
         }
+    }
+
+    /// The other process did not work, so from now on this one reads pictures, starting with the one just missed.
+    private func readAgain(_ change: Int) {
+        canReadElsewhere = false
+        guard change == lastChange else { return }
+        lastChange = -1
+        check()
     }
 }

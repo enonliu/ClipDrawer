@@ -145,10 +145,18 @@ func clickOn(_ text: String) { if let point = center(text) { click(point) } }
 
 // MARK: Measuring
 
+/// The app together with the processes it started, such as the one that reads copied pictures.
 func footprint() -> Double {
+    var children = [pid_t](repeating: 0, count: 64)
+    _ = proc_listchildpids(app.processIdentifier, &children, Int32(children.count * MemoryLayout<pid_t>.size))
+    // One that has just ended counts as nothing.
+    return children.filter { $0 > 0 }.map(footprint).filter { !$0.isNaN }.reduce(footprint(app.processIdentifier), +)
+}
+
+func footprint(_ process: pid_t) -> Double {
     var info = rusage_info_v4()
     let status = withUnsafeMutablePointer(to: &info) {
-        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(app.processIdentifier, RUSAGE_INFO_V4, $0) }
+        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(process, RUSAGE_INFO_V4, $0) }
     }
     return status == 0 ? Double(info.ri_phys_footprint) / 1_048_576 : .nan
 }
@@ -217,7 +225,7 @@ func details(_ name: String) {
 /// Blocks in use come with who made them. Blocks that were freed but kept for reuse only show in the summary, as empty.
 func trace() {
     let summary = inspect("/usr/bin/vmmap", ["--summary", "\(app.processIdentifier)"])
-    for line in summary.split(separator: "\n") where line.contains("MALLOC") || line.contains("REGION") || line.contains("ZONE") { print("TRACE \(line)") }
+    for line in summary.split(separator: "\n").prefix(100) { print("TRACE \(line)") }
     let output = inspect("/usr/bin/malloc_history", ["\(app.processIdentifier)", "-allBySize"])
     for line in output.split(separator: "\n").prefix(60) { print("TRACE \(line.prefix(2500))") }
 }
