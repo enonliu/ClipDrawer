@@ -4,3 +4,6 @@ dist/
 *.xcodeproj
 .swiftpm/
 dist-test/
+# Signing keys never belong here.
+*.p12
+update-key*

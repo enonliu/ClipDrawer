@@ -18,7 +18,7 @@ jobs:
       - name: Package
         run: |
           TEST=1 scripts/package.sh
-          BUILD=${{ github.run_number }} scripts/package.sh
+          scripts/package.sh
       - name: Launch
         run: |
           dist/ClipDrawer.app/Contents/MacOS/ClipDrawer & pid=$!

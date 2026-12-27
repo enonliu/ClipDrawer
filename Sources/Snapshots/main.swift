@@ -166,8 +166,15 @@ func main() throws {
     }
     try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
                theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))
-    try render(SettingsView(model: model), size: NSSize(width: 520, height: 640), theme: .dark,
+    try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 1300), theme: .dark,
                to: output.appendingPathComponent("settings.png"))
+}
+
+@MainActor
+final class SampleUpdater: Updater {
+    let version = "0.5.0"
+    var checksAutomatically = true
+    func check() {}
 }
 
 NSApplication.shared.setActivationPolicy(.accessory)

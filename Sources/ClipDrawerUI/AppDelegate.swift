@@ -11,6 +11,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var subscriptions: Set<AnyCancellable> = []
+    private let updater: Updater?
+
+    /// Without an updater, nothing about updates is shown.
+    public init(updater: Updater? = nil) { self.updater = updater }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         VerbatimTyping.registerForApp()
@@ -79,6 +83,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             shot.keyEquivalentModifierMask = shortcut.flags
         }
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: "").target = self
+        if updater != nil {
+            menu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 ClipDrawer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         if let button = statusItem?.button {
@@ -87,6 +94,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     @objc private func takeScreenshot() { capture.begin() }
+
+    @objc private func checkForUpdates() { updater?.check() }
 
     @objc private func openDrawer() { drawer.openUnderPointer() }
 
@@ -97,7 +106,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     @objc private func showSettings() {
         if settingsWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model, updater: updater)))
             window.title = "ClipDrawer 设置"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false

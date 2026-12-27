@@ -3,17 +3,43 @@
 # With TEST=1 builds dist-test/ClipDrawer Test.app instead, which has its own data and settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.4.0}"
-BUILD="${BUILD:-1}"
-if [ -n "${TEST:-}" ]; then OUT=dist-test NAME="ClipDrawer Test" ID=com.enonliu.clipdrawer.test
-else OUT=dist NAME=ClipDrawer ID=com.enonliu.clipdrawer; fi
+VERSION="${VERSION:-0.5.0}"
+# Sparkle compares this number, so it has to grow with every version: 0.5.0 is 500, 1.2.3 is 10203.
+IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+BUILD=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+# scripts/release.sh passes the certificate. The default, an ad-hoc signature, is only good for trying things:
+# macOS takes every such build for another app and asks for screen recording again.
+SIGN=(--force --sign "${SIGN_IDENTITY:--}")
+if [ -n "${SIGN_KEYCHAIN:-}" ]; then SIGN+=(--keychain "$SIGN_KEYCHAIN"); fi
+PUBLIC_KEY="${PUBLIC_KEY:-@PUBLIC_KEY@}"
+if [ -n "${TEST:-}" ]; then OUT=dist-test NAME="ClipDrawer Test" ID=com.enonliu.clipdrawer.test FEED="${FEED:-}"
+else OUT=dist NAME=ClipDrawer ID=com.enonliu.clipdrawer
+  FEED="${FEED:-https://github.com/enonliu/ClipDrawer/releases/latest/download/appcast.xml}"; fi
 
 swift build -c release --arch arm64 --product ClipDrawer
-BIN="$(swift build -c release --arch arm64 --show-bin-path)/ClipDrawer"
+BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 APP="$OUT/$NAME.app"
 rm -rf "$OUT"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/ClipDrawer"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
+cp "$BIN/ClipDrawer" "$APP/Contents/MacOS/ClipDrawer"
+# The debug symbols name folders on this Mac.
+strip -S -x "$APP/Contents/MacOS/ClipDrawer"
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+ditto "$BIN/Sparkle.framework" "$SPARKLE"
+# Only sandboxed apps need these.
+rm -rf "$SPARKLE/XPCServices" "$SPARKLE/Versions/B/XPCServices"
+UPDATES=""
+if [ -n "$FEED" ]; then
+  UPDATES="<key>SUFeedURL</key><string>$FEED</string>
+<key>SUPublicEDKey</key><string>$PUBLIC_KEY</string>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUAllowsAutomaticUpdates</key><false/>"
+fi
+if [ -n "${TEST:-}" ]; then
+  # To try an update from a server on this Mac.
+  UPDATES="$UPDATES<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>"
+fi
 ICON=""
 if [ -f Resources/AppIcon.icns ]; then
   cp Resources/AppIcon.icns "$APP/Contents/Resources/"
@@ -30,6 +56,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
 <key>CFBundleVersion</key><string>$BUILD</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
@@ -39,11 +66,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>UTTypeConformsTo</key><array><string>public.data</string></array>
 </dict></array>
 $ICON
+$UPDATES
 </dict></plist>
 PLIST
 plutil -lint "$APP/Contents/Info.plist"
-# Ad-hoc signature: Apple silicon refuses to run unsigned code.
-codesign --force --sign - "$APP"
-codesign --verify --strict "$APP"
+# From the inside out, because each signature covers what is in it.
+codesign "${SIGN[@]}" "$SPARKLE/Versions/B/Autoupdate"
+codesign "${SIGN[@]}" "$SPARKLE/Versions/B/Updater.app"
+codesign "${SIGN[@]}" "$SPARKLE"
+codesign "${SIGN[@]}" "$APP"
+codesign --verify --deep --strict "$APP"
 lipo -archs "$APP/Contents/MacOS/ClipDrawer"
 ditto -c -k --keepParent "$APP" "$OUT/ClipDrawer.zip"

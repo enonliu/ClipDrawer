@@ -10,9 +10,13 @@ public struct SettingsView: View {
     @State private var canCapture = ScreenCapture.isAllowed
     @State private var hasNotch = NotchTrigger.isAvailable
     @State private var message: String?
+    @State private var checksAutomatically: Bool
+    private let updater: Updater?
 
-    public init(model: AppModel) {
+    public init(model: AppModel, updater: Updater? = nil) {
         self.model = model
+        self.updater = updater
+        _checksAutomatically = State(initialValue: updater?.checksAutomatically ?? false)
         settings = model.settings
     }
 
@@ -71,6 +75,17 @@ public struct SettingsView: View {
                 Text(pasteboardStatus).font(.callout)
                 Button("打开“隐私与安全性”设置") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security")!)
+                }
+            }
+            if let updater {
+                Section("更新") {
+                    LabeledContent("当前版本 \(updater.version)") {
+                        Button("检查更新…") { updater.check() }
+                    }
+                    Toggle("每天自动检查", isOn: $checksAutomatically)
+                        .onChange(of: checksAutomatically) { updater.checksAutomatically = checksAutomatically }
+                    Text("有新版时会先问你，点“安装”后才更新。历史、笔记和设置都会保留。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             if let message { Text(message).foregroundStyle(.secondary) }
