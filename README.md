@@ -1,9 +1,9 @@
-<p align="center"><img src="docs/images/icon.png" width="112" alt="ClipDrawer 图标"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@e0ead8fb713c44475dcb78edf6313dd9a6fc29c1/docs/images/icon.png" width="112" alt="ClipDrawer 图标"></p>
 <h1 align="center">ClipDrawer</h1>
 <p align="center">常驻 Mac 屏幕顶部的效率面板，集剪贴板历史、收藏、待办、笔记和截图于一体。</p>
 <p align="center"><a href="https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip"><b>下载最新版</b></a> · <a href="https://github.com/enonliu/ClipDrawer/releases">所有版本</a> · <a href="README.en.md">English</a></p>
 
-![打开的 ClipDrawer 面板，从左到右是剪贴板历史、收藏、待办和笔记](docs/images/drawer.png)
+![打开的 ClipDrawer 面板，从左到右是剪贴板历史、收藏、待办和笔记](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@e0ead8fb713c44475dcb78edf6313dd9a6fc29c1/docs/images/drawer.webp)
 
 在屏幕顶端向下滚动，或点菜单栏图标，即可打开面板，点面板以外的地方就会收起。在带刘海或灵动岛的 MacBook 上，把鼠标停在那里也能打开。
 
@@ -18,7 +18,7 @@
 - **截图**：按 ⌘⇧A 自动识别窗口，也可以自由框选，支持标注、马赛克、滚动长截图和钉在屏幕上。
 - **iCloud 同步**：笔记、待办和收藏可以存进 iCloud Drive，在多台 Mac 之间同步。
 
-![截图时，鼠标下的窗口会高亮，点一下就选中](docs/images/capture.png)
+![截图时，鼠标下的窗口会高亮，点一下就选中](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@e0ead8fb713c44475dcb78edf6313dd9a6fc29c1/docs/images/capture.webp)
 
 ## 内存占用小
 

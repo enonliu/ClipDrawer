@@ -24,3 +24,7 @@
 3. 在 GitHub 上新建 Release，标签（tag）是 `v` 加版本号，附上 `dist/ClipDrawer.zip` 和 `dist/appcast.xml`。文件名不能改，不要勾选“pre-release”，否则应用找不到。
 
 发布前可以先在本机走一遍更新：用 `TEST=1 FEED=http://localhost:8123/appcast.xml DOWNLOAD=http://localhost:8123` 打出两个版本的测试版，再用 `python3 -m http.server 8123` 提供较新的那一个。
+
+## 说明页的图片
+
+README 里的图片用 jsDelivr 的完整地址，并固定到提交号。相对路径会转到 `raw.githubusercontent.com`，它在部分网络下经常返回 503，图片打不开。换图时先提交并推送图片，再把地址里的提交号换成那次提交的完整 SHA。

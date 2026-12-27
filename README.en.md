@@ -1,9 +1,9 @@
-<p align="center"><img src="docs/images/icon.png" width="112" alt="ClipDrawer icon"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@e0ead8fb713c44475dcb78edf6313dd9a6fc29c1/docs/images/icon.png" width="112" alt="ClipDrawer icon"></p>
 <h1 align="center">ClipDrawer</h1>
 <p align="center">Clipboard history, favorites, to-dos, notes and screenshots in one panel at the top of your Mac's screen.</p>
 <p align="center"><a href="https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip"><b>Download</b></a> · <a href="https://github.com/enonliu/ClipDrawer/releases">All versions</a> · <a href="README.md">中文</a></p>
 
-![The open drawer with clipboard history, favorites, to-dos and notes from left to right](docs/images/drawer-en.png)
+![The open drawer with clipboard history, favorites, to-dos and notes from left to right](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@e0ead8fb713c44475dcb78edf6313dd9a6fc29c1/docs/images/drawer-en.webp)
 
 Scroll down at the top edge of the screen, or click the menu bar icon, to open the drawer. Click anywhere else to close it. On a MacBook with a notch or Dynamic Island, resting the pointer there opens it too.
 
@@ -18,7 +18,7 @@ Requires a Mac with Apple silicon and macOS 15 or later. Available in English an
 - **Screenshots**: press ⌘⇧A to select a window automatically or drag over any area. Annotate, blur with a mosaic, capture a long scrolling page, or pin the result to the screen.
 - **iCloud sync**: keep notes, to-dos and favorites in iCloud Drive to sync them between Macs.
 
-![While taking a screenshot, the window under the pointer is highlighted and a click selects it](docs/images/capture-en.png)
+![While taking a screenshot, the window under the pointer is highlighted and a click selects it](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@e0ead8fb713c44475dcb78edf6313dd9a6fc29c1/docs/images/capture-en.webp)
 
 ## Light on memory
 
