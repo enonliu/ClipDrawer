@@ -194,6 +194,7 @@ drag(CGPoint(x: area.minX + 100, y: area.minY + 60), CGPoint(x: area.minX + 300,
 clickOn("画笔")
 drag(CGPoint(x: area.minX + 320, y: area.minY + 60), CGPoint(x: area.minX + 460, y: area.minY + 180))
 clickOn("文字")
+clickOn("底色")
 click(CGPoint(x: area.minX + 100, y: area.minY + 240))
 for character in "a--b" {
     let units = Array(String(character).utf16)
@@ -216,13 +217,18 @@ check("Return finishes", wait { cover() == nil && copied() != nil })
 if let picture = copied() {
     try? NSPasteboard.general.data(forType: .png)?.write(to: shots.appendingPathComponent("capture-e2e-result.png"))
     check("the picture has the size of the selection",
-          picture.pixelsWide == Int(500 * scale) && picture.pixelsHigh == Int(400 * scale), "\(picture.pixelsWide) x \(picture.pixelsHigh)")
-    let line = color(picture, Int(200 * scale), Int(60 * scale))
+          picture.pixelsWide == 500 && picture.pixelsHigh == 400, "\(picture.pixelsWide) x \(picture.pixelsHigh)")
+    let line = color(picture, 200, 60)
     check("the box is in the picture", line[0] > 170 && line[1] < 130, "\(line)")
     let red = (100..<170).reduce(0) { sum, x in sum + (240..<275).filter { y in
-        let p = color(picture, Int(CGFloat(x) * scale), Int(CGFloat(y) * scale))
+        let p = color(picture, x, y)
         return p[0] > 170 && p[1] < 130
     }.count }
+    // The page has black text there, which the background covers.
+    let dark = (95..<140).reduce(0) { sum, x in sum + (244..<262).filter { y in
+        color(picture, x, y).prefix(3).allSatisfy { $0 < 90 }
+    }.count }
+    check("the text has a background", dark == 0, "\(dark) dark pixels")
     check("the text is in the picture", red > 40, "\(red) red pixels")
 }
 let history = (try? Data(contentsOf: support.appendingPathComponent("History/index.json")))
@@ -298,8 +304,8 @@ clickOn("完成并复制")
 check("the long picture is copied", wait(10) { copied() != nil })
 if let picture = copied() {
     try? NSPasteboard.general.data(forType: .png)?.write(to: shots.appendingPathComponent("capture-e2e-long.png"))
-    check("it holds everything that went by", picture.pixelsHigh == Int((400 + scrolled) * scale),
-          "\(picture.pixelsHigh) instead of \(Int((400 + scrolled) * scale))")
+    check("it holds everything that went by", picture.pixelsHigh == Int(400 + scrolled),
+          "\(picture.pixelsHigh) instead of \(Int(400 + scrolled))")
 }
 check("the app is still running", app.isRunning)
 

@@ -19,21 +19,24 @@ struct FavoritesColumn: View {
     var body: some View {
         let texts = items(.text), images = items(.image)
         VStack(spacing: 0) {
-            ColumnHeader(title: "收藏", showsStar: true) { ExpandingSearch(prompt: "搜索收藏", text: $query) }
-                .padding(.leading, DS.Space.l).padding(.trailing, DS.Space.s)
+            ColumnHeader(title: "收藏", count: model.favorites.count) {
+                ExpandingSearch(prompt: "搜索收藏", text: $query)
+            }
+            .padding(.leading, 20).padding(.trailing, DS.Space.m)
             GeometryReader { geometry in
                 VStack(spacing: 0) {
                     ScrollView {
-                        LazyVStack(spacing: 0) { ForEach(texts) { row($0) } }.padding(.horizontal, DS.Space.s)
+                        LazyVStack(spacing: 2) { ForEach(texts) { row($0) } }
+                            .padding(.leading, 10).padding(.trailing, DS.Space.m)
                         if texts.isEmpty { hint("文字") }
                     }
                     .frame(height: geometry.size.height * 0.5)
-                    DS.Palette.line.frame(height: 1).padding(.horizontal, DS.Space.l)
+                    DS.Palette.line.frame(height: 1).padding(.horizontal, 20)
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10, alignment: .top)], spacing: 10) {
                             ForEach(images) { tile($0) }
                         }
-                        .padding(.horizontal, 14).padding(.vertical, DS.Space.m)
+                        .padding(.horizontal, 20).padding(.vertical, DS.Space.m)
                         if images.isEmpty { hint("图片") }
                     }
                 }
@@ -56,7 +59,7 @@ struct FavoritesColumn: View {
     }
 
     private func row(_ favorite: Favorite) -> some View {
-        HoverRow(minHeight: DS.Size.favoriteRow, radius: 10) { hovering in
+        HoverRow(minHeight: DS.Size.favoriteRow) { hovering in
             HStack(spacing: DS.Space.m) {
                 if renaming == favorite.id {
                     nameField(favorite).frame(width: 120)

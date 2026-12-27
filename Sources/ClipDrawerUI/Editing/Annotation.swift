@@ -17,6 +17,8 @@ struct Mark: Equatable {
     /// Line width, or font size for text, in image pixels.
     var size: CGFloat
     var text = ""
+    /// Behind text, to set it off from the image.
+    var fill: NSColor?
     /// Every point of a freehand line.
     var path: [CGPoint] = []
 
@@ -62,7 +64,14 @@ struct Mark: Equatable {
         case .text:
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-            (text as NSString).draw(at: start, withAttributes: Self.textAttributes(size: size, color: color))
+            let attributes = Self.textAttributes(size: size, color: color)
+            if let fill {
+                let area = CGRect(origin: start, size: (text as NSString).size(withAttributes: attributes))
+                    .insetBy(dx: -size * 0.3, dy: -size * 0.1)
+                fill.setFill()
+                NSBezierPath(roundedRect: area, xRadius: size * 0.25, yRadius: size * 0.25).fill()
+            }
+            (text as NSString).draw(at: start, withAttributes: attributes)
             NSGraphicsContext.restoreGraphicsState()
         case .mosaic: mosaic.draw(over: rect, in: context)
         }
@@ -134,6 +143,16 @@ public final class AnnotationSession: ObservableObject {
         ("蓝", rgb(0x2E6FE8)), ("黑", rgb(0x1B1C1F)), ("白", rgb(0xFFFFFF)),
     ]
 
+    /// White or near black, whichever makes text of this color easier to read.
+    static func fill(behind color: NSColor) -> NSColor {
+        guard let color = color.usingColorSpace(.sRGB) else { return .white }
+        func linear(_ part: CGFloat) -> CGFloat { part <= 0.04 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        let luminance = 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+            + 0.0722 * linear(color.blueComponent)
+        // Contrast as defined by WCAG; 0.011 is the luminance of the dark one.
+        return 1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.061 ? .white : rgb(0x1B1C1F)
+    }
+
     private static func rgb(_ hex: Int) -> NSColor {
         let red = CGFloat((hex >> 16) & 255), green = CGFloat((hex >> 8) & 255), blue = CGFloat(hex & 255)
         return NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
@@ -151,6 +170,8 @@ public final class AnnotationSession: ObservableObject {
     let size: CGSize
     let mosaic: Mosaic
     private let dpi: Double?
+    /// Image pixels per pixel of the finished picture. A Retina screen is saved at the size it looks.
+    private let reduction: CGFloat
 
     @Published private(set) var marks: [Mark] = []
     @Published private(set) var drawing: Mark?
@@ -160,8 +181,10 @@ public final class AnnotationSession: ObservableObject {
     @Published var tool = Mark.Tool.arrow { didSet { commitText() } }
     @Published var colorIndex = 0
     @Published var widthIndex = 1
+    @Published var fillsText = false
 
     var color: NSColor { Self.colors[colorIndex].color }
+    var textFill: NSColor? { fillsText ? Self.fill(behind: color) : nil }
 
     /// `maxHeight` is the height of the drawer in pixels.
     init?(item: ClipItem, url: URL, maxHeight: CGFloat) {
@@ -174,6 +197,7 @@ public final class AnnotationSession: ObservableObject {
         size = original.size
         mosaic = Mosaic(image, size: size)
         dpi = original.dpi
+        reduction = 1
     }
 
     /// A picture of a screen with `scale` pixels per point.
@@ -183,7 +207,8 @@ public final class AnnotationSession: ObservableObject {
         original = nil
         size = CGSize(width: image.width, height: image.height)
         mosaic = Mosaic(image, size: size, cell: (10 * scale).rounded())
-        dpi = 72 * scale
+        dpi = 72
+        reduction = scale
     }
 
     /// `scale` is image pixels per point on screen, so marks look the same size on any image.
@@ -214,6 +239,7 @@ public final class AnnotationSession: ObservableObject {
         guard var mark = typing else { return }
         mark.text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         mark.color = color
+        mark.fill = textFill
         typing = nil
         typed = ""
         if !mark.text.isEmpty { marks.append(mark) }
@@ -239,6 +265,8 @@ public final class AnnotationSession: ObservableObject {
         add(.oval, CGPoint(x: w * 0.6, y: h * 0.65), CGPoint(x: w * 0.9, y: h * 0.9))
         add(.arrow, CGPoint(x: w * 0.4, y: h * 0.8), CGPoint(x: w * 0.58, y: h * 0.3))
         add(.text, CGPoint(x: w * 0.1, y: h * 0.08), .zero, size: h * 0.1, text: "这里下降")
+        marks.append(Mark(tool: .text, start: CGPoint(x: w * 0.32, y: h * 0.45), end: .zero, color: color, size: h * 0.06,
+                          text: "加了底色", fill: Self.fill(behind: color)))
         var line = Mark(tool: .pen, start: .zero, end: .zero, color: color, size: 4)
         line.path = stride(from: 0.0, through: 1, by: 0.02).map { CGPoint(x: w * (0.1 + 0.25 * $0), y: h * (0.82 + 0.06 * sin($0 * 12))) }
         marks.append(line)
@@ -251,14 +279,18 @@ public final class AnnotationSession: ObservableObject {
     }
 
     /// The image with its marks, or only the part of it inside `crop`, in image pixels.
-    func export(crop: CGRect? = nil) -> ClipPayload? {
-        let area = crop ?? CGRect(origin: .zero, size: size)
+    /// `sharp` keeps every pixel of a Retina screen.
+    func export(crop: CGRect? = nil, sharp: Bool = false) -> ClipPayload? {
+        let area = crop ?? CGRect(origin: .zero, size: size), reduction = sharp ? 1 : reduction
         let space = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
             ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let context = CGContext(data: nil, width: Int(area.width), height: Int(area.height), bitsPerComponent: 8,
+        guard let context = CGContext(data: nil, width: Int((area.width / reduction).rounded()),
+                                      height: Int((area.height / reduction).rounded()), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         guard let full = original == nil ? image : original?.full() else { return nil }
+        context.interpolationQuality = .high
+        context.scaleBy(x: 1 / reduction, y: 1 / reduction)
         context.draw(full, in: CGRect(origin: CGPoint(x: -area.minX, y: area.maxY - size.height), size: size))
         context.translateBy(x: -area.minX, y: area.maxY)
         context.scaleBy(x: 1, y: -1)

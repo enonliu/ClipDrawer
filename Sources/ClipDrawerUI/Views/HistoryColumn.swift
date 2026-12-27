@@ -66,10 +66,12 @@ private struct HistoryRow: View {
                 if hovering {
                     ActionCluster {
                         if item.kind == .text {
-                            TextAction(title: "编辑") { model.edit(item) }
+                            IconButton("pencil", help: "编辑") { model.edit(item) }
                             IconButton("checkmark.circle", help: "转为待办") { animate { model.addTodo(from: item) } }
                         }
-                        if model.imageURL(item) != nil { TextAction(title: "标注") { model.annotate(item) } }
+                        if model.imageURL(item) != nil {
+                            IconButton("pencil.tip.crop.circle", help: "标注") { model.annotate(item) }
+                        }
                         IconButton("trash", help: "删除") { animate { model.delete(item) } }
                     }
                     .padding(.trailing, DS.Space.s)

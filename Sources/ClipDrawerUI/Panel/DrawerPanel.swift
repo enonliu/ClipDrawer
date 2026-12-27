@@ -34,6 +34,8 @@ class DrawerPanel: NSPanel {
         isReleasedWhenClosed = false
         animationBehavior = .none
         acceptsMouseMovedEvents = true
+        // ClipDrawer is never the active app while the drawer is open.
+        allowsToolTipsWhenApplicationIsInactive = true
     }
 
     var acceptsKeyboard = true
