@@ -142,29 +142,36 @@ final class CaptureController {
         switch action {
         case .cancel: end()
         case .scroll: startScrolling(cover)
-        case .save, .pin, .share, .done:
+        case .done, .pin:
             session.annotation.commitText()
-            guard let selection = session.selection, let pixels = session.selectionInPixels,
-                  let payload = session.annotation.export(crop: pixels), let png = payload.png else {
+            guard let selection = session.selection else { return }
+            end()
+            // After `end` has let go of the views, so that their copies of the screen are gone before this makes another.
+            DispatchQueue.main.async { [self] in
+                guard let payload = picture(session) else { return explainNoPicture() }
+                if action == .done { model.addScreenshot(payload); return }
+                // On screen it stays as sharp as the original. Copied or saved it has the chosen size.
+                let sharp = session.reduction > 1 ? session.annotation.export(crop: session.selectionInPixels)?.png : nil
+                guard let shown = sharp ?? payload.png else { return }
+                pin(payload, shown, at: Self.onScreen(selection, cover.screen))
+                FreedMemory.returnSoon()
+            }
+        case .save, .share:
+            session.annotation.commitText()
+            guard let png = picture(session)?.png else {
                 end()
-                explain("截图失败", "没能生成图片。")
+                explainNoPicture()
                 return
             }
-            switch action {
-            case .done:
-                end()
-                model.addScreenshot(payload)
-            case .pin:
-                // On screen it stays as sharp as the original. Copied or saved it is like any other.
-                let sharp = cover.screen.backingScaleFactor > 1
-                    ? session.annotation.export(crop: pixels, sharp: true)?.png : nil
-                end()
-                pin(payload, sharp ?? png, at: Self.onScreen(selection, cover.screen))
-            case .share: share(png, from: cover)
-            default: save(png)
-            }
+            if action == .share { share(png, from: cover) } else { save(png) }
         }
     }
+
+    private func picture(_ session: CaptureSession) -> ClipPayload? {
+        session.selectionInPixels.flatMap { session.annotation.export(crop: $0, reducedBy: session.reduction) }
+    }
+
+    private func explainNoPicture() { explain("截图失败", "没能生成图片。") }
 
     /// Hides the covers while the file dialog is open, and brings them back if it is cancelled.
     private func save(_ png: Data) {
@@ -225,7 +232,7 @@ final class CaptureController {
     private func startScrolling(_ cover: Cover) {
         guard scrolling == nil, let selection = cover.session.selection else { return }
         let screen = cover.screen, scale = screen.backingScaleFactor
-        let capture = ScrollCapture(scale: scale)
+        let capture = ScrollCapture(scale: scale, reduction: cover.session.reduction)
         let bar = CapturePanel()
         bar.acceptsKeyboard = false
         let host = NSHostingView(rootView: ScrollCaptureBar(capture: capture) { [weak self] in self?.endScrolling($0) })

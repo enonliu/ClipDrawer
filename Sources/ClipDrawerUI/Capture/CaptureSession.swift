@@ -73,7 +73,7 @@ enum Selection {
         CGPoint(x: min(max(point.x, 0), bounds.width), y: min(max(point.y, 0), bounds.height))
     }
 
-    /// Moves the edges onto whole points, which become the pixels of the picture.
+    /// Moves the edges onto whole points, which are whole pixels at either scale.
     static func aligned(_ rect: CGRect) -> CGRect {
         between(CGPoint(x: rect.minX.rounded(), y: rect.minY.rounded()), CGPoint(x: rect.maxX.rounded(), y: rect.maxY.rounded()))
     }
@@ -109,6 +109,8 @@ final class CaptureSession: ObservableObject {
     /// The page under the selection is live and being scrolled.
     @Published var isScrolling = false
     @Published private(set) var isDragging = false
+    /// Saves a Retina screen with one pixel per point instead of two. Every screenshot starts sharp.
+    @Published var isSingleScale = false
     private(set) lazy var annotation = AnnotationSession(screen: image, scale: scale)
     private var dragging: Dragging?
 
@@ -120,6 +122,15 @@ final class CaptureSession: ObservableObject {
         self.image = image
         self.bounds = bounds
         scale = CGFloat(image.width) / bounds.width
+    }
+
+    /// How many pixels of the screen become one in the picture.
+    var reduction: CGFloat { isSingleScale ? scale : 1 }
+
+    /// Of the finished picture, in pixels.
+    var pictureSize: CGSize {
+        let size = selectionInPixels?.size ?? .zero
+        return CGSize(width: size.width / reduction, height: size.height / reduction)
     }
 
     /// In pixels of `image`, of which a Retina screen has two per point.

@@ -217,16 +217,16 @@ check("Return finishes", wait { cover() == nil && copied() != nil })
 if let picture = copied() {
     try? NSPasteboard.general.data(forType: .png)?.write(to: shots.appendingPathComponent("capture-e2e-result.png"))
     check("the picture has the size of the selection",
-          picture.pixelsWide == 500 && picture.pixelsHigh == 400, "\(picture.pixelsWide) x \(picture.pixelsHigh)")
-    let line = color(picture, 200, 60)
+          picture.pixelsWide == Int(500 * scale) && picture.pixelsHigh == Int(400 * scale), "\(picture.pixelsWide) x \(picture.pixelsHigh)")
+    let line = color(picture, Int(200 * scale), Int(60 * scale))
     check("the box is in the picture", line[0] > 170 && line[1] < 130, "\(line)")
     let red = (100..<170).reduce(0) { sum, x in sum + (240..<275).filter { y in
-        let p = color(picture, x, y)
+        let p = color(picture, Int(CGFloat(x) * scale), Int(CGFloat(y) * scale))
         return p[0] > 170 && p[1] < 130
     }.count }
     // The page has black text there, which the background covers.
     let dark = (95..<140).reduce(0) { sum, x in sum + (244..<262).filter { y in
-        color(picture, x, y).prefix(3).allSatisfy { $0 < 90 }
+        color(picture, Int(CGFloat(x) * scale), Int(CGFloat(y) * scale)).prefix(3).allSatisfy { $0 < 90 }
     }.count }
     check("the text has a background", dark == 0, "\(dark) dark pixels")
     check("the text is in the picture", red > 40, "\(red) red pixels")
@@ -234,6 +234,22 @@ if let picture = copied() {
 let history = (try? Data(contentsOf: support.appendingPathComponent("History/index.json")))
     .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
 check("the picture is in the history", history.first?["kind"] as? String == "image", "\(history)")
+
+// MARK: Single scale
+
+if scale > 1 {
+    NSPasteboard.general.clearContents()
+    key(0, [.maskCommand, .maskShift])
+    wait { cover() != nil }
+    pause(0.4)
+    drag(CGPoint(x: 150, y: 250), CGPoint(x: 250, y: 350))
+    clickOn("按 1 倍输出")
+    shoot("single-scale")
+    key(36)
+    check("100 x 100 at single scale is 100 x 100 pixels",
+          wait { copied().map { $0.pixelsWide == 100 && $0.pixelsHigh == 100 } == true }, "\(String(describing: copied()?.pixelsWide))")
+    wait { cover() == nil }
+}
 
 // MARK: Save and share
 
@@ -304,8 +320,8 @@ clickOn("完成并复制")
 check("the long picture is copied", wait(10) { copied() != nil })
 if let picture = copied() {
     try? NSPasteboard.general.data(forType: .png)?.write(to: shots.appendingPathComponent("capture-e2e-long.png"))
-    check("it holds everything that went by", picture.pixelsHigh == Int(400 + scrolled),
-          "\(picture.pixelsHigh) instead of \(Int(400 + scrolled))")
+    check("it holds everything that went by", picture.pixelsHigh == Int((400 + scrolled) * scale),
+          "\(picture.pixelsHigh) instead of \(Int((400 + scrolled) * scale))")
 }
 check("the app is still running", app.isRunning)
 

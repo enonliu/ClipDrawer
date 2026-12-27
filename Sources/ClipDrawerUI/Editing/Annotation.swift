@@ -170,8 +170,6 @@ public final class AnnotationSession: ObservableObject {
     let size: CGSize
     let mosaic: Mosaic
     private let dpi: Double?
-    /// Image pixels per pixel of the finished picture. A Retina screen is saved at the size it looks.
-    private let reduction: CGFloat
 
     @Published private(set) var marks: [Mark] = []
     @Published private(set) var drawing: Mark?
@@ -197,7 +195,6 @@ public final class AnnotationSession: ObservableObject {
         size = original.size
         mosaic = Mosaic(image, size: size)
         dpi = original.dpi
-        reduction = 1
     }
 
     /// A picture of a screen with `scale` pixels per point.
@@ -207,8 +204,7 @@ public final class AnnotationSession: ObservableObject {
         original = nil
         size = CGSize(width: image.width, height: image.height)
         mosaic = Mosaic(image, size: size, cell: (10 * scale).rounded())
-        dpi = 72
-        reduction = scale
+        dpi = 72 * scale
     }
 
     /// `scale` is image pixels per point on screen, so marks look the same size on any image.
@@ -279,9 +275,14 @@ public final class AnnotationSession: ObservableObject {
     }
 
     /// The image with its marks, or only the part of it inside `crop`, in image pixels.
-    /// `sharp` keeps every pixel of a Retina screen.
-    func export(crop: CGRect? = nil, sharp: Bool = false) -> ClipPayload? {
-        let area = crop ?? CGRect(origin: .zero, size: size), reduction = sharp ? 1 : reduction
+    /// `reduction` is how many image pixels become one, in each direction.
+    func export(crop: CGRect? = nil, reducedBy reduction: CGFloat = 1) -> ClipPayload? {
+        let area = crop ?? CGRect(origin: .zero, size: size)
+        let dpi = dpi.map { $0 / reduction }
+        // A plain part of the screen needs no second copy of its pixels.
+        if marks.isEmpty, reduction == 1, original == nil, let part = image.cropping(to: area) {
+            return Images.payload(from: part, dpi: dpi)
+        }
         let space = image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
             ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard let context = CGContext(data: nil, width: Int((area.width / reduction).rounded()),
