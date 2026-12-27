@@ -9,7 +9,7 @@ guard let bundleID = Bundle(url: URL(fileURLWithPath: CommandLine.arguments[1]))
 else { fatalError("This erases the app's data. Only for the test build.") }
 let appURL = URL(fileURLWithPath: CommandLine.arguments[1])
 let shots = URL(fileURLWithPath: CommandLine.arguments[2])
-let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer Test")
+let support = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent().appendingPathComponent("ClipDrawer Test Data")
 try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
 
 func pause(_ seconds: Double) {

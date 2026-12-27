@@ -11,7 +11,7 @@ guard let bundleID = Bundle(url: URL(fileURLWithPath: CommandLine.arguments[1]))
 else { fatalError("This erases the app's data. Only for the test build.") }
 let binary = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("Contents/MacOS/ClipDrawer")
 let results = URL(fileURLWithPath: CommandLine.arguments[2])
-let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer Test")
+let support = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent().appendingPathComponent("ClipDrawer Test Data")
 try? FileManager.default.createDirectory(at: results, withIntermediateDirectories: true)
 
 /// In MB: what may be left once a step has settled, and the most it may take on the way.
@@ -190,8 +190,8 @@ func measure(_ name: String, settle: Double = 3, _ step: () -> Void) {
 /// What the memory consists of, for finding out why a number is high.
 func details(_ name: String) {
     let task = Process(), pipe = Pipe()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-    task.arguments = ["-n", "/usr/bin/footprint", "\(app.processIdentifier)"]
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/footprint")
+    task.arguments = ["\(app.processIdentifier)"]
     task.standardOutput = pipe
     task.standardError = pipe
     guard (try? task.run()) != nil else { return }
@@ -204,8 +204,8 @@ func details(_ name: String) {
 
 func trace() {
     let task = Process(), pipe = Pipe()
-    task.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-    task.arguments = ["-n", "/usr/bin/malloc_history", "\(app.processIdentifier)", "-allBySize"]
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/malloc_history")
+    task.arguments = ["\(app.processIdentifier)", "-allBySize"]
     task.standardOutput = pipe
     task.standardError = pipe
     guard (try? task.run()) != nil else { return }

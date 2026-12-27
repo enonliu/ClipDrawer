@@ -13,7 +13,7 @@ done
 
 后三个脚本用真实的鼠标、键盘和剪贴板操作测试版，运行时不要用电脑，并先退出 Unclutter 和正式的 ClipDrawer：
 否则测试内容会进入它们的历史，快捷键也会冲突。脚本会清空测试版的数据，所以只接受测试版。
-测试版的数据在 `~/Library/Application Support/ClipDrawer Test`，设置在 `com.enonliu.clipdrawer.test`，与正式版分开。
+测试版的数据和保存的截图都在它旁边的 `ClipDrawer Test Data` 文件夹里，设置在 `com.enonliu.clipdrawer.test`，与正式版分开。
 
 运行脚本的终端需要“辅助功能”和“录屏与系统录音”权限。
 

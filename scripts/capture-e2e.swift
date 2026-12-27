@@ -9,7 +9,7 @@ guard let bundleID = Bundle(url: URL(fileURLWithPath: CommandLine.arguments[1]))
 else { fatalError("This erases the app's data. Only for the test build.") }
 let binary = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("Contents/MacOS/ClipDrawer")
 let shots = URL(fileURLWithPath: CommandLine.arguments[2])
-let support = URL.applicationSupportDirectory.appendingPathComponent("ClipDrawer Test")
+let support = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent().appendingPathComponent("ClipDrawer Test Data")
 try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
 
 func pause(_ seconds: Double) {
@@ -231,14 +231,10 @@ check("the picture is in the history", history.first?["kind"] as? String == "ima
 
 // MARK: Save and share
 
-func savedPictures() -> [URL] {
-    ["Documents", "Desktop", "Downloads"].flatMap { folder in
-        (try? FileManager.default.contentsOfDirectory(at: .homeDirectory.appendingPathComponent(folder), includingPropertiesForKeys: nil)) ?? []
-    }.filter { $0.pathExtension == "png" && $0.lastPathComponent.hasPrefix("截图") }
+func savedFiles() -> [URL] {
+    ((try? FileManager.default.contentsOfDirectory(at: support, includingPropertiesForKeys: nil)) ?? [])
+        .filter { $0.pathExtension == "png" && $0.lastPathComponent.hasPrefix("截图") }
 }
-// The person's own screenshots stay out of it.
-let savedBefore = Set(savedPictures())
-func savedFiles() -> [URL] { savedPictures().filter { !savedBefore.contains($0) } }
 
 key(0, [.maskCommand, .maskShift])
 wait { cover() != nil }
@@ -260,7 +256,6 @@ clickOn("保存为文件")
 pause(2.5)
 key(36)
 check("the file is saved", wait { savedFiles().count == 1 }, "\(savedFiles())")
-for file in savedFiles() { try? FileManager.default.removeItem(at: file) }
 check("and the screenshot ends", wait { cover() == nil })
 window.makeKeyAndOrderFront(nil)
 NSApp.activate(ignoringOtherApps: true)

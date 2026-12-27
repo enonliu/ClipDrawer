@@ -20,7 +20,7 @@
 
 ## 内存
 
-应用平时收在后台，所以内存占用有专门的设计和上限，用 `scripts/memory.swift` 实测。测试方法见 [docs/testing.md](docs/testing.md)。见 [docs/memory.md](docs/memory.md)。
+应用平时收在后台，所以内存占用有专门的设计和上限，用 `scripts/memory.swift` 实测。设计见 [docs/memory.md](docs/memory.md)，测试方法见 [docs/testing.md](docs/testing.md)。
 
 ## 开发
 

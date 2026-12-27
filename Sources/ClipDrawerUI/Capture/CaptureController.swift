@@ -179,6 +179,7 @@ final class CaptureController {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = fileName()
+        if let folder = TestBuild.folder { panel.directoryURL = folder }
         NSApp.activate()
         defer { if previous != .current { previous?.activate() } }
         guard panel.runModal() == .OK, let url = panel.url else { return false }
