@@ -1,54 +1,54 @@
 <p align="center"><img src="docs/images/icon.png" width="112" alt="ClipDrawer icon"></p>
 <h1 align="center">ClipDrawer</h1>
-<p align="center">A drawer that slides down from the top of your Mac's screen: clipboard history, favorites, to-dos, notes and screenshots.</p>
+<p align="center">Clipboard history, favorites, to-dos, notes and screenshots in one panel at the top of your Mac's screen.</p>
 <p align="center"><a href="https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip"><b>Download</b></a> · <a href="https://github.com/enonliu/ClipDrawer/releases">All versions</a> · <a href="README.md">中文</a></p>
 
 ![The open drawer with clipboard history, favorites, to-dos and notes from left to right](docs/images/drawer-en.png)
 
-Needs a Mac with Apple silicon and macOS 15 or later. The interface is in English and Chinese. It follows your Mac's language, and you can change it in settings.
+Scroll down at the top edge of the screen, or click the menu bar icon, to open the drawer. Click anywhere else to close it. On a MacBook with a notch or Dynamic Island, resting the pointer there opens it too.
 
-## What it does
+Requires a Mac with Apple silicon and macOS 15 or later. Available in English and Simplified Chinese.
 
-- **Clipboard history**: keeps the texts, pictures and files you copy, one click away from being copied again. Texts can be formatted and pictures annotated.
-- **Favorites**: star the texts and pictures you use often, then copy them or drag them into other apps.
-- **To-dos**: jot something down and sort it into inbox, today, waiting or later.
-- **Notes**: each note is a plain text file and keeps exactly what you type. `--` and straight quotes stay as they are.
-- **Screenshots**: press ⌘⇧A, click a window or drag over an area, add boxes, arrows, text or a mosaic, and press Return to copy. You can also scroll a page into one long picture, or pin a screenshot to the screen.
-- **Sync**: notes, to-dos and favorites can live in iCloud Drive and follow you to your other Macs.
+## Features
+
+- **Clipboard history**: saves the text, images and files you copy. Search them, and click one to copy it again. Text can be formatted and images annotated.
+- **Favorites**: star the text and images you use often, then copy them or drag them into other apps.
+- **To-dos**: capture tasks quickly, sort them into Inbox, Today, Waiting and Later, and give them dates.
+- **Notes**: bold, colors, lists and more, saved automatically as text files.
+- **Screenshots**: press ⌘⇧A to select a window automatically or drag over any area. Annotate, blur with a mosaic, capture a long scrolling page, or pin the result to the screen.
+- **iCloud sync**: keep notes, to-dos and favorites in iCloud Drive to sync them between Macs.
 
 ![While taking a screenshot, the window under the pointer is highlighted and a click selects it](docs/images/capture-en.png)
+
+## Light on memory
+
+ClipDrawer is a native Mac app designed to run in the background all day. Measured on an M4 iMac, it uses about 14 MB of memory right after launch, and about 35 to 55 MB when idle after the drawer or screenshots have been used. Memory use rises briefly while you take or annotate a screenshot, and is released afterwards.
+
+The conditions and all measurements are in [docs/memory.md](docs/memory.md) (in Chinese).
 
 ## Install
 
 1. Download [ClipDrawer.zip](https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip), unzip it and drag `ClipDrawer.app` into Applications.
 2. macOS blocks the first launch. Open System Settings > Privacy & Security and click Open Anyway near the bottom.
+3. Before taking screenshots, allow ClipDrawer under Privacy & Security > Screen & System Audio Recording.
 
-   This is a free, open source project maintained by one person, without a paid Apple Developer Program membership, so the app is not notarized. All of the source code is public, and you can read it or build the app yourself.
-3. For screenshots, also allow ClipDrawer under Privacy & Security > Screen & System Audio Recording.
+> This is a free, open source project maintained by one person, without a paid Apple Developer Program membership, so the app is not notarized. All of the source code is public, and you can read it or build the app yourself.
 
-Later versions install from inside the app: open ClipDrawer's settings and click Check for Updates…. An update is only installed if its signature is valid.
+Install later versions from Updates in the app's settings. The signature of every update is verified.
 
-## Open the drawer
+## Privacy
 
-- Move the pointer to the top edge of the screen and scroll down, or click the menu bar icon.
-- On a MacBook with a notch or Dynamic Island, resting the pointer there for about half a second works too. You can turn this off in settings.
+ClipDrawer needs no account and does not upload your content. It only goes online to check for and download updates. The clipboard history stays on your Mac. It is not encrypted and includes any passwords you copy, and you can delete it at any time.
 
-## Your data
-
-- No account, and nothing is uploaded. The app only goes online to check for and download updates, and you can turn off the automatic check.
-- The clipboard history is in `~/Library/Application Support/ClipDrawer/History`, on this Mac only. **It is not encrypted, and passwords you copy are kept in it too.**
-- Notes, to-dos and favorites are on this Mac by default, and can be moved to iCloud Drive or any folder. Notes are `.txt` files. Their formatting is in the `NoteFormats` folder beside them, and deleting it loses only the formatting.
-
-## Develop
+## Development
 
 ```sh
-swift test              # the tests of the data layer also run on Linux
-scripts/package.sh      # builds dist/ClipDrawer.app
-swift run Snapshots out # renders the interface with made-up data to PNG files
+swift test          # run the tests
+scripts/package.sh  # build dist/ClipDrawer.app
 ```
 
-`ClipDrawerCore` is the data layer and needs only Foundation, `ClipDrawerUI` has the interface and windows, and `ClipDrawer` starts the app and updates it with [Sparkle](https://sparkle-project.org). The documents in `docs` are in Chinese.
+See also [testing](docs/testing.md) and [releasing](docs/releasing.md) (in Chinese).
 
 ## License
 
-[MIT](LICENSE). Sparkle, which installs the updates, comes with [its own MIT license](https://github.com/sparkle-project/Sparkle/blob/2.x/LICENSE).
+[MIT](LICENSE). Updates use [Sparkle](https://sparkle-project.org), which has [its own MIT license](https://github.com/sparkle-project/Sparkle/blob/2.x/LICENSE).
