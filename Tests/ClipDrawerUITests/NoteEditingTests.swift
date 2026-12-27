@@ -78,6 +78,8 @@ final class NoteEditingTests: XCTestCase {
         let view = try editor()
         view.insertText("word", replacementRange: NSRange(location: NSNotFound, length: 0))
         view.breakUndoCoalescing()
+        // AppKit groups everything done in one event into one undo step.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         view.setSelectedRange(NSRange(location: 0, length: 4))
         press("b", 11)
         XCTAssertEqual(model.editor?.format.isEmpty, false)
