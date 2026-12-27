@@ -74,13 +74,12 @@ struct CaptureView: View {
                     RoundedRectangle(cornerRadius: 1.5).fill(Self.frameColor).frame(width: 7, height: 7)
                         .position(grip.point(in: selection.insetBy(dx: -1, dy: -1)))
                 }
-                if let pixels = session.selectionInPixels {
-                    Text(verbatim: "\(Int(pixels.width)) × \(Int(pixels.height))")
-                        .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white)
-                        .shadow(color: .black, radius: 2).fixedSize()
-                        // Inside the selection when it touches the top of the screen.
-                        .offset(x: selection.minX + 4, y: selection.minY >= 24 ? selection.minY - 22 : selection.minY + 6)
-                }
+                // Also the size of the finished picture in pixels.
+                Text(verbatim: "\(Int(selection.width)) × \(Int(selection.height))")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white)
+                    .shadow(color: .black, radius: 2).fixedSize()
+                    // Inside the selection when it touches the top of the screen.
+                    .offset(x: selection.minX + 4, y: selection.minY >= 24 ? selection.minY - 22 : selection.minY + 6)
             }
         }
         .allowsHitTesting(false)
@@ -171,6 +170,10 @@ struct CaptureToolbar: View {
                     .buttonStyle(.plain).help(option.name).accessibilityLabel(option.name)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
+                if session.tool == .text {
+                    Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)
+                    TextFillButton(session: annotation)
+                }
             } else {
                 Text("拖动选择要遮住的地方").font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
             }
@@ -221,11 +224,12 @@ extension View {
 /// The screenshot interface on a made-up screen, for the interface snapshots.
 public enum CapturePreview {
     @MainActor
-    public static func view(screen: CGImage, size: CGSize, selection: CGRect, drawing: Bool) -> some View {
+    public static func view(screen: CGImage, size: CGSize, selection: CGRect, drawing: Bool, text: Bool = false) -> some View {
         let session = CaptureSession(image: screen, bounds: size)
         session.select(selection)
         if drawing {
-            session.choose(.rect)
+            session.choose(text ? .text : .rect)
+            session.annotation.fillsText = text
             session.annotation.addSamples()
         }
         return CaptureView(session: session)

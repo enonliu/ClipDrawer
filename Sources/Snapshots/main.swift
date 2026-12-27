@@ -142,7 +142,7 @@ func main() throws {
     for (name, selection, drawing) in [("select", CGRect(x: 200, y: 120, width: 560, height: 320), false),
                                        ("draw", CGRect(x: 60, y: 40, width: 1080, height: 500), true),
                                        ("low", CGRect(x: 500, y: 300, width: 600, height: 365), true)] {
-        try render(CapturePreview.view(screen: screen.makeImage()!, size: screenSize, selection: selection, drawing: drawing),
+        try render(CapturePreview.view(screen: screen.makeImage()!, size: screenSize, selection: selection, drawing: drawing, text: name == "low"),
                    size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-\(name).png"))
     }
     if let note = model.notes.first { model.open(note) }
