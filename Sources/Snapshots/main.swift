@@ -53,10 +53,15 @@ func sampleDesktop(_ size: NSSize) -> (CGImage, [CGRect]) {
     return (context.makeImage()!, [front, back])
 }
 
+/// Draws text sharply also on a screen with single scale, such as the one on GitHub.
+final class SharpWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
+}
+
 @MainActor
 func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = false, tip: String? = nil, to url: URL) throws {
-    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
-                          backing: .buffered, defer: false)
+    let window = SharpWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                             backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
     let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
     window.contentView = host
@@ -95,7 +100,6 @@ func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = fals
         capture.waitUntilExit()
         return
     }
-    // Sharp on any screen, also when this runs on one with single scale.
     let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -212,7 +216,7 @@ func main() throws {
     }
     try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
                theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))
-    try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 1300), theme: .dark,
+    try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 640), theme: .dark,
                to: output.appendingPathComponent("settings.png"))
 }
 

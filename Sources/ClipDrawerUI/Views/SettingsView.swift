@@ -28,6 +28,17 @@ public struct SettingsView: View {
                 Toggle("显示菜单栏图标", isOn: $settings.showsMenuBarIcon)
                 Toggle("开机启动", isOn: Binding(get: { opensAtLogin }, set: setOpensAtLogin))
             }
+            if let updater {
+                Section("更新") {
+                    LabeledContent("当前版本 \(updater.version)") {
+                        Button("检查更新…") { updater.check() }
+                    }
+                    Toggle("每天自动检查", isOn: $checksAutomatically)
+                        .onChange(of: checksAutomatically) { updater.checksAutomatically = checksAutomatically }
+                    Text("有新版时会先问你，点“安装”后才更新。历史、笔记和设置都会保留。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("面板") {
                 Picker("主题", selection: $settings.theme) {
                     ForEach(Theme.allCases) { Text($0.title).tag($0) }
@@ -75,17 +86,6 @@ public struct SettingsView: View {
                 Text(pasteboardStatus).font(.callout)
                 Button("打开“隐私与安全性”设置") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security")!)
-                }
-            }
-            if let updater {
-                Section("更新") {
-                    LabeledContent("当前版本 \(updater.version)") {
-                        Button("检查更新…") { updater.check() }
-                    }
-                    Toggle("每天自动检查", isOn: $checksAutomatically)
-                        .onChange(of: checksAutomatically) { updater.checksAutomatically = checksAutomatically }
-                    Text("有新版时会先问你，点“安装”后才更新。历史、笔记和设置都会保留。")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             if let message { Text(message).foregroundStyle(.secondary) }
