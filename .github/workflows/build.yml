@@ -27,6 +27,12 @@ jobs:
           sleep 5
           kill -0 $pid
           kill $pid
+          # Started the way people start it, it has the setting that keeps freed memory from piling up.
+          open dist/ClipDrawer.app
+          sleep 5
+          pid=$(pgrep -f dist/ClipDrawer.app/Contents/MacOS/ClipDrawer)
+          ps -Eww -o command= -p $pid | grep -o 'MallocLargeCache=0'
+          kill $pid
       - name: Render the interface
         run: swift run Snapshots snapshots
       - uses: actions/upload-artifact@v6

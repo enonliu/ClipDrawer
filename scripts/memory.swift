@@ -336,7 +336,10 @@ fillStores()
 print("screen \(screen.size) at \(NSScreen.screens[0].backingScaleFactor)x, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
 app.executableURL = binary
-if isTracing { app.environment = ProcessInfo.processInfo.environment.merging(["MallocStackLogging": "1"]) { $1 } }
+// Started from here, the app would miss the environment that its Info.plist asks macOS to start it with.
+let ownEnvironment = Bundle(path: CommandLine.arguments[1])?.object(forInfoDictionaryKey: "LSEnvironment") as? [String: String] ?? [:]
+app.environment = ProcessInfo.processInfo.environment.merging(ownEnvironment) { $1 }
+    .merging(isTracing ? ["MallocStackLogging": "1"] : [:]) { $1 }
 try app.run()
 let meter = PeakMeter()
 
