@@ -206,9 +206,9 @@ public class RichTextSession: ObservableObject {
     func toggle(_ trait: NSFontTraitMask) {
         let on = isOn(trait)
         change { attributes in
-            func wanted(_ other: NSFontTraitMask) -> Bool { other == trait ? !on : RichText.has(other, attributes) }
-            let font = RichText.systemFont(RichText.font(in: attributes).pointSize,
-                                           bold: wanted(.boldFontMask), italic: wanted(.italicFontMask))
+            let bold = trait == .boldFontMask ? !on : RichText.has(.boldFontMask, attributes)
+            let italic = trait == .italicFontMask ? !on : RichText.has(.italicFontMask, attributes)
+            let font = RichText.systemFont(RichText.font(in: attributes).pointSize, bold: bold, italic: italic)
             RichText.set(font, in: &attributes)
         }
     }
