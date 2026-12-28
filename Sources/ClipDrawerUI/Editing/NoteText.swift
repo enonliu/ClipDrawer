@@ -25,8 +25,13 @@ enum NoteText {
         }
         for item in styled.items {
             let lists = item.levels.map { NSTextList(markerFormat: .init(rawValue: $0), options: 0) }
-            result.addAttribute(.paragraphStyle, value: RichText.listStyle(lists, paragraph),
-                                range: (styled.string as NSString).paragraphRange(for: NSRange(location: item.start, length: 0)))
+            let range = (styled.string as NSString).paragraphRange(for: NSRange(location: item.start, length: 0))
+            result.addAttribute(.paragraphStyle, value: RichText.listStyle(lists, paragraph), range: range)
+            // The box in the text decides, since another app may have changed it.
+            if let line = Checklist.line(at: item.start, in: result) {
+                result.addAttribute(.paragraphStyle, value: RichText.listStyle(lists.dropLast() + [Checklist.list(done: line.isDone)], paragraph), range: range)
+                Checklist.style(result, in: range)
+            }
         }
         return result
     }

@@ -269,6 +269,52 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(session.marks.count, 1)
     }
 
+    func testNumbersCountUp() throws {
+        let session = AnnotationSession(screen: screen(), scale: 2)
+        session.tool = .counter
+        func click(_ x: CGFloat) {
+            session.press(at: CGPoint(x: x, y: 100), scale: 2)
+            session.release(scale: 2)
+        }
+        click(100)
+        click(200)
+        XCTAssertEqual(session.marks.map(\.number), [1, 2])
+        session.undo()
+        click(300)
+        XCTAssertEqual(session.marks.map(\.number), [1, 2], "the number of one taken back is used again")
+        // It follows the mouse until the button is released.
+        session.press(at: CGPoint(x: 400, y: 100), scale: 2)
+        session.drag(to: CGPoint(x: 500, y: 300))
+        session.release(scale: 2)
+        XCTAssertEqual(session.marks[2].number, 3)
+        XCTAssertEqual(CGPoint(x: session.marks[2].rect.midX, y: session.marks[2].rect.midY), CGPoint(x: 500, y: 300))
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(session.export()?.png)))
+        let edge = pixel(rep, 500 - 20, 300)
+        XCTAssertTrue(edge[0] > 180 && edge[1] < 120, "red beside the digit, got \(edge)")
+    }
+
+    func testTheHighlighterLetsTheImageThrough() throws {
+        let session = AnnotationSession(screen: screen(), scale: 1)
+        session.tool = .highlighter
+        XCTAssertEqual(session.colorIndex, 2, "yellow at first")
+        session.press(at: CGPoint(x: 100, y: 100), scale: 1)
+        session.drag(to: CGPoint(x: 300, y: 100))
+        session.drag(to: CGPoint(x: 100, y: 100))
+        session.release(scale: 1)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(session.export()?.png)))
+        // Red is 50 there, and 246 in the yellow. Going back over the line does not make it stronger.
+        XCTAssertEqual(pixel(rep, 200, 100)[0], Int(50 * 0.6 + 246 * 0.4), accuracy: 12)
+
+        // Other tools keep their own color, also for text still being typed.
+        session.tool = .text
+        XCTAssertEqual(session.colorIndex, 0)
+        session.press(at: CGPoint(x: 10, y: 10), scale: 1)
+        session.typed = "a"
+        session.tool = .highlighter
+        XCTAssertEqual(session.marks.last?.color, AnnotationSession.colors[0].color)
+        XCTAssertEqual(AnnotationSession.inDrawingOrder(session.marks).map(\.element.tool), [.highlighter, .text])
+    }
+
     func testToolbarStaysOnScreen() {
         let size = CGSize(width: 200, height: 44)
         func origin(_ rect: CGRect) -> CGPoint { Selection.toolbarOrigin(for: rect, size: size, in: bounds) }

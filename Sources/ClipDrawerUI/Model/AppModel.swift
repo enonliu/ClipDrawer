@@ -211,15 +211,16 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    public func copy(_ item: ClipItem) {
+    /// `plain` leaves out fonts, colors and links.
+    public func copy(_ item: ClipItem, plain: Bool = false) {
         switch item.kind {
         case .text:
             guard let text = historyStore.text(of: item) else {
                 errorMessage = L("找不到这段文字的文件。", "The file with this text is missing.")
                 return
             }
-            PasteboardWriter.write(text: text, rtf: historyStore.data(item.id, ext: "rtf"),
-                                   html: historyStore.data(item.id, ext: "html"), to: pasteboard)
+            PasteboardWriter.write(text: text, rtf: plain ? nil : historyStore.data(item.id, ext: "rtf"),
+                                   html: plain ? nil : historyStore.data(item.id, ext: "html"), to: pasteboard)
         case .image:
             guard let png = historyStore.data(item.id, ext: "png") else {
                 errorMessage = L("找不到这张图片的文件。", "The file with this image is missing.")
@@ -410,11 +411,11 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    public func copy(_ favorite: Favorite) {
+    public func copy(_ favorite: Favorite, plain: Bool = false) {
         func blob(_ ext: String) -> Data? { try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext), options: .mappedIfSafe) }
         switch favorite.kind {
         case .text:
-            PasteboardWriter.write(text: favorite.text ?? "", rtf: blob("rtf"), html: blob("html"), to: pasteboard)
+            PasteboardWriter.write(text: favorite.text ?? "", rtf: plain ? nil : blob("rtf"), html: plain ? nil : blob("html"), to: pasteboard)
         case .image:
             guard let png = blob("png") else {
                 errorMessage = L("这张图片还没有从 iCloud 下载完成，请稍后再试。", "This image is still downloading from iCloud. Try again later.")
@@ -592,7 +593,7 @@ public final class AppModel: ObservableObject {
         guard editor == nil else { return }
         attempt(L("新建笔记", "create a note")) {
             let note = try folder.notes.create()
-            changed { notes.insert(note, at: 0) }
+            changed { add(note) }
             open(note)
         }
     }
@@ -623,11 +624,37 @@ public final class AppModel: ObservableObject {
                 filename = copy
                 errorMessage = L("这条笔记同时在另一台 Mac 上改过，两个版本都已保留。", "This note was also changed on another Mac. Both versions were kept.")
             }
-            let note = Note(filename: filename, text: current.text, format: current.format, modified: Date())
+            let note = Note(filename: filename, text: current.text, format: current.format, modified: Date(),
+                            isPinned: notes.first { $0.filename == filename }?.isPinned == true)
             editor = NoteEditor(note)
             changed {
                 notes.removeAll { $0.filename == filename }
-                notes.insert(note, at: 0)
+                add(note)
+            }
+        }
+    }
+
+    private func add(_ note: Note) { notes = (notes + [note]).sorted(by: Note.precedes) }
+
+    public func isPinned(_ filename: String) -> Bool { notes.first { $0.filename == filename }?.isPinned == true }
+
+    public func togglePin(_ filename: String) {
+        var filename = filename
+        if editor?.filename == filename {
+            saveNote()
+            // The text went to a new file if the note was changed on another Mac too.
+            filename = editor?.filename ?? filename
+        }
+        guard let note = notes.first(where: { $0.filename == filename }) else { return }
+        attempt(note.isPinned ? L("取消置顶", "unpin the note") : L("置顶笔记", "pin the note")) {
+            try folder.notes.setPinned(!note.isPinned, filename)
+            changed {
+                notes = notes.map { other in
+                    var other = other
+                    if other.filename == filename { other.isPinned.toggle() }
+                    return other
+                }
+                .sorted(by: Note.precedes)
             }
         }
     }
@@ -654,14 +681,14 @@ public final class AppModel: ObservableObject {
                         guard let self else { return }
                         self.attempt(L("撤销", "undo that")) {
                             try FileManager.default.moveItem(at: trashed, to: file)
-                            try notesFolder.write(note.format, of: note.filename, text: note.text)
-                            self.changed { self.notes.insert(note, at: 0) }
+                            try notesFolder.write(note.format, of: note.filename, text: note.text, pinned: note.isPinned)
+                            self.changed { self.add(note) }
                         }
                         self.reload()
                     }
                 }
             }
-            try notesFolder.write(NoteFormat(), of: note.filename, text: "")
+            try notesFolder.removeFormat(of: note.filename)
             if editor?.filename == note.filename { editor = nil }
             changed { notes.removeAll { $0.filename == note.filename } }
         }

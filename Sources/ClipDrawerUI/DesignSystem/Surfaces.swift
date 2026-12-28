@@ -61,6 +61,20 @@ struct HoverRow<Content: View>: View {
     }
 }
 
+extension View {
+    /// Some room between the entries of a list, with a faint line in it.
+    func separated(isLast: Bool) -> some View {
+        padding(.vertical, 3).overlay(alignment: .bottom) {
+            if !isLast { DS.Palette.separator.frame(height: 1).padding(.horizontal, 10) }
+        }
+    }
+}
+
+extension NSEvent {
+    /// Whether ⌥ was held during the click being handled.
+    @MainActor static var isOptionClick: Bool { (NSApp.currentEvent?.modifierFlags ?? modifierFlags).contains(.option) }
+}
+
 struct TraySurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.tray, style: .continuous)

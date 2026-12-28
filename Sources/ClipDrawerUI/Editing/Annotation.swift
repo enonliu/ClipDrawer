@@ -5,8 +5,9 @@ import UniformTypeIdentifiers
 
 struct Mark: Equatable {
     enum Tool: String, CaseIterable, Identifiable {
-        case arrow, rect, oval, pen, text, mosaic
+        case arrow, rect, oval, pen, highlighter, counter, text, mosaic
         var id: String { rawValue }
+        var isFreehand: Bool { self == .pen || self == .highlighter }
     }
 
     var tool: Tool
@@ -14,16 +15,19 @@ struct Mark: Equatable {
     var start: CGPoint
     var end: CGPoint
     var color: NSColor
-    /// Line width, or font size for text, in image pixels.
+    /// Line width, font size for text, or the width of a numbered circle, in image pixels.
     var size: CGFloat
     var text = ""
     /// Behind text, to set it off from the image.
     var fill: NSColor?
     /// Every point of a freehand line.
     var path: [CGPoint] = []
+    /// What a numbered circle says.
+    var number = 0
 
     var rect: CGRect {
-        if tool == .pen, let first = path.first {
+        if tool == .counter { return CGRect(x: end.x - size / 2, y: end.y - size / 2, width: size, height: size) }
+        if tool.isFreehand, let first = path.first {
             return path.reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
         }
         return CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y))
@@ -32,10 +36,11 @@ struct Mark: Equatable {
     /// What it covers, or a little more. `cell` is the size of a mosaic cell.
     func extent(cell: CGFloat) -> CGRect {
         switch tool {
-        case .rect, .oval, .pen: return rect.insetBy(dx: -size, dy: -size)
+        case .rect, .oval, .pen, .highlighter: return rect.insetBy(dx: -size, dy: -size)
         // The head reaches beyond the line.
         case .arrow: return rect.insetBy(dx: -size * 6, dy: -size * 6)
         case .mosaic: return rect.insetBy(dx: -cell, dy: -cell)
+        case .counter: return rect.insetBy(dx: -size * 0.1, dy: -size * 0.1)
         case .text:
             let area = (text as NSString).size(withAttributes: Self.textAttributes(size: size, color: color))
             return CGRect(origin: start, size: area).insetBy(dx: -size * 0.4, dy: -size * 0.2)
@@ -65,7 +70,9 @@ struct Mark: Equatable {
             context.addLine(to: end)
             context.addLine(to: corner(-0.5))
             context.strokePath()
-        case .pen:
+        case .pen, .highlighter:
+            // See-through rather than darkening, so that it also shows on a dark window. One stroke, so it does not add up where it crosses itself.
+            if tool == .highlighter { context.setAlpha(Self.highlighterAlpha) }
             guard let first = path.first, let last = path.last else { return }
             context.move(to: first)
             // Curves through the middle of every step hide the corners between mouse positions.
@@ -87,8 +94,25 @@ struct Mark: Equatable {
             (text as NSString).draw(at: start, withAttributes: attributes)
             NSGraphicsContext.restoreGraphicsState()
         case .mosaic: mosaic?.draw(over: rect, in: context)
+        case .counter:
+            // The ring sets it off from an image of the same color.
+            let ink = AnnotationSession.fill(behind: color), ring = size * 0.06
+            context.setFillColor(color.cgColor)
+            context.fillEllipse(in: rect)
+            context.setStrokeColor(ink.cgColor)
+            context.setLineWidth(ring)
+            context.strokeEllipse(in: rect.insetBy(dx: ring / 2, dy: ring / 2))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            let label = String(number) as NSString
+            let attributes = Self.textAttributes(size: size * (number < 10 ? 0.6 : number < 100 ? 0.48 : 0.36), color: ink)
+            let area = label.size(withAttributes: attributes)
+            label.draw(at: CGPoint(x: rect.midX - area.width / 2, y: rect.midY - area.height / 2), withAttributes: attributes)
+            NSGraphicsContext.restoreGraphicsState()
         }
     }
+
+    static let highlighterAlpha: CGFloat = 0.4
 
     static func textAttributes(size: CGFloat, color: NSColor) -> [NSAttributedString.Key: Any] {
         [.font: NSFont.systemFont(ofSize: size, weight: .bold), .foregroundColor: color]
@@ -189,7 +213,7 @@ public final class AnnotationSession: ObservableObject {
     ] }
 
     /// White or near black, whichever makes text of this color easier to read.
-    static func fill(behind color: NSColor) -> NSColor {
+    nonisolated static func fill(behind color: NSColor) -> NSColor {
         guard let color = color.usingColorSpace(.sRGB) else { return .white }
         func linear(_ part: CGFloat) -> CGFloat { part <= 0.04 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
         let luminance = 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
@@ -198,13 +222,16 @@ public final class AnnotationSession: ObservableObject {
         return 1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.061 ? .white : rgb(0x1B1C1F)
     }
 
-    private static func rgb(_ hex: Int) -> NSColor {
+    nonisolated private static func rgb(_ hex: Int) -> NSColor {
         let red = CGFloat((hex >> 16) & 255), green = CGFloat((hex >> 8) & 255), blue = CGFloat(hex & 255)
         return NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
     }
 
     static var widths: [(name: String, points: CGFloat)] { [(L("细", "Thin"), 2), (L("中", "Medium"), 4), (L("粗", "Thick"), 7)] }
     static let fontPoints: CGFloat = 22
+    /// A highlighter covers a line of text, and a number has to be readable, so both are larger than a line.
+    static let highlighterWidths: [CGFloat] = [10, 18, 30]
+    static let counterSizes: [CGFloat] = [20, 28, 40]
 
     /// The history entry the image comes from. A screenshot has none.
     let item: ClipItem?
@@ -226,12 +253,33 @@ public final class AnnotationSession: ObservableObject {
     @Published private(set) var typing: Mark?
     @Published var typed = ""
     @Published var tool = Mark.Tool.arrow { didSet { commitText() } }
-    @Published var colorIndex = 0
+    @Published private var inkIndex = 0
+    /// The highlighter has a color of its own: yellow, until another is chosen.
+    @Published private var highlighterIndex = 2
     @Published var widthIndex = 1
     @Published var fillsText = false
 
+    var colorIndex: Int {
+        get { tool == .highlighter ? highlighterIndex : inkIndex }
+        set { if tool == .highlighter { highlighterIndex = newValue } else { inkIndex = newValue } }
+    }
     var color: NSColor { Self.colors[colorIndex].color }
-    var textFill: NSColor? { fillsText ? Self.fill(behind: color) : nil }
+    /// Of text. When another tool is chosen, text still being typed is finished in it.
+    private var ink: NSColor { Self.colors[inkIndex].color }
+    var textFill: NSColor? { fillsText ? Self.fill(behind: ink) : nil }
+
+    func widthName(_ index: Int) -> String {
+        tool == .counter ? [L("小", "Small"), L("中", "Medium"), L("大", "Large")][index] : Self.widths[index].name
+    }
+
+    /// In points on screen.
+    private var lineWidth: CGFloat {
+        switch tool {
+        case .highlighter: return Self.highlighterWidths[widthIndex]
+        case .counter: return Self.counterSizes[widthIndex]
+        default: return Self.widths[widthIndex].points
+        }
+    }
 
     /// `maxHeight` is the height of the drawer in pixels.
     init?(item: ClipItem, url: URL, maxHeight: CGFloat) {
@@ -279,28 +327,30 @@ public final class AnnotationSession: ObservableObject {
             commitText()
             typing = Mark(tool: .text, start: point, end: point, color: color, size: Self.fontPoints * scale)
         } else {
-            drawing = Mark(tool: tool, start: point, end: point, color: color, size: Self.widths[widthIndex].points * scale)
-            if tool == .pen { drawing?.path = [point] }
+            drawing = Mark(tool: tool, start: point, end: point, color: color, size: lineWidth * scale)
+            if tool.isFreehand { drawing?.path = [point] }
+            // After undoing one, its number is used again.
+            if tool == .counter { drawing?.number = marks.filter { $0.tool == .counter }.count + 1 }
         }
     }
 
     func drag(to point: CGPoint) {
         let point = CGPoint(x: min(max(point.x, 0), size.width), y: min(max(point.y, 0), size.height))
         drawing?.end = point
-        if drawing?.tool == .pen, drawing?.path.last != point { drawing?.path.append(point) }
+        if drawing?.tool.isFreehand == true, drawing?.path.last != point { drawing?.path.append(point) }
     }
 
     func release(scale: CGFloat) {
         guard let mark = drawing else { return }
         drawing = nil
-        // A plain click leaves nothing behind.
-        if mark.rect.width + mark.rect.height > 6 * scale { marks.append(mark) }
+        // A plain click leaves nothing behind, except a number.
+        if mark.tool == .counter || mark.rect.width + mark.rect.height > 6 * scale { marks.append(mark) }
     }
 
     func commitText() {
         guard var mark = typing else { return }
         mark.text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        mark.color = color
+        mark.color = ink
         mark.fill = textFill
         typing = nil
         typed = ""
@@ -332,12 +382,20 @@ public final class AnnotationSession: ObservableObject {
         var line = Mark(tool: .pen, start: .zero, end: .zero, color: color, size: 4)
         line.path = stride(from: 0.0, through: 1, by: 0.02).map { CGPoint(x: w * (0.1 + 0.25 * $0), y: h * (0.82 + 0.06 * sin($0 * 12))) }
         marks.append(line)
+        var highlight = Mark(tool: .highlighter, start: .zero, end: .zero, color: Self.colors[2].color, size: h * 0.08)
+        highlight.path = [CGPoint(x: w * 0.4, y: h * 0.12), CGPoint(x: w * 0.56, y: h * 0.12)]
+        marks.append(highlight)
+        for (index, number) in [1, 2, 12].enumerated() {
+            let point = CGPoint(x: w * (0.4 + 0.07 * CGFloat(index)), y: h * 0.25)
+            marks.append(Mark(tool: .counter, start: point, end: point, color: Self.colors[[0, 3, 2][index]].color, size: h * 0.1, number: number))
+        }
     }
 
-    /// Mosaics first: they hide the image, never the marks made on it.
+    /// Mosaics first: they hide the image, never the marks made on it. Then what is highlighted, below the other marks.
     static func inDrawingOrder(_ marks: [Mark]) -> [(offset: Int, element: Mark)] {
         let all = Array(marks.enumerated())
-        return all.filter { $0.element.tool == .mosaic } + all.filter { $0.element.tool != .mosaic }
+        func layer(_ tool: Mark.Tool) -> Int { tool == .mosaic ? 0 : tool == .highlighter ? 1 : 2 }
+        return (0...2).flatMap { number in all.filter { layer($0.element.tool) == number } }
     }
 
     /// The image with its marks, or only the part of it inside `crop`, in image pixels.

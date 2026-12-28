@@ -116,6 +116,125 @@ final class NoteEditingTests: XCTestCase {
         XCTAssertEqual(model.editor?.text, "run  --refresh")
     }
 
+    /// AppKit groups everything done in one event into one undo step.
+    private func nextEvent() { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+
+    func testChecklist() throws {
+        model.newNote()
+        let view = try editor()
+        func type(_ text: String) { view.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        let session = RichTextSession(paragraph: NoteText.paragraph, hasChecklists: true)
+        XCTAssertFalse(session.isChecklist)
+
+        type("milk")
+        XCTAssertTrue(view.hasChecklists)
+        view.textStorage?.setAttributedString(NoteText.attributed("☐ milk", NoteFormat(items: [.init(start: 0, levels: ["☐"])])))
+        view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+        view.insertNewline(nil)
+        type("eggs")
+        XCTAssertEqual(model.editor?.text, "☐ milk\n☐ eggs")
+        nextEvent()
+
+        view.toggleCheck(at: 0)
+        XCTAssertEqual(model.editor?.text, "☑ milk\n☐ eggs")
+        XCTAssertEqual(model.editor?.format.runs, [.init(start: 2, length: 4, style: .init(marks: .strikethrough))])
+        XCTAssertEqual(model.editor?.format.items.map(\.levels), [["☑"], ["☐"]])
+        nextEvent()
+        press("z", 6)
+        XCTAssertEqual(model.editor?.text, "☐ milk\n☐ eggs")
+        XCTAssertEqual(model.editor?.format.runs, [])
+        nextEvent()
+
+        // Return after something done starts something open, that is not struck through.
+        view.toggleCheck(at: 0)
+        view.setSelectedRange(NSRange(location: ("\t☑\tmilk" as NSString).length, length: 0))
+        view.insertNewline(nil)
+        type("tea")
+        XCTAssertEqual(model.editor?.text, "☑ milk\n☐ tea\n☐ eggs")
+        XCTAssertEqual(model.editor?.format.runs.count, 1)
+        let tea = (view.string as NSString).range(of: "tea").location
+        XCTAssertEqual(RichText.font(in: view.textStorage!.attributes(at: tea, effectiveRange: nil)), RichText.bodyFont)
+
+        // Return on an empty line ends the list, and Backspace after a box makes an ordinary line.
+        view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+        view.insertNewline(nil)
+        view.insertNewline(nil)
+        type("end")
+        XCTAssertEqual(model.editor?.text, "☑ milk\n☐ tea\n☐ eggs\nend")
+        view.setSelectedRange(NSRange(location: tea, length: 0))
+        view.deleteBackward(nil)
+        XCTAssertEqual(model.editor?.text, "☑ milk\ntea\n☐ eggs\nend")
+
+        // As after a restart.
+        model.closeNote()
+        let note = try XCTUnwrap(model.folder.notes.loadAll().first)
+        let shown = NoteText.attributed(note.text, note.format)
+        XCTAssertEqual(Checklist.line(at: 0, in: shown)?.isDone, true)
+        XCTAssertNil(Checklist.line(at: (shown.string as NSString).range(of: "tea").location, in: shown))
+        XCTAssertEqual(NoteText.read(shown).stored().format, note.format)
+    }
+
+    func testTheChecklistButton() throws {
+        let session = RichTextSession(paragraph: NoteText.paragraph, hasChecklists: true)
+        session.view.defaultParagraphStyle = NoteText.paragraph
+        session.show(NoteText.attributed("a\nb", NoteFormat()))
+        var stored: String { NoteText.read(session.view.textStorage!).stored().text }
+        session.view.setSelectedRange(NSRange(location: 0, length: 3))
+        session.toggleList(boxes: true)
+        XCTAssertEqual(stored, "☐ a\n☐ b")
+        XCTAssertTrue(session.isChecklist)
+        XCTAssertFalse(session.isList)
+        session.view.toggleCheck(at: 0)
+        session.view.setSelectedRange(NSRange(location: 0, length: session.view.string.utf16.count))
+        session.toggleList()
+        XCTAssertEqual(stored, "• a\n• b")
+        XCTAssertTrue(NoteText.read(session.view.textStorage!).stored().format.runs.isEmpty, "a bullet is not done")
+        session.toggleList(boxes: true)
+        session.toggleList(boxes: true)
+        XCTAssertEqual(stored, "a\nb")
+    }
+
+    func testTheBoxIsFoundUnderThePointer() throws {
+        model.newNote()
+        let view = try editor()
+        view.textStorage?.setAttributedString(NoteText.attributed("title\n☐ milk", NoteFormat(items: [.init(start: 6, levels: ["☐"])])))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        func middle(_ range: NSRange) -> NSPoint {
+            let frame = view.convert(view.window!.convertFromScreen(view.firstRect(forCharacterRange: range, actualRange: nil)), from: nil)
+            return NSPoint(x: frame.midX, y: frame.midY)
+        }
+        XCTAssertEqual(view.box(at: middle(NSRange(location: 7, length: 1))), 6)
+        XCTAssertNil(view.box(at: middle(NSRange(location: 11, length: 1))), "the text")
+        XCTAssertNil(view.box(at: middle(NSRange(location: 0, length: 1))), "another line")
+    }
+
+    func testPinningANote() throws {
+        for text in ["old", "new"] {
+            model.newNote()
+            model.editNote(text)
+            model.closeNote()
+        }
+        let old = try XCTUnwrap(model.notes.first { $0.text == "old" })
+        model.togglePin(old.filename)
+        XCTAssertEqual(model.notes.map(\.text), ["old", "new"])
+        XCTAssertEqual(model.folder.notes.loadAll().map(\.text), ["old", "new"])
+
+        // Unsaved typing goes along, and editing keeps the pin.
+        model.open(model.notes[1])
+        model.editNote("newer")
+        model.togglePin(try XCTUnwrap(model.editor).filename)
+        model.closeNote()
+        XCTAssertEqual(model.folder.notes.loadAll().map(\.isPinned), [true, true])
+        XCTAssertEqual(model.notes[0].text, "newer")
+
+        model.delete(model.notes[0])
+        XCTAssertEqual(model.folder.notes.loadAll().map(\.isPinned), [true])
+        model.undo()
+        XCTAssertEqual(model.folder.notes.loadAll().map(\.isPinned), [true, true])
+        model.togglePin(old.filename)
+        XCTAssertEqual(model.notes.map(\.isPinned), [true, false])
+    }
+
     func testDeletingANoteCanBeUndoneWithItsFormat() throws {
         model.newNote()
         let format = NoteFormat(runs: [.init(start: 0, length: 2, style: .init(color: .blue))])

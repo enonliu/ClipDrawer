@@ -8,6 +8,8 @@ extension Mark.Tool {
         case .rect: return L("方框", "Box")
         case .oval: return L("圆圈", "Oval")
         case .pen: return L("画笔", "Pen")
+        case .highlighter: return L("荧光笔", "Highlighter")
+        case .counter: return L("序号", "Number")
         case .text: return L("文字", "Text")
         case .mosaic: return L("马赛克", "Mosaic")
         }
@@ -19,6 +21,8 @@ extension Mark.Tool {
         case .rect: return "rectangle"
         case .oval: return "circle"
         case .pen: return "pencil"
+        case .highlighter: return "highlighter"
+        case .counter: return "1.circle"
         case .text: return "t.square"
         case .mosaic: return "checkerboard.rectangle"
         }
@@ -59,7 +63,12 @@ struct AnnotationView: View {
             }
             .frame(height: DS.Size.header)
             HStack(alignment: .top, spacing: DS.Space.l) {
-                tools.frame(width: 118)
+                // A low drawer has no room for all of them.
+                ViewThatFits(in: .vertical) {
+                    tools
+                    ScrollView { tools }.scrollIndicators(.never)
+                }
+                .frame(width: 118)
                 GeometryReader { canvas(in: $0.size) }
                 options.frame(width: 104)
             }
@@ -119,16 +128,18 @@ struct AnnotationView: View {
 
     private var widths: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(L("粗细", "Thickness")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+            Text(session.tool == .counter ? L("大小", "Size") : L("粗细", "Thickness")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
             ForEach(AnnotationSession.widths.indices, id: \.self) { index in
                 let option = AnnotationSession.widths[index], on = session.widthIndex == index
                 Button { session.widthIndex = index } label: {
-                    Capsule().fill(DS.Palette.text).frame(height: option.points)
+                    Capsule().fill(DS.Palette.text)
+                        .frame(width: session.tool == .counter ? 8 + option.points * 1.5 : nil,
+                               height: session.tool == .counter ? 8 + option.points * 1.5 : option.points)
                         .padding(.horizontal, DS.Space.m).frame(width: 96, height: 28)
                         .background(on ? DS.Palette.popover : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).tip(option.name).accessibilityLabel(option.name)
+                .buttonStyle(.plain).tip(session.widthName(index)).accessibilityLabel(session.widthName(index))
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

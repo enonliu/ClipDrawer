@@ -107,10 +107,10 @@ struct CaptureToolbar: View {
     @ObservedObject var annotation: AnnotationSession
     let optionsOnTop: Bool
 
-    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .mosaic, .text]
+    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text]
     private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38, gap: CGFloat = 6
     /// The switch to single scale only makes sense on a Retina screen.
-    static func width(scale: CGFloat) -> CGFloat { (scale > 1 ? 14 : 13) * button + 2 * 13 + 20 }
+    static func width(scale: CGFloat) -> CGFloat { (scale > 1 ? 16 : 15) * button + 2 * 13 + 20 }
     static func height(options shown: Bool) -> CGFloat { shown ? bar + gap + options : bar }
 
     var body: some View {
@@ -166,7 +166,7 @@ struct CaptureToolbar: View {
                                 .background(on ? DS.Palette.strongHover : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).tip(option.name).accessibilityLabel(option.name)
+                        .buttonStyle(.plain).tip(annotation.widthName(index)).accessibilityLabel(annotation.widthName(index))
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                     Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)

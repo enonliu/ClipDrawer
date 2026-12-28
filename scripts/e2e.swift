@@ -45,10 +45,10 @@ func shoot(_ name: String) {
 
 func post(_ event: CGEvent?) { event?.post(tap: .cghidEventTap) }
 
-func mouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left) {
+func mouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left, _ flags: CGEventFlags = []) {
     let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
     // ⌘ from the last shortcut would stay, and ⌘-click on a menu bar icon only moves the icon.
-    event?.flags = []
+    event?.flags = flags
     post(event)
 }
 
@@ -134,7 +134,8 @@ let englishNames = [
     "记一件事，按回车": "Add a to-do, press Return", "等待": "Waiting", "今天": "Today", "删除": "Delete",
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
-    "文字": "Text", "完成": "Done",
+    "文字": "Text", "完成": "Done", "打勾清单": "Checklist", "置顶": "Pin to Top", "取消置顶": "Unpin",
+    "序号": "Number", "荧光笔": "Highlighter",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
 
@@ -313,6 +314,34 @@ check("⌘V right after a click pastes into the app in use", editor.string == "f
 check("the entry moves to the top and is not recorded twice",
       history() == ["first copy", "third copy", "second copy"], "\(history())")
 
+// MARK: Copying without the format
+
+NSPasteboard.general.clearContents()
+NSPasteboard.general.setString("styled", forType: .string)
+NSPasteboard.general.setData(Data("{\\rtf1\\b styled}".utf8), forType: .rtf)
+wait { history().first == "styled" }
+for (flags, keeps) in [(CGEventFlags.maskAlternate, false), ([], true)] {
+    open()
+    if let point = start("styled") {
+        move(point)
+        mouse(.leftMouseDown, point, .left, flags)
+        pause(0.05)
+        mouse(.leftMouseUp, point, .left, flags)
+        wait { drawer() == nil }
+        pause(0.3)
+        check(keeps ? "a click copies the format too" : "⌥-click copies plain text",
+              NSPasteboard.general.string(forType: .string) == "styled" && (NSPasteboard.general.data(forType: .rtf) != nil) == keeps)
+    }
+}
+open()
+if let point = start("styled") {
+    move(point)
+    pause(0.3)
+    clickOn("删除")
+}
+key(escape)
+wait { drawer() == nil }
+
 // MARK: Closing by a click elsewhere, and the menu bar icon
 
 open()
@@ -428,6 +457,34 @@ check("undo and typing in a note, saved by itself", notes.count == 1 && (try? St
 shoot("note")
 clickOn("返回列表")
 
+// MARK: A checklist in a pinned note
+
+func noteTexts() -> [String] {
+    ((try? FileManager.default.contentsOfDirectory(at: support.appendingPathComponent("Data/Notes"), includingPropertiesForKeys: nil)) ?? [])
+        .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+}
+clickOn("新建笔记")
+pause(0.4)
+clickOn("打勾清单")
+type("milk")
+key(enter)
+type("eggs")
+pause(1)
+check("Return continues a checklist", noteTexts().contains("☐ milk\n☐ eggs"), "\(noteTexts())")
+if let text = find("\t☐\tmilk\n\t☐\teggs") {
+    click(CGPoint(x: text.minX + 28, y: text.minY + 21))
+    pause(1)
+    check("a click on the box ticks it", noteTexts().contains("☑ milk\n☐ eggs"), "\(noteTexts())")
+} else {
+    check("the checklist is on screen", false)
+}
+clickOn("置顶")
+check("a note is pinned", find("取消置顶") != nil)
+shoot("checklist")
+clickOn("返回列表")
+pause(0.4)
+shoot("pinned")
+
 // MARK: Text that has to stay as typed
 
 for (field, saved) in [("新建笔记", "Notes"), ("记一件事，按回车", "Todos")] {
@@ -501,6 +558,10 @@ if let point = start("图片") {
     let canvas = CGPoint(x: screen.midX, y: 31 + 230)
     clickOn("马赛克")
     drag(CGPoint(x: canvas.x - 60, y: canvas.y - 40), CGPoint(x: canvas.x + 60, y: canvas.y + 40))
+    clickOn("序号")
+    for x in [-150.0, -120] { click(CGPoint(x: canvas.x + x, y: canvas.y + 60)); pause(0.2) }
+    clickOn("荧光笔")
+    drag(CGPoint(x: canvas.x + 80, y: canvas.y - 60), CGPoint(x: canvas.x + 150, y: canvas.y - 60))
     clickOn("文字")
     click(CGPoint(x: canvas.x - 120, y: canvas.y - 80))
     pause(0.5)

@@ -17,7 +17,7 @@ struct HistoryColumn: View {
     }
 
     private var list: some View {
-        let now = Date()
+        let now = Date(), items = items
         return VStack(spacing: 0) {
             ColumnHeader(title: L("剪贴板历史", "Clipboard"), count: model.history.count) {
                 SearchField(prompt: L("搜索历史", "Search history"), text: $query).frame(maxWidth: 172)
@@ -30,8 +30,8 @@ struct HistoryColumn: View {
             .padding(.leading, 22).padding(.trailing, DS.Space.m)
             ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(items) { HistoryRow(model: model, item: $0, now: now) }
+                    LazyVStack(spacing: 0) {
+                        ForEach(items) { HistoryRow(model: model, item: $0, now: now).separated(isLast: $0.id == items.last?.id) }
                         if items.isEmpty {
                             EmptyHint(text: model.history.isEmpty ? L("复制过的内容会出现在这里", "What you copy shows up here") : L("没有找到", "Nothing found"))
                         }
@@ -87,11 +87,12 @@ private struct HistoryRow: View {
                 }
             }
         }
-        .onTapGesture { model.copy(item) }
+        .onTapGesture { model.copy(item, plain: NSEvent.isOptionClick) }
         .modifier(DragOut(isOn: model.canDrag(item)) { model.drag(item) })
         .accessibilityAction(named: L("复制", "Copy")) { model.copy(item) }
         .contextMenu {
             Button(L("复制", "Copy")) { model.copy(item) }
+            if item.kind == .text { Button(L("复制为纯文本（⌥ 点击）", "Copy as Plain Text (⌥-Click)")) { model.copy(item, plain: true) } }
             if model.canFavorite(item) {
                 Button(model.isFavorite(item) ? L("取消收藏", "Remove from Favorites") : L("收藏", "Add to Favorites")) { toggleFavorite() }
             }
