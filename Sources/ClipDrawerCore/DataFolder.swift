@@ -1,13 +1,14 @@
 import Foundation
 
-/// The folder the user may put in iCloud Drive: notes, to-dos and favorites, a subfolder each.
+/// The folder the user may put in iCloud Drive: notes, to-dos, favorites and their tags, a subfolder each.
 public struct DataFolder: Sendable {
     public let root: URL
     public let notes: NotesFolder
     public let todos: RecordFolder<Todo>
     public let favorites: RecordFolder<Favorite>
+    public let tags: RecordFolder<FavoriteTag>
 
-    public static let subfolders = ["Notes", "Todos", "Favorites"]
+    public static let subfolders = ["Notes", "Todos", "Favorites", "Tags"]
 
     public init(root: URL) throws {
         self.root = root
@@ -15,6 +16,7 @@ public struct DataFolder: Sendable {
                                 formats: root.appendingPathComponent("NoteFormats", isDirectory: true))
         todos = try RecordFolder(url: root.appendingPathComponent("Todos", isDirectory: true))
         favorites = try RecordFolder(url: root.appendingPathComponent("Favorites", isDirectory: true))
+        tags = try RecordFolder(url: root.appendingPathComponent("Tags", isDirectory: true))
     }
 
     /// Copies everything from `other` into this folder. Where both hold a different version, both stay.
@@ -26,6 +28,7 @@ public struct DataFolder: Sendable {
         }
         try todos.adoptStrays()
         try favorites.adoptStrays()
+        try tags.mergeDuplicates()
     }
 }
 

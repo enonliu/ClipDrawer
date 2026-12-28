@@ -146,6 +146,9 @@ func renderAll(in language: Language, to output: URL) throws {
     add(ClipPayload(text: L("会议改到周三下午三点，地点不变。\n请提前十分钟到场。", "The meeting is now on Wednesday at 3 pm, same place.\nPlease come ten minutes early.")), from: "com.apple.Notes", L("备忘录", "Notes"))
     if let reply = model.favorites.first(where: { $0.text?.hasPrefix(L("您好", "Hello")) == true }) { model.rename(reply, to: L("常用回复", "Usual reply")) }
     if let logo = model.favorites.first(where: { $0.kind == .image }) { model.rename(logo, to: L("店铺图", "Shop image")) }
+    for (name, places) in [(L("客服回复", "Support"), [0]), (L("开发资料", "Development"), [1]), (L("网店素材", "Shop"), [2, 3]), (L("常用", "Often used"), [0, 3])] {
+        for place in places where model.favorites.indices.contains(place) { model.addTag(name, to: model.favorites[place]) }
+    }
 
     model.addTodo(L("看一下新的显示器", "Look at the new monitor"))
     model.addTodo(L("回复客户邮件", "Answer the client’s email"), to: .today)
@@ -182,6 +185,10 @@ func renderAll(in language: Language, to output: URL) throws {
     for (name, tip) in [("history", L("编辑", "Edit")), ("favorite", L("取消收藏", "Remove from Favorites")), ("todo", L("以后", "Later")), ("notes", L("新建笔记", "New Note"))] {
         try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark, tip: tip,
                    to: output.appendingPathComponent("tip-\(name).png"))
+    }
+    for (name, favorite) in [("tags", model.favorites.first), ("tags-all", nil)] {
+        try render(TagPreview.view(model, favorite: favorite), size: NSSize(width: 250, height: 190), theme: .dark,
+                   to: output.appendingPathComponent("\(name).png"))
     }
     if let report = model.todos.first(where: { $0.title == L("看一下新的显示器", "Look at the new monitor") }) { model.setDone(report, true) }
     try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))

@@ -83,7 +83,7 @@ private struct CategoryBar: View {
     }
 }
 
-private struct CategoryChip: View {
+struct CategoryChip: View {
     let title: String
     let label: String
     let symbol: String?

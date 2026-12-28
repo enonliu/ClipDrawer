@@ -7,6 +7,7 @@ import SwiftUI
 public final class AppModel: ObservableObject {
     @Published public private(set) var history: [ClipItem] = []
     @Published public private(set) var favorites: [Favorite] = []
+    @Published public private(set) var tags: [FavoriteTag] = []
     @Published public private(set) var todos: [Todo] = []
     @Published public private(set) var notes: [Note] = []
     @Published public private(set) var editor: NoteEditor?
@@ -119,15 +120,17 @@ public final class AppModel: ObservableObject {
 
     private struct Contents: Sendable {
         var favorites: [Favorite]
+        var tags: [FavoriteTag]
         var todos: [Todo]
         var notes: [Note]
 
         static func scan(_ folder: DataFolder) -> Contents {
-            for url in [folder.notes.url, folder.todos.url, folder.favorites.url] { SyncConflicts.resolve(in: url) }
+            for url in [folder.notes.url, folder.todos.url, folder.favorites.url, folder.tags.url] { SyncConflicts.resolve(in: url) }
             _ = try? folder.todos.adoptStrays()
             _ = try? folder.favorites.adoptStrays()
-            return Contents(favorites: folder.favorites.loadAll(), todos: folder.todos.loadAll(),
-                            notes: folder.notes.loadAll())
+            try? folder.tags.mergeDuplicates()
+            return Contents(favorites: folder.favorites.loadAll(), tags: folder.tags.loadAll(),
+                            todos: folder.todos.loadAll(), notes: folder.notes.loadAll())
         }
     }
 
@@ -156,6 +159,7 @@ public final class AppModel: ObservableObject {
 
     private func apply(_ contents: Contents) {
         if favorites != contents.favorites { favorites = contents.favorites }
+        if tags != contents.tags { tags = contents.tags }
         if todos != contents.todos { todos = contents.todos }
         if notes != contents.notes { notes = contents.notes }
         // An open note without unsaved typing follows changes from the other Mac.
@@ -483,6 +487,80 @@ public final class AppModel: ObservableObject {
             changed {
                 favorites = favorites.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes)
             }
+        }
+    }
+
+    // MARK: Tags of favorites
+
+    /// The tags of every favorite that has any, in the order of the tags.
+    var tagsByFavorite: [UUID: [FavoriteTag]] {
+        var found: [UUID: [FavoriteTag]] = [:]
+        for tag in tags { for id in tag.favorites { found[id, default: []].append(tag) } }
+        return found
+    }
+
+    /// How many favorites have the tag. It may also list some that are gone.
+    func count(of tag: FavoriteTag) -> Int { favorites.filter { tag.favorites.contains($0.id) }.count }
+
+    public func tag(named name: String) -> FavoriteTag? {
+        let name = FavoriteTag.cleanName(name)
+        return tags.first { $0.isNamed(name) }
+    }
+
+    /// Adds the tag to the favorite too, when there is one. A tag that already has this name is used again.
+    @discardableResult
+    public func addTag(_ typed: String, to favorite: Favorite? = nil) -> FavoriteTag? {
+        let name = FavoriteTag.cleanName(typed)
+        guard !name.isEmpty else { return nil }
+        if let known = tag(named: name) {
+            if let favorite { setTag(known, on: favorite, true) }
+            return tags.first { $0.id == known.id }
+        }
+        var added: FavoriteTag?
+        attempt(L("添加标签", "add the tag")) {
+            let tag = FavoriteTag(name: name, order: Ordering.position(before: nil, in: tags, moving: nil),
+                                  favorites: favorite.map { [$0.id] } ?? [])
+            try folder.tags.write(tag)
+            changed { tags.append(tag) }
+            added = tag
+        }
+        return added
+    }
+
+    public func setTag(_ tag: FavoriteTag, on favorite: Favorite, _ isTagged: Bool) {
+        updateTag(tag.id) { $0.set(favorite.id, isTagged) }
+    }
+
+    public func rename(_ tag: FavoriteTag, to typed: String) {
+        let name = FavoriteTag.cleanName(typed)
+        guard !name.isEmpty else { return }
+        if let other = tags.first(where: { $0.id != tag.id && $0.isNamed(name) }) {
+            errorMessage = L("已经有标签“\(other.name)”了。", "There already is a tag “\(other.name)”.")
+            return
+        }
+        updateTag(tag.id) { $0.name = name }
+    }
+
+    /// The favorites themselves stay.
+    public func delete(_ tag: FavoriteTag) {
+        guard let tag = tags.first(where: { $0.id == tag.id }) else { return }
+        attempt(L("删除标签", "delete the tag")) {
+            try folder.tags.delete(tag.id) { try FileManager.default.removeItem(at: $0) }
+            changed { tags.removeAll { $0.id == tag.id } }
+            offerUndo(L("已删除标签“\(tag.name)”", "Tag “\(tag.name)” deleted")) { [weak self] in
+                guard let self else { return }
+                self.attempt(L("撤销", "undo that")) {
+                    try self.folder.tags.write(tag)
+                    self.changed { self.tags = (self.tags + [tag]).sorted(by: Ordering.precedes) }
+                }
+            }
+        }
+    }
+
+    private func updateTag(_ id: UUID, _ change: (inout FavoriteTag) -> Void) {
+        attempt(L("保存标签", "save the tag")) {
+            guard let updated = try folder.tags.update(id, change) else { return }
+            changed { tags = tags.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes) }
         }
     }
 

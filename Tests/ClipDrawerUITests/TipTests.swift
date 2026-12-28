@@ -75,9 +75,9 @@ final class TipTests: XCTestCase {
                              size: NSSize(width: 1400, height: 440))
         defer { panel.orderOut(nil) }
         checkTips(language == .chinese
-                  ? ["更多", "收藏", "取消收藏", "编辑", "标注", "转为待办", "删除", "搜索收藏", "搜索待办", "今天", "等待", "以后",
+                  ? ["更多", "收藏", "取消收藏", "编辑", "标注", "转为待办", "删除", "搜索收藏", "标签", "管理标签", "搜索待办", "今天", "等待", "以后",
                      "日期", "新建笔记", "移到废纸篓", "设置"]
-                  : ["More", "Add to Favorites", "Remove from Favorites", "Edit", "Annotate", "Make a To-Do", "Delete", "Search favorites",
+                  : ["More", "Add to Favorites", "Remove from Favorites", "Edit", "Annotate", "Make a To-Do", "Delete", "Search favorites", "Tags", "Manage Tags",
                      "Search to-dos", "Today", "Waiting", "Later", "Date", "New Note", "Move to Trash", "Settings"], in: panel)
 
         model.open(try XCTUnwrap(model.notes.first))
