@@ -135,7 +135,7 @@ let englishNames = [
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
     "文字": "Text", "完成": "Done", "打勾清单": "Checklist", "置顶": "Pin to Top", "取消置顶": "Unpin",
-    "序号": "Number", "荧光笔": "Highlighter",
+    "序号": "Number", "只看链接": "Show only links", "显示全部": "Show everything", "荧光笔": "Highlighter",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
 
@@ -387,6 +387,23 @@ if let point = start("second copy") {
     check("the star adds a favorite", json("Data/Favorites").compactMap { $0["text"] as? String } == ["second copy"],
           "\(json("Data/Favorites"))")
     check("the drawer stays open after starring", drawer() != nil)
+}
+
+// MARK: Categories
+
+copyText("https://example.com/a")
+wait { history().first == "https://example.com/a" }
+open()
+wait { find("https://example.com/a") != nil }
+clickOn("只看链接")
+check("only links are shown", find("https://example.com/a") != nil && wait(2) { find("first copy") == nil })
+shoot("links")
+clickOn("显示全部")
+check("everything is shown again", wait(2) { find("first copy") != nil })
+if let point = start("https://example.com/a") {
+    move(point)
+    pause(0.3)
+    clickOn("删除")
 }
 
 // MARK: To-dos

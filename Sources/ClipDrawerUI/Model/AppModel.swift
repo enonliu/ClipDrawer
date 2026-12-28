@@ -191,13 +191,14 @@ public final class AppModel: ObservableObject {
         PasteboardWriter.write(png: stored ?? png, to: pasteboard)
     }
 
-    /// Entries that contain the query. Long texts are looked up in their files, once per query.
-    func history(matching query: String) -> [ClipItem] {
+    /// Entries of a category, or of all, that contain the query. Long texts are looked up in their files, once per query.
+    func history(matching query: String, in category: ClipCategory? = nil) -> [ClipItem] {
         if query != longTextQuery {
             longTextQuery = query
             longTextMatches = [:]
         }
         return history.filter { item in
+            if let category, item.category != category { return false }
             if item.matches(query) { return true }
             guard item.isCut == true else { return false }
             if let known = longTextMatches[item.fingerprint] { return known }

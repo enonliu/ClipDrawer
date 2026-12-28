@@ -139,6 +139,7 @@ func renderAll(in language: Language, to output: URL) throws {
     add(ClipPayload(text: "https://example.com/docs/getting-started"), from: "com.apple.Safari", "Safari", star: true)
     add(ClipPayload(png: samplePNG(.systemTeal, "Logo"), width: 320, height: 200), from: "com.apple.Preview", L("预览", "Preview"), star: true)
     add(ClipPayload(png: samplePNG(.systemOrange, L("二维码", "QR code")), width: 320, height: 200), from: "com.apple.Preview", L("预览", "Preview"), star: true)
+    add(ClipPayload(text: "#F6BC45"), from: "com.apple.TextEdit", L("文本编辑", "TextEdit"))
     add(ClipPayload(text: "swift build -c release --arch arm64"), from: "com.apple.Terminal", L("终端", "Terminal"))
     add(ClipPayload(paths: ["/Applications/Safari.app", "/Applications/Mail.app"]), from: "com.apple.finder", L("访达", "Finder"))
     add(ClipPayload(png: samplePNG(.systemPurple, L("截图", "Screenshot")), width: 320, height: 200), from: "com.apple.Safari", "Safari")

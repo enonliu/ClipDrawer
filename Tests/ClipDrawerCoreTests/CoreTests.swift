@@ -24,6 +24,41 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try HistoryStore(directory: dir, limit: 3).items.map(\.text), ["t5", "t4", "t3"])
     }
 
+    func testCategories() throws {
+        let store = try HistoryStore(directory: dir, limit: 50)
+        func category(_ text: String) throws -> ClipCategory { try store.add(ClipPayload(text: text)).category }
+        for text in ["https://example.com/a?b=c#d", " http://localhost:8080\n", "www.example.com", "mailto:a@example.com", "ssh://host"] {
+            XCTAssertEqual(try category(text), .links, text)
+        }
+        for text in ["see https://example.com", "https://a.com https://b.com", "https://", "main.swift", "example.com", "://x", "a b://c", "1://x",
+                     "#", "#12", "#1234", "#12345", "#ggg", "# title", "rgb(1, 2)", "rgb(a, b, c)", "rgb", "color #fff", "",
+                     String(repeating: "https://a.com/", count: 2000)] {
+            XCTAssertEqual(try category(text), .text, String(text.prefix(40)))
+        }
+        for text in ["#fff", "#F6BC45", " #f6bc4580\n", "#fffa", "rgb(246, 188, 69)", "rgba(0,0,0,.5)", "hsl(120deg 100% 50% / 50%)"] {
+            XCTAssertEqual(try category(text), .colors, text)
+        }
+        XCTAssertEqual(try store.add(ClipPayload(png: Data([1]), width: 1, height: 1)).category, .images)
+        XCTAssertEqual(try store.add(ClipPayload(paths: ["/a.png"])).category, .files)
+    }
+
+    func testReadingColors() throws {
+        func check(_ text: String, _ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1, line: UInt = #line) throws {
+            let color = try XCTUnwrap(ClipColor(text), line: line)
+            for (part, wanted) in [(color.red, red), (color.green, green), (color.blue, blue), (color.alpha, alpha)] {
+                XCTAssertEqual(part, wanted, accuracy: 0.001, text, line: line)
+            }
+        }
+        try check("#f00", 1, 0, 0)
+        try check("#336699", 0.2, 0.4, 0.6)
+        try check("#33669900", 0.2, 0.4, 0.6, 0)
+        try check("rgb(51 102 153 / 50%)", 0.2, 0.4, 0.6, 0.5)
+        try check("RGB(300, -5, 0)", 1, 0, 0)
+        try check("hsl(120, 100%, 50%)", 0, 1, 0)
+        try check("hsl(-120, 100%, 25%)", 0, 0, 0.5)
+        try check("hsla(210, 50%, 40%, 0.25)", 0.2, 0.4, 0.6, 0.25)
+    }
+
     func testLongTextsStayOnDisk() throws {
         let long = String(repeating: "一行日志 with -- dashes\n", count: 20_000), other = long + "end"
         var store = try HistoryStore(directory: dir, limit: 5)
