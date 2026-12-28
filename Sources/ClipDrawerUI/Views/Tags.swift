@@ -50,12 +50,13 @@ struct TagLine: View {
     private let most = 3
 
     var body: some View {
-        HStack(spacing: 4) {
+        let names = tags.map(\.name).joined(separator: L("、", ", "))
+        return HStack(spacing: 4) {
             ForEach(tags.prefix(most)) { label($0.name) }
             if tags.count > most { label("+\(tags.count - most)").fixedSize() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L("标签：\(tags.map(\.name).joined(separator: "、"))", "Tags: \(tags.map(\.name).joined(separator: ", "))"))
+        .accessibilityLabel(L("标签：\(names)", "Tags: \(names)"))
     }
 
     private func label(_ text: String) -> some View {
