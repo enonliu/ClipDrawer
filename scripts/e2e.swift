@@ -465,6 +465,14 @@ func noteTexts() -> [String] {
 }
 clickOn("新建笔记")
 pause(0.4)
+// In a column this narrow the last buttons of the formatting toolbar have to be scrolled to.
+func moveNotesDivider(by distance: CGFloat) {
+    guard let back = find("返回列表") else { return check("the notes column can be found", false) }
+    let divider = CGPoint(x: back.minX - 10, y: 250)
+    drag(divider, CGPoint(x: divider.x + distance, y: divider.y))
+    pause(0.4)
+}
+moveNotesDivider(by: -120)
 clickOn("打勾清单")
 type("milk")
 key(enter)
@@ -481,6 +489,7 @@ if let text = find("\t☐\tmilk\n\t☐\teggs") {
 clickOn("置顶")
 check("a note is pinned", find("取消置顶") != nil)
 shoot("checklist")
+moveNotesDivider(by: 120)
 clickOn("返回列表")
 pause(0.4)
 shoot("pinned")
