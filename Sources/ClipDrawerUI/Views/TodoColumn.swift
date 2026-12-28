@@ -43,7 +43,7 @@ struct TodoColumn: View {
             ColumnHeader(title: L("待办", "To-Dos"), count: model.todos.filter { $0.doneAt == nil }.count) {
                 ExpandingSearch(prompt: L("搜索待办", "Search to-dos"), text: $query)
             }
-            .padding(.leading, 20).padding(.trailing, DS.Space.m)
+            .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
             HStack(spacing: 10) {
                 Image(systemName: "plus").font(.system(size: 13, weight: .medium))
                     .foregroundStyle(DS.Palette.secondaryText).accessibilityHidden(true)
@@ -54,15 +54,15 @@ struct TodoColumn: View {
                         animate { if model.addTodo(draft) != nil { draft = "" } }
                     }
             }
-            .padding(.horizontal, 10).frame(height: 36)
-            .background(DS.Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .padding(.leading, DS.Space.m).padding(.trailing, 10).padding(.bottom, DS.Space.xs)
+            .padding(.horizontal, DS.Space.margin).frame(height: 42)
+            .background(DS.Palette.field, in: Capsule())
+            .padding(.horizontal, DS.Space.l).padding(.bottom, DS.Space.xs)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(TodoGroup.allCases, id: \.self) { group($0, now: now) }
                     done(now: now)
                 }
-                .padding(.leading, DS.Space.m).padding(.trailing, 10).padding(.bottom, 10)
+                .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.m)
             }
             .scrollIndicators(.never)
         }
@@ -152,7 +152,7 @@ private struct TodoRow: View {
     }
 
     var body: some View {
-        HoverRow(minHeight: DS.Size.todoRow, radius: 9) { hovering in
+        HoverRow(minHeight: DS.Size.todoRow) { hovering in
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 CheckCircle(isDone: isDone, label: isDone ? L("恢复", "Restore") : L("完成", "Complete")) { animate { model.setDone(todo, !isDone) } }
                 if editing {
@@ -171,16 +171,17 @@ private struct TodoRow: View {
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { if !isDone { editing = true } }
                 }
-                if isFocused, isWorking {
-                    Image(systemName: "timer").font(DS.Typeface.caption).foregroundStyle(DS.Palette.amber)
-                        .opacity(hovering ? 0 : 1).accessibilityLabel(L("专注中", "Focusing"))
+                if isFocused, !isDone {
+                    Text(isWorking ? L("专注中", "Focusing") : L("已选", "Chosen")).font(DS.Typeface.caption)
+                        .fixedSize().opacity(hovering ? 0 : 1)
                 }
                 if let due = todo.due, !isDone {
                     Text(dueLabel(due)).font(DS.Typeface.caption).foregroundStyle(dueColor(due)).opacity(hovering ? 0 : 1)
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(isFocused ? DS.Palette.amber.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: DS.Size.todoRow)
+            .background(isFocused && !isDone ? DS.Palette.chip : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
             .overlay(alignment: .trailing) {
                 if hovering && !editing { actions.padding(.trailing, 3) }
             }
@@ -231,7 +232,7 @@ private struct TodoRow: View {
     /// Shortens the title to leave room for the actions. The full title still sets the height,
     /// so rows do not move when the pointer passes over them.
     private func title(hovering: Bool) -> some View {
-        let text = Text(todo.title).strikethrough(isDone)
+        let text = Text(todo.title).font(DS.Typeface.entry).strikethrough(isDone)
         let color = isDone ? DS.Palette.secondaryText : DS.Palette.text
         return text.lineLimit(3)
             .foregroundStyle(hovering ? Color.clear : color)

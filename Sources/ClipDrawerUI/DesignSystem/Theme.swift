@@ -99,7 +99,7 @@ enum DS {
         static let historyRow: CGFloat = 72
         static let favoriteRow: CGFloat = 50
         static let noteRow: CGFloat = 64
-        static let todoRow: CGFloat = 34
+        static let todoRow: CGFloat = 48
         /// The switch between the pages. What stands above it in the middle of a page is as wide.
         static let tabs = CGSize(width: 268, height: 48)
         /// The strip below the panes that holds the tabs.

@@ -183,10 +183,11 @@ func renderAll(in language: Language, to output: URL) throws {
         model.focus.setVolume(0.05)
         model.focus.choose(.cozy)
         model.focus.start(for: report.id)
-        for (theme, height) in [(Theme.dark, 540.0), (.light, 540), (.dark, 260)] {
+        for (name, theme, width, height) in [("dark", Theme.dark, 1512.0, 540.0), ("light", .light, 1512, 540),
+                                             ("narrow", .dark, 1024, 540), ("small", .dark, 1100, 260)] {
             settings.theme = theme
-            try render(focusRoot, size: NSSize(width: height < 300 ? 1100 : 1512, height: height), theme: theme,
-                       to: output.appendingPathComponent(height < 300 ? "focus-small.png" : "focus-\(theme.rawValue).png"))
+            try render(focusRoot, size: NSSize(width: width, height: height), theme: theme,
+                       to: output.appendingPathComponent("focus-\(name).png"))
         }
         settings.theme = .dark
         model.focus.pause()
