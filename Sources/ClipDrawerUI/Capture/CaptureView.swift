@@ -85,7 +85,9 @@ struct CaptureView: View {
                 }
                 Text(verbatim: "\(Int(session.pictureSize.width)) × \(Int(session.pictureSize.height))")
                     .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white)
-                    .shadow(color: .black, radius: 2).fixedSize()
+                    .fixedSize().padding(.horizontal, 6).frame(height: 18)
+                    // Legible on a white page too.
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     .offset(x: label.x, y: label.y)
             }
         }
