@@ -38,6 +38,8 @@ enum DS {
         static let paneTop = adaptive(light: NSColor(white: 1, alpha: 0.88), dark: rgb(0x272B4C, 0.82))
         static let paneBottom = adaptive(light: rgb(0xF4F7F9, 0.80), dark: rgb(0x15182F, 0.86))
         static let paneRim = adaptive(light: rgb(0x10222C, 0.13), dark: NSColor(white: 1, alpha: 0.17))
+        /// Text right on the dunes, whose lower end is dark in both themes.
+        static let onDunes = Color.white.opacity(0.85)
         /// The light caught by the upper edge of a pane.
         static let paneLight = adaptive(light: NSColor(white: 1, alpha: 1), dark: NSColor(white: 1, alpha: 0.42))
         static let paneShadow = adaptive(light: rgb(0x17394A, 0.26), dark: rgb(0x050714, 0.55))
@@ -101,9 +103,9 @@ enum DS {
         static let noteRow: CGFloat = 64
         static let todoRow: CGFloat = 48
         /// The switch between the pages. What stands above it in the middle of a page is as wide.
-        static let tabs = CGSize(width: 268, height: 48)
+        static let tabs = CGSize(width: 268, height: 28)
         /// The strip below the panes that holds the tabs.
-        static let tabStrip: CGFloat = 72
+        static let tabStrip: CGFloat = 48
     }
 
     enum Typeface {

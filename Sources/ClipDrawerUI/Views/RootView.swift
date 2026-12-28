@@ -99,8 +99,7 @@ public struct RootView: View {
             Color.clear
             if model.annotation == nil {
                 PageSwitch(model: model, focus: model.focus, drawer: drawer)
-                IconButton("gearshape", help: L("设置", "Settings"), size: 44, radius: 22) { model.closeDrawer(); model.openSettings() }
-                    .background(Glass(radius: 22))
+                IconButton("gearshape", help: L("设置", "Settings"), tint: DS.Palette.onDunes, size: 30, radius: 15) { model.closeDrawer(); model.openSettings() }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, DS.Space.margin)
             }
@@ -108,7 +107,7 @@ public struct RootView: View {
         .frame(height: barHeight)
         .overlay(alignment: .bottom) {
             Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 3)
-                .padding(.bottom, model.annotation == nil ? 4.5 : 11).allowsHitTesting(false)
+                .padding(.bottom, model.annotation == nil ? 3 : 11).allowsHitTesting(false)
         }
         .contentShape(Rectangle())
         .pointerStyle(.rowResize)

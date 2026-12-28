@@ -47,8 +47,9 @@ extension EnvironmentValues {
 
 /// Five rows of dunes below a low sun, or in the last light of the day.
 private enum Dunes {
-    /// The landscape is made for this size and covers any other.
     static let canvas = CGSize(width: 1600, height: 1000)
+    /// The part that the drawer shows, from top to bottom.
+    static let view: ClosedRange<CGFloat> = 141...727
 
     struct Colors {
         let sky: [UInt32]
@@ -70,9 +71,9 @@ private enum Dunes {
         // Draws from the top left, in points of the drawer.
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: CGFloat(width) / size.width, y: -CGFloat(height) / size.height)
-        let cover = max(size.width / canvas.width, size.height / canvas.height)
-        context.translateBy(x: (size.width - canvas.width * cover) / 2, y: (size.height - canvas.height * cover) * 0.34)
-        context.scaleBy(x: cover, y: cover)
+        // The same view in a drawer of any shape, so the tabs always stand on the darkest dune.
+        context.scaleBy(x: size.width / canvas.width, y: size.height / (view.upperBound - view.lowerBound))
+        context.translateBy(x: 0, y: -view.lowerBound)
         draw(isDark ? night : day, in: context)
         return context.makeImage()
     }
