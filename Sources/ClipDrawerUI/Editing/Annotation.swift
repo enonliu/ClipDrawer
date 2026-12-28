@@ -75,6 +75,12 @@ struct Mark: Equatable {
             if tool == .highlighter { context.setAlpha(Self.highlighterAlpha) }
             guard let first = path.first, let last = path.last else { return }
             context.move(to: first)
+            if tool == .highlighter {
+                // Straight steps: a wide curve that turns back on itself would leave gaps, and the round joins hide the corners.
+                context.addLines(between: path)
+                context.strokePath()
+                return
+            }
             // Curves through the middle of every step hide the corners between mouse positions.
             for (point, next) in zip(path, path.dropFirst()) {
                 context.addQuadCurve(to: CGPoint(x: (point.x + next.x) / 2, y: (point.y + next.y) / 2), control: point)

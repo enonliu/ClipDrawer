@@ -138,12 +138,27 @@ extension FocusingTextView {
         return true
     }
 
+    /// Where the first line of some text is drawn. `firstRect(forCharacterRange:)` may give the whole line.
+    func frame(of range: NSRange) -> NSRect? {
+        var found: NSRect?
+        if let manager = textLayoutManager, let content = manager.textContentManager,
+           let start = content.location(content.documentRange.location, offsetBy: range.location),
+           let end = content.location(start, offsetBy: range.length), let range = NSTextRange(location: start, end: end) {
+            manager.enumerateTextSegments(in: range, type: .standard, options: .rangeNotRequired) { _, frame, _, _ in
+                found = frame
+                return false
+            }
+        } else if textLayoutManager == nil, let layoutManager, let textContainer {
+            found = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: textContainer)
+        }
+        return found?.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+    }
+
     /// Where the box at a point is, in the text.
     func box(at point: NSPoint) -> Int? {
-        guard let window, let textStorage, textStorage.length > 0,
+        guard let textStorage, textStorage.length > 0,
               let line = Checklist.line(at: characterIndexForInsertion(at: point), in: textStorage) else { return nil }
-        let onScreen = firstRect(forCharacterRange: NSRange(location: line.marker.location + 1, length: 1), actualRange: nil)
-        let frame = convert(window.convertFromScreen(onScreen), from: nil)
+        guard let frame = frame(of: NSRange(location: line.marker.location + 1, length: 1)) else { return nil }
         return frame.insetBy(dx: -5, dy: -2).contains(point) ? line.range.location : nil
     }
 }

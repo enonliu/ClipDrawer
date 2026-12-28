@@ -199,13 +199,14 @@ final class NoteEditingTests: XCTestCase {
         let view = try editor()
         view.textStorage?.setAttributedString(NoteText.attributed("title\n☐ milk", NoteFormat(items: [.init(start: 6, levels: ["☐"])])))
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        func middle(_ range: NSRange) -> NSPoint {
-            let frame = view.convert(view.window!.convertFromScreen(view.firstRect(forCharacterRange: range, actualRange: nil)), from: nil)
+        func middle(_ range: NSRange) throws -> NSPoint {
+            let frame = try XCTUnwrap(view.frame(of: range))
+            XCTAssertTrue((1...30).contains(frame.width), "\(range) \(frame)")
             return NSPoint(x: frame.midX, y: frame.midY)
         }
-        XCTAssertEqual(view.box(at: middle(NSRange(location: 7, length: 1))), 6)
-        XCTAssertNil(view.box(at: middle(NSRange(location: 11, length: 1))), "the text")
-        XCTAssertNil(view.box(at: middle(NSRange(location: 0, length: 1))), "another line")
+        XCTAssertEqual(view.box(at: try middle(NSRange(location: 7, length: 1))), 6)
+        XCTAssertNil(view.box(at: try middle(NSRange(location: 11, length: 1))), "the text")
+        XCTAssertNil(view.box(at: try middle(NSRange(location: 0, length: 1))), "another line")
     }
 
     func testPinningANote() throws {
