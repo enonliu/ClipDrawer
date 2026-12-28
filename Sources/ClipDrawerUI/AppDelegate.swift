@@ -10,6 +10,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var drawer: DrawerController!
     private var capture: CaptureController!
     private var statusItem: NSStatusItem?
+    /// Follows the icon being dragged out of the menu bar.
+    private var iconVisibility: AnyCancellable?
+    private let notice = Notice()
     private var settingsWindow: NSWindow?
     private var subscriptions: Set<AnyCancellable> = []
     private let updater: Updater?
@@ -40,6 +43,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         // While the timer runs, the menu bar shows the time left. The published values arrive before they are set.
         model.focus.$timer.combineLatest(model.focus.$secondsLeft)
             .sink { [weak self] timer, seconds in self?.showTime(timer.isRunning ? seconds : nil) }.store(in: &subscriptions)
+        model.focus.phaseEnded = { [weak self] in self?.remind($0) }
+        // What it offers has been done in another way.
+        model.focus.$timer.removeDuplicates { $0.phase == $1.phase && $0.isRunning == $1.isRunning }
+            .sink { [weak self] _ in self?.notice.hide() }.store(in: &subscriptions)
         settings.$theme.sink { NSApp.appearance = $0.appearance }.store(in: &subscriptions)
 
         // Sent before the setting changes.
@@ -66,6 +73,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     private func showStatusItem(_ visible: Bool) {
         if !visible {
+            iconVisibility = nil
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
             statusItem = nil
         } else if statusItem == nil {
@@ -75,9 +83,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             item.button?.action = #selector(statusItemClicked)
             item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
             statusItem = item
+            // With ⌘ held, macOS lets people drag it out, and remembers that. The setting follows, and is what counts.
+            // macOS tells no app when it is switched off under System Settings > Menu Bar.
+            item.behavior = .removalAllowed
+            item.isVisible = true
+            iconVisibility = item.publisher(for: \.isVisible).dropFirst().receive(on: DispatchQueue.main)
+                .sink { [weak self] in if !$0 { self?.iconWasRemoved() } }
             let focus = model.focus
             showTime(focus.timer.isRunning ? focus.secondsLeft : nil)
         }
+    }
+
+    private func iconWasRemoved() {
+        guard statusItem != nil else { return }
+        model.settings.showsMenuBarIcon = false
+        notice.show(.iconRemoved)
+    }
+
+    /// Says that a phase is over, by sound and on screen, as either can be missed.
+    private func remind(_ ended: FocusTimer.Phase) {
+        NSSound(named: "Glass")?.play()
+        // The timer itself is in view.
+        if drawer.state.isOpen, drawer.state.page == .focus { return }
+        let todo = model.todos.first { $0.id == model.focus.todo && $0.doneAt == nil }
+        notice.show(.ended(ended, focus: model.focus, todo: todo?.title))
     }
 
     private func showTime(_ seconds: Int?) {

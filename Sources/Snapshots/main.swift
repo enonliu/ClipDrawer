@@ -192,6 +192,11 @@ func renderAll(in language: Language, to output: URL) throws {
             try render(focusRoot, size: NSSize(width: width, height: height), theme: theme,
                        to: output.appendingPathComponent("focus-\(name).png"))
         }
+        for theme in [Theme.dark, .light] {
+            settings.theme = theme
+            try render(NoticePreview.view(focus: model.focus), size: NSSize(width: 560, height: 90), theme: theme,
+                       to: output.appendingPathComponent("notice-\(theme.rawValue).png"))
+        }
         settings.theme = .dark
         model.focus.pause()
     }
