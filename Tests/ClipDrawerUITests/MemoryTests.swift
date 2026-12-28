@@ -101,6 +101,9 @@ final class MemoryTests: XCTestCase {
         XCTAssertEqual(model.history(matching: "NEEDLE").map(\.id), [model.history[1].id])
         XCTAssertTrue(model.history(matching: "nowhere").isEmpty)
         XCTAssertEqual(model.history(matching: "").count, 2)
+        XCTAssertEqual(model.history(matching: "", in: .text).count, 2)
+        XCTAssertEqual(model.history(matching: "needle", in: .text).map(\.id), [model.history[1].id])
+        XCTAssertTrue(model.history(matching: "needle", in: .links).isEmpty)
         model.copy(model.history[1])
         XCTAssertEqual(NSPasteboard(name: .init(suite)).string(forType: .string), long)
     }

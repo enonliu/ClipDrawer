@@ -21,6 +21,8 @@ enum DS {
         static let rest = dynamic(light: 0x2FA36B, dark: 0x7AD3A3)
         static let field = overlay(light: 0.065, dark: 0.08)
         static let line = overlay(light: 0.09, dark: 0.09)
+        /// Between the entries of a list. Fainter than the lines between columns.
+        static let separator = overlay(light: 0.07, dark: 0.06)
         static let hover = overlay(light: 0.05, dark: 0.065)
         static let strongHover = overlay(light: 0.08, dark: 0.12)
         static let toast = dynamic(light: 0x26272B, dark: 0xF2F2F4)

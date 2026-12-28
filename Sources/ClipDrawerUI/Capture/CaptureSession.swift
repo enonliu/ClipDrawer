@@ -86,6 +86,12 @@ enum Selection {
         if rect.minY - gap - size.height >= gap { return CGPoint(x: x, y: rect.minY - gap - size.height) }
         return CGPoint(x: x, y: min(rect.maxY, bounds.height) - gap - size.height)
     }
+
+    /// Where the size of the picture is written: above the selection, or inside it where there is no room or the toolbar is.
+    static func labelOrigin(for rect: CGRect, toolbar: CGRect) -> CGPoint {
+        let above = CGRect(x: rect.minX + 4, y: rect.minY - 22, width: 100, height: 18)
+        return rect.minY < 24 || toolbar.intersects(above) ? CGPoint(x: above.minX, y: rect.minY + 6) : above.origin
+    }
 }
 
 /// One screen while a screenshot is being made: its frozen picture, the selection and the marks.
@@ -116,6 +122,8 @@ final class CaptureSession: ObservableObject {
     @Published var isSingleScale = false
     /// Also holds the frozen picture of the screen.
     let annotation: AnnotationSession
+    /// A click chose the selection. It may fill the screen and leave nowhere else to drag, so dragging in it starts a new one.
+    private var isPicked = false
     private var dragging: Dragging?
     private var hasMoved = false
     private static let clickReach: CGFloat = 4
@@ -149,6 +157,11 @@ final class CaptureSession: ObservableObject {
         }
     }
 
+    /// Dragging inside the selection moves it. Marks stay, so with them there is no new selection.
+    func moves(at point: CGPoint) -> Bool {
+        selection?.contains(point) == true && !(isPicked && annotation.marks.isEmpty)
+    }
+
     /// The frontmost window there. Windows behind it can be chosen where they show.
     func window(at point: CGPoint) -> CGRect? { windows.first { $0.contains(point) } }
 
@@ -163,7 +176,7 @@ final class CaptureSession: ObservableObject {
             isDragging = true
             if let selection, let grip = Selection.grip(at: start, of: selection) {
                 dragging = .resize(selection, grip)
-            } else if let selection, selection.contains(start) {
+            } else if let selection, moves(at: start) {
                 dragging = .move(selection, start)
             } else if selection != nil, !annotation.marks.isEmpty {
                 dragging = .nothing
@@ -191,6 +204,7 @@ final class CaptureSession: ObservableObject {
             // A click selects the window there, or the whole screen on the desktop.
             highlighted = nil
             select(window(at: start) ?? CGRect(origin: .zero, size: bounds))
+            isPicked = true
         }
         dragging = nil
         hasMoved = false
@@ -199,7 +213,10 @@ final class CaptureSession: ObservableObject {
         if let selection, selection.width < 4 || selection.height < 4 { deselect() }
     }
 
-    func select(_ rect: CGRect) { selection = Selection.aligned(rect) }
+    func select(_ rect: CGRect) {
+        selection = Selection.aligned(rect)
+        isPicked = false
+    }
 
     func deselect() {
         selection = nil

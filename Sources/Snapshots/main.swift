@@ -139,6 +139,7 @@ func renderAll(in language: Language, to output: URL) throws {
     add(ClipPayload(text: "https://example.com/docs/getting-started"), from: "com.apple.Safari", "Safari", star: true)
     add(ClipPayload(png: samplePNG(.systemTeal, "Logo"), width: 320, height: 200), from: "com.apple.Preview", L("预览", "Preview"), star: true)
     add(ClipPayload(png: samplePNG(.systemOrange, L("二维码", "QR code")), width: 320, height: 200), from: "com.apple.Preview", L("预览", "Preview"), star: true)
+    add(ClipPayload(text: "#F6BC45"), from: "com.apple.TextEdit", L("文本编辑", "TextEdit"))
     add(ClipPayload(text: "swift build -c release --arch arm64"), from: "com.apple.Terminal", L("终端", "Terminal"))
     add(ClipPayload(paths: ["/Applications/Safari.app", "/Applications/Mail.app"]), from: "com.apple.finder", L("访达", "Finder"))
     add(ClipPayload(png: samplePNG(.systemPurple, L("截图", "Screenshot")), width: 320, height: 200), from: "com.apple.Safari", "Safari")
@@ -165,6 +166,7 @@ func renderAll(in language: Language, to output: URL) throws {
         model.editNote(text)
         model.closeNote()
     }
+    if let list = model.notes.last { model.togglePin(list.filename) }
     if let step = model.undoable { model.dismissUndo(step.id) }
 
     let drawer = DrawerState(open: true)
@@ -230,22 +232,28 @@ func renderAll(in language: Language, to output: URL) throws {
                size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-window.png"))
     if let note = model.notes.first {
         model.open(note)
-        let text = L("周报要点\n• 完成第一阶段\n• 运行 git status --short\n下周继续", "Weekly report\n• Finish the first stage\n• Run git status --short\nMore next week"), source = text as NSString
+        let text = L("周报要点\n• 完成第一阶段\n• 运行 git status --short\n☑ 整理示例图片\n☐ 约下周的会议", "Weekly report\n• Finish the first stage\n• Run git status --short\n☑ Sort the sample images\n☐ Arrange next week’s meeting"), source = text as NSString
+        let sorted = source.range(of: L("整理示例图片", "Sort the sample images"))
         let stage = source.range(of: L("第一阶段", "first stage"))
         model.editNote(text, format: NoteFormat(
             runs: [.init(start: 0, length: source.range(of: "\n").location, style: .init(marks: .bold)),
-                   .init(start: stage.location, length: stage.length, style: .init(color: .orange))],
-            items: [.init(start: source.range(of: "•").location, levels: ["{disc}"]), .init(start: source.range(of: L("• 运行", "• Run")).location, levels: ["{disc}"])]))
+                   .init(start: stage.location, length: stage.length, style: .init(color: .orange)),
+                   .init(start: sorted.location, length: sorted.length, style: .init(marks: .strikethrough))],
+            items: [.init(start: source.range(of: "•").location, levels: ["{disc}"]), .init(start: source.range(of: L("• 运行", "• Run")).location, levels: ["{disc}"]),
+                    .init(start: source.range(of: "☑").location, levels: ["☑"]), .init(start: source.range(of: "☐").location, levels: ["☐"])]))
     }
-    try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
-               theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))
+    for (theme, name) in [(Theme.light, "drawer-note-open-light"), (.dark, "drawer-note-open")] {
+        settings.theme = theme
+        try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
+                   theme: theme, to: output.appendingPathComponent("\(name).png"))
+    }
     try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 640), theme: .dark,
                to: output.appendingPathComponent("settings.png"))
 }
 
 @MainActor
 final class SampleUpdater: Updater {
-    let version = "0.6.0"
+    let version = "0.7.0"
     var checksAutomatically = true
     func check() {}
 }

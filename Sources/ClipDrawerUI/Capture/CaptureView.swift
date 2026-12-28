@@ -69,11 +69,12 @@ struct CaptureView: View {
     private var pointerStyle: PointerStyle {
         guard let selection = session.selection, let pointer else { return .rectSelection }
         if let grip = Selection.grip(at: pointer, of: selection) { return .frameResize(position: grip.position) }
-        return selection.contains(pointer) ? .grabIdle : .rectSelection
+        return session.moves(at: pointer) ? .grabIdle : .rectSelection
     }
 
     private func frame(_ selection: CGRect) -> some View {
-        ZStack(alignment: .topLeading) {
+        let label = Selection.labelOrigin(for: selection, toolbar: toolbarFrame(selection))
+        return ZStack(alignment: .topLeading) {
             Rectangle().strokeBorder(Self.frameColor, lineWidth: 2)
                 .frame(width: selection.width + 4, height: selection.height + 4)
                 .offset(x: selection.minX - 2, y: selection.minY - 2)
@@ -84,21 +85,26 @@ struct CaptureView: View {
                 }
                 Text(verbatim: "\(Int(session.pictureSize.width)) × \(Int(session.pictureSize.height))")
                     .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white)
-                    .shadow(color: .black, radius: 2).fixedSize()
-                    // Inside the selection when it touches the top of the screen.
-                    .offset(x: selection.minX + 4, y: selection.minY >= 24 ? selection.minY - 22 : selection.minY + 6)
+                    .fixedSize().padding(.horizontal, 6).frame(height: 18)
+                    // Legible on a white page too.
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .offset(x: label.x, y: label.y)
             }
         }
         .allowsHitTesting(false)
     }
 
-    private func toolbar(_ selection: CGRect) -> some View {
+    private func toolbarFrame(_ selection: CGRect) -> CGRect {
         let size = CGSize(width: CaptureToolbar.width(scale: session.scale), height: CaptureToolbar.height(options: session.tool != nil))
-        let origin = Selection.toolbarOrigin(for: selection, size: size, in: session.bounds)
+        return CGRect(origin: Selection.toolbarOrigin(for: selection, size: size, in: session.bounds), size: size)
+    }
+
+    private func toolbar(_ selection: CGRect) -> some View {
+        let frame = toolbarFrame(selection)
         // Above the selection the options go on top, so that the buttons stay where they were.
-        return CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: origin.y < selection.minY)
-            .frame(width: size.width, height: size.height)
-            .offset(x: origin.x, y: origin.y)
+        return CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: frame.minY < selection.minY)
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
     }
 }
 
@@ -107,10 +113,10 @@ struct CaptureToolbar: View {
     @ObservedObject var annotation: AnnotationSession
     let optionsOnTop: Bool
 
-    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .mosaic, .text]
+    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text]
     private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38, gap: CGFloat = 6
     /// The switch to single scale only makes sense on a Retina screen.
-    static func width(scale: CGFloat) -> CGFloat { (scale > 1 ? 14 : 13) * button + 2 * 13 + 20 }
+    static func width(scale: CGFloat) -> CGFloat { (scale > 1 ? 16 : 15) * button + 2 * 13 + 20 }
     static func height(options shown: Bool) -> CGFloat { shown ? bar + gap + options : bar }
 
     var body: some View {
@@ -166,7 +172,7 @@ struct CaptureToolbar: View {
                                 .background(on ? DS.Palette.strongHover : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).tip(option.name).accessibilityLabel(option.name)
+                        .buttonStyle(.plain).tip(annotation.widthName(index)).accessibilityLabel(annotation.widthName(index))
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                     Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)

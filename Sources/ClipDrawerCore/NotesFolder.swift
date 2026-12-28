@@ -5,13 +5,22 @@ public struct Note: Identifiable, Equatable, Sendable {
     public var text: String
     public var format: NoteFormat
     public var modified: Date
+    /// Stays at the top of the list.
+    public var isPinned: Bool
     public var id: String { filename }
 
-    public init(filename: String, text: String, format: NoteFormat = NoteFormat(), modified: Date) {
+    public init(filename: String, text: String, format: NoteFormat = NoteFormat(), modified: Date, isPinned: Bool = false) {
         self.filename = filename
         self.text = text
         self.format = format
         self.modified = modified
+        self.isPinned = isPinned
+    }
+
+    /// Pinned ones first, then the latest.
+    public static func precedes(_ a: Note, _ b: Note) -> Bool {
+        if a.isPinned != b.isPinned { return a.isPinned }
+        return (a.modified, a.filename) > (b.modified, b.filename)
     }
 
     /// The first two lines that have something in them.
@@ -23,7 +32,7 @@ public struct Note: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Plain text files, one per note. Formatted ones have a second file, in a folder of its own, that says what looks how.
+/// Plain text files, one per note. Formatted and pinned ones have a second file, in a folder of its own, that says so.
 public struct NotesFolder: Sendable {
     public enum SaveResult: Equatable, Sendable {
         case saved
@@ -46,10 +55,11 @@ public struct NotesFolder: Sendable {
         Self.noteFiles(in: url).compactMap { file in
             guard let text = Self.read(file) else { return nil }
             let values = try? file.resourceValues(forKeys: [.contentModificationDateKey])
-            return Note(filename: file.lastPathComponent, text: text, format: format(of: file.lastPathComponent, text: text),
-                        modified: values?.contentModificationDate ?? .distantPast)
+            let name = file.lastPathComponent, beside = formatFile(name).flatMap(Self.readFormat)
+            return Note(filename: name, text: text, format: beside?.format.adapted(from: beside?.text ?? "", to: text) ?? NoteFormat(),
+                        modified: values?.contentModificationDate ?? .distantPast, isPinned: beside?.pinned == true)
         }
-        .sorted { ($0.modified, $0.filename) > ($1.modified, $1.filename) }
+        .sorted(by: Note.precedes)
     }
 
     public func create(text: String = "", at date: Date = Date()) throws -> Note {
@@ -88,26 +98,36 @@ public struct NotesFolder: Sendable {
         /// What the format was made for. The note may have been changed elsewhere since, or have synced first.
         var text: String
         var format: NoteFormat
+        /// Missing unless the note is pinned.
+        var pinned: Bool?
     }
 
     func formatFile(_ filename: String) -> URL? { formats?.appendingPathComponent("\(filename).json") }
 
-    private func format(of filename: String, text: String) -> NoteFormat {
-        guard let file = formatFile(filename), let data = try? Data(contentsOf: file),
-              let stored = try? JSON.decode(FormatFile.self, from: data) else { return NoteFormat() }
-        return stored.format.adapted(from: stored.text, to: text)
+    private static func readFormat(_ file: URL) -> FormatFile? {
+        (try? Data(contentsOf: file)).flatMap { try? JSON.decode(FormatFile.self, from: $0) }
     }
 
-    /// Notes without any format have no file for it.
-    public func write(_ format: NoteFormat, of filename: String, text: String) throws {
+    /// Notes without any format that are not pinned have no such file. Without `pinned`, that stays as it is.
+    public func write(_ format: NoteFormat, of filename: String, text: String, pinned: Bool? = nil) throws {
         guard let formats, let file = formatFile(filename) else { return }
-        let manager = FileManager.default
-        if format.isEmpty {
-            if manager.fileExists(atPath: file.path) { try manager.removeItem(at: file) }
-            return
-        }
-        try manager.createDirectory(at: formats, withIntermediateDirectories: true)
-        try JSON.encode(FormatFile(text: text, format: format)).write(to: file, options: .atomic)
+        let isPinned = pinned ?? (Self.readFormat(file)?.pinned == true)
+        if format.isEmpty && !isPinned { return try removeFormat(of: filename) }
+        try FileManager.default.createDirectory(at: formats, withIntermediateDirectories: true)
+        try JSON.encode(FormatFile(text: text, format: format, pinned: isPinned ? true : nil)).write(to: file, options: .atomic)
+    }
+
+    /// For a note that is gone.
+    public func removeFormat(of filename: String) throws {
+        guard let file = formatFile(filename), FileManager.default.fileExists(atPath: file.path) else { return }
+        try FileManager.default.removeItem(at: file)
+    }
+
+    /// Leaves the note's own file alone, so that it does not count as edited.
+    public func setPinned(_ pinned: Bool, _ filename: String) throws {
+        let text = Self.read(url.appendingPathComponent(filename)) ?? ""
+        let beside = formatFile(filename).flatMap(Self.readFormat)
+        try write(beside?.format ?? NoteFormat(), of: filename, text: beside?.text ?? text, pinned: pinned)
     }
 
     /// `names` tells what each note of `other` is called here.

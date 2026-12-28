@@ -127,6 +127,21 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(closed, 2)
     }
 
+    func testCopyingAsPlainText() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(text: "styled", rtf: Data("{\\rtf1\\b styled}".utf8), html: Data("<b>styled</b>".utf8)))
+        model.toggleFavorite(model.history[0])
+        for copy in [{ model.copy(model.history[0], plain: true) }, { model.copy(model.favorites[0], plain: true) }] {
+            pasteboard.clearContents()
+            copy()
+            XCTAssertEqual(pasteboard.string(forType: .string), "styled")
+            XCTAssertNil(pasteboard.data(forType: .rtf))
+            XCTAssertNil(pasteboard.data(forType: .html))
+        }
+        model.copy(model.history[0])
+        XCTAssertNotNil(pasteboard.data(forType: .rtf), "the entry itself keeps its format")
+    }
+
     func testStarKeepsItsOwnCopyAndUndoes() throws {
         let model = try makeModel()
         model.record(ClipPayload(png: png(), width: 4, height: 2))

@@ -26,7 +26,7 @@ struct FavoritesColumn: View {
             GeometryReader { geometry in
                 VStack(spacing: 0) {
                     ScrollView {
-                        LazyVStack(spacing: 2) { ForEach(texts) { row($0) } }
+                        LazyVStack(spacing: 0) { ForEach(texts) { row($0).separated(isLast: $0.id == texts.last?.id) } }
                             .padding(.leading, 10).padding(.trailing, DS.Space.m)
                         if texts.isEmpty { hint(L("文字", "texts")) }
                     }
@@ -120,7 +120,7 @@ private struct FavoriteActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onTapGesture { if renaming != favorite.id { model.copy(favorite) } }
+            .onTapGesture { if renaming != favorite.id { model.copy(favorite, plain: NSEvent.isOptionClick) } }
             .accessibilityAction(named: L("复制", "Copy")) { model.copy(favorite) }
             .onDrag { model.drag(favorite) }
             .onDrop(of: [.clipDrawerItem], isTargeted: nil) { _ in
@@ -130,6 +130,7 @@ private struct FavoriteActions: ViewModifier {
             }
             .contextMenu {
                 Button(L("复制", "Copy")) { model.copy(favorite) }
+                if favorite.kind == .text { Button(L("复制为纯文本（⌥ 点击）", "Copy as Plain Text (⌥-Click)")) { model.copy(favorite, plain: true) } }
                 Button(L("重命名", "Rename")) { renaming = favorite.id }
                 Divider()
                 Button(L("取消收藏", "Remove from Favorites"), role: .destructive) { model.delete(favorite) }

@@ -6,6 +6,7 @@ struct NotesColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var drawer: DrawerState
     @State private var query = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var notes: [Note] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -20,15 +21,16 @@ struct NotesColumn: View {
     }
 
     private var list: some View {
-        VStack(spacing: 0) {
+        let notes = notes
+        return VStack(spacing: 0) {
             ColumnHeader(title: "Notes") {
                 SearchField(prompt: L("搜索笔记", "Search notes"), text: $query).frame(maxWidth: 150)
                 IconButton("plus", help: L("新建笔记", "New Note")) { model.newNote() }
             }
             .padding(.leading, 20).padding(.trailing, DS.Space.m)
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(notes) { row($0) }
+                LazyVStack(spacing: 0) {
+                    ForEach(notes) { row($0).separated(isLast: $0.id == notes.last?.id) }
                     if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? L("点 + 写第一条笔记", "Click + to write your first note") : L("没有找到", "Nothing found")) }
                 }
                 .padding(.leading, 10).padding(.trailing, DS.Space.m)
@@ -43,6 +45,7 @@ struct NotesColumn: View {
                 IconButton("chevron.left", help: L("返回列表", "Back to the list")) { model.closeNote() }
                 Text(L("自动保存", "Saved automatically")).font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText)
                 Spacer()
+                pinButton(editor.filename, isPinned: model.isPinned(editor.filename))
                 IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { deleteOpenNote() }
                 IconButton("plus", help: L("新建笔记", "New Note")) { model.newNote() }
             }
@@ -62,6 +65,16 @@ struct NotesColumn: View {
         }
     }
 
+    private func pinTitle(_ isPinned: Bool) -> String { isPinned ? L("取消置顶", "Unpin") : L("置顶", "Pin to Top") }
+
+    private func pinButton(_ filename: String, isPinned: Bool) -> some View {
+        IconButton(isPinned ? "pin.fill" : "pin", help: pinTitle(isPinned)) { togglePin(filename) }
+    }
+
+    private func togglePin(_ filename: String) {
+        withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion)) { model.togglePin(filename) }
+    }
+
     private func row(_ note: Note) -> some View {
         let lines = note.preview.split(separator: "\n")
         return HoverRow(minHeight: 50) { hovering in
@@ -69,8 +82,14 @@ struct NotesColumn: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(lines.first.map(String.init) ?? L("空白笔记", "Empty note")).font(DS.Typeface.bodyStrong)
                     Spacer(minLength: 0)
-                    Text(DateLabel.day(note.modified)).font(DS.Typeface.caption)
-                        .foregroundStyle(DS.Palette.secondaryText)
+                    HStack(spacing: 5) {
+                        if note.isPinned {
+                            Image(systemName: "pin.fill").font(.system(size: 9))
+                                .accessibilityLabel(L("已置顶", "Pinned"))
+                        }
+                        Text(DateLabel.day(note.modified))
+                    }
+                        .font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
                         .opacity(hovering ? 0 : 1)
                 }
                 if lines.count > 1 { Text(lines[1]).foregroundStyle(DS.Palette.secondaryText) }
@@ -79,14 +98,21 @@ struct NotesColumn: View {
             .padding(.horizontal, 10).padding(.vertical, DS.Space.s)
             .overlay(alignment: .trailing) {
                 if hovering {
-                    ActionCluster { IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { model.delete(note) } }
+                    ActionCluster {
+                        pinButton(note.filename, isPinned: note.isPinned)
+                        IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { model.delete(note) }
+                    }
                         .padding(.trailing, DS.Space.s)
                 }
             }
         }
         .onTapGesture { model.open(note) }
         .accessibilityAction(named: L("打开", "Open")) { model.open(note) }
-        .contextMenu { Button(L("移到废纸篓", "Move to Trash"), role: .destructive) { model.delete(note) } }
+        .contextMenu {
+            Button(pinTitle(note.isPinned)) { togglePin(note.filename) }
+            Divider()
+            Button(L("移到废纸篓", "Move to Trash"), role: .destructive) { model.delete(note) }
+        }
     }
 }
 
@@ -95,7 +121,7 @@ struct NoteTextEditor: View {
     let text: String
     let format: NoteFormat
     let onChange: (String, NoteFormat) -> Void
-    @StateObject private var session = RichTextSession(paragraph: NoteText.paragraph)
+    @StateObject private var session = RichTextSession(paragraph: NoteText.paragraph, hasChecklists: true)
 
     var body: some View {
         VStack(spacing: 0) {

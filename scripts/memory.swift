@@ -383,8 +383,10 @@ func close() {
     check("the drawer closes", wait { drawer() == nil })
 }
 
-/// The first picture in the list, with the pointer over it.
+/// The first picture in the list, with the pointer over it. Newer texts may have pushed it out of sight.
 func pointAtPicture() -> CGPoint? {
+    clickOn("只看图片")
+    pause(0.5)
     guard let point = center("图片") else { return nil }
     mouse(.mouseMoved, point)
     pause(0.3)

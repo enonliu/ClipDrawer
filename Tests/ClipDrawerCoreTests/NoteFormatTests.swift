@@ -106,6 +106,40 @@ final class NoteFormatTests: XCTestCase {
         for note in notes { XCTAssertEqual(formatted(note.format, in: note.text), [String(note.text.prefix(3))]) }
     }
 
+    func testPinnedNotesComeFirstAndStayPinned() throws {
+        let data = try DataFolder(root: dir), notes = data.notes
+        for (name, text) in [("a.txt", "one"), ("b.txt", "two")] { _ = try notes.save(name, text: text, base: "") }
+        let file = notes.url.appendingPathComponent("a.txt").path
+        let edited = Date(timeIntervalSince1970: 1_000_000)
+        try FileManager.default.setAttributes([.modificationDate: edited], ofItemAtPath: file)
+        XCTAssertEqual(notes.loadAll().map(\.filename), ["b.txt", "a.txt"])
+        try notes.setPinned(true, "a.txt")
+        XCTAssertEqual(notes.loadAll().map(\.filename), ["a.txt", "b.txt"])
+        XCTAssertEqual(notes.loadAll()[0].modified, edited, "pinning is not an edit")
+
+        // Editing, formatting and moving to another folder keep it.
+        _ = try notes.save("a.txt", text: "one more", format: format("more", in: "one more"), base: "one")
+        _ = try notes.save("a.txt", text: "plain", base: "one more")
+        XCTAssertEqual(notes.loadAll().map(\.isPinned), [true, false])
+        let other = try DataFolder(root: dir.appendingPathComponent("other"))
+        try other.merge(from: data)
+        XCTAssertEqual(other.notes.loadAll().map(\.isPinned), [true, false])
+
+        _ = try notes.save("a.txt", text: "one more", format: format("more", in: "one more"), base: "plain")
+        try notes.setPinned(false, "a.txt")
+        XCTAssertEqual(formatted(try XCTUnwrap(notes.loadAll().first { $0.filename == "a.txt" }).format, in: "one more"), ["more"])
+        _ = try notes.save("a.txt", text: "plain", base: "one more")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: notes.formatFile("a.txt")!.path))
+    }
+
+    func testBoxesAreReadableInTheFile() {
+        let text = "☐ a\n☑ b", format = NoteFormat(items: [.init(start: 0, levels: ["☐"]), .init(start: 4, levels: ["☑"])])
+        let shown = StyledText(text: text, format: format)
+        XCTAssertEqual(shown.string, "\t☐\ta\n\t☑\tb")
+        XCTAssertEqual(shown.stored().text, text)
+        XCTAssertEqual(shown.stored().format, format)
+    }
+
     func testAConflictKeepsBothFormats() throws {
         let notes = try DataFolder(root: dir).notes
         _ = try notes.save("n.txt", text: "remote", format: format("remote", in: "remote"), base: "")
