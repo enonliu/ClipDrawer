@@ -323,6 +323,15 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(origin(CGRect(x: 0, y: 0, width: 400, height: 300)), CGPoint(x: 190, y: 246), "inside")
     }
 
+    func testTheSizeIsNotUnderTheToolbar() {
+        func label(_ rect: CGRect, _ toolbar: CGRect) -> CGPoint { Selection.labelOrigin(for: rect, toolbar: toolbar) }
+        let rect = CGRect(x: 100, y: 200, width: 300, height: 90)
+        XCTAssertEqual(label(rect, CGRect(x: 100, y: 300, width: 300, height: 44)), CGPoint(x: 104, y: 178))
+        XCTAssertEqual(label(rect, CGRect(x: 250, y: 146, width: 150, height: 44)), CGPoint(x: 104, y: 178), "beside it")
+        XCTAssertEqual(label(rect, CGRect(x: 100, y: 146, width: 300, height: 44)), CGPoint(x: 104, y: 206), "covered")
+        XCTAssertEqual(label(CGRect(x: 100, y: 10, width: 300, height: 90), .zero), CGPoint(x: 104, y: 16), "top of the screen")
+    }
+
     func testAScreenshotIsCopiedAndKept() throws {
         let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: support) }

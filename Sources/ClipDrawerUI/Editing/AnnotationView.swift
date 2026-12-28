@@ -42,7 +42,7 @@ struct AnnotationView: View {
 
     /// Just wide enough for the image, so the tools stay next to it on a wide screen.
     private func contentWidth(in available: CGSize) -> CGFloat {
-        let sides = 2 * (104 + DS.Space.l) + 2 * DS.Space.l
+        let sides = 132 + 104 + 4 * DS.Space.l
         let height = max(available.height - DS.Size.header - 6 - DS.Space.s, 1)
         let imageWidth = session.size.width * min(height / session.size.height, 2)
         return min(max(imageWidth + sides, 640), available.width)
@@ -68,7 +68,7 @@ struct AnnotationView: View {
                     tools
                     ScrollView { tools }.scrollIndicators(.never)
                 }
-                .frame(width: 118)
+                .frame(width: 132)
                 GeometryReader { canvas(in: $0.size) }
                 options.frame(width: 104)
             }

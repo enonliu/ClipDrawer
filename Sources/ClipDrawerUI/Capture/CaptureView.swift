@@ -73,7 +73,8 @@ struct CaptureView: View {
     }
 
     private func frame(_ selection: CGRect) -> some View {
-        ZStack(alignment: .topLeading) {
+        let label = Selection.labelOrigin(for: selection, toolbar: toolbarFrame(selection))
+        return ZStack(alignment: .topLeading) {
             Rectangle().strokeBorder(Self.frameColor, lineWidth: 2)
                 .frame(width: selection.width + 4, height: selection.height + 4)
                 .offset(x: selection.minX - 2, y: selection.minY - 2)
@@ -85,20 +86,23 @@ struct CaptureView: View {
                 Text(verbatim: "\(Int(session.pictureSize.width)) × \(Int(session.pictureSize.height))")
                     .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white)
                     .shadow(color: .black, radius: 2).fixedSize()
-                    // Inside the selection when it touches the top of the screen.
-                    .offset(x: selection.minX + 4, y: selection.minY >= 24 ? selection.minY - 22 : selection.minY + 6)
+                    .offset(x: label.x, y: label.y)
             }
         }
         .allowsHitTesting(false)
     }
 
-    private func toolbar(_ selection: CGRect) -> some View {
+    private func toolbarFrame(_ selection: CGRect) -> CGRect {
         let size = CGSize(width: CaptureToolbar.width(scale: session.scale), height: CaptureToolbar.height(options: session.tool != nil))
-        let origin = Selection.toolbarOrigin(for: selection, size: size, in: session.bounds)
+        return CGRect(origin: Selection.toolbarOrigin(for: selection, size: size, in: session.bounds), size: size)
+    }
+
+    private func toolbar(_ selection: CGRect) -> some View {
+        let frame = toolbarFrame(selection)
         // Above the selection the options go on top, so that the buttons stay where they were.
-        return CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: origin.y < selection.minY)
-            .frame(width: size.width, height: size.height)
-            .offset(x: origin.x, y: origin.y)
+        return CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: frame.minY < selection.minY)
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
     }
 }
 

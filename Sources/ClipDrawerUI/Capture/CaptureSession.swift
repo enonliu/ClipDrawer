@@ -86,6 +86,12 @@ enum Selection {
         if rect.minY - gap - size.height >= gap { return CGPoint(x: x, y: rect.minY - gap - size.height) }
         return CGPoint(x: x, y: min(rect.maxY, bounds.height) - gap - size.height)
     }
+
+    /// Where the size of the picture is written: above the selection, or inside it where there is no room or the toolbar is.
+    static func labelOrigin(for rect: CGRect, toolbar: CGRect) -> CGPoint {
+        let above = CGRect(x: rect.minX + 4, y: rect.minY - 22, width: 100, height: 18)
+        return rect.minY < 24 || toolbar.intersects(above) ? CGPoint(x: above.minX, y: rect.minY + 6) : above.origin
+    }
 }
 
 /// One screen while a screenshot is being made: its frozen picture, the selection and the marks.

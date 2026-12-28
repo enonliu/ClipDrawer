@@ -227,8 +227,11 @@ func renderAll(in language: Language, to output: URL) throws {
             items: [.init(start: source.range(of: "•").location, levels: ["{disc}"]), .init(start: source.range(of: L("• 运行", "• Run")).location, levels: ["{disc}"]),
                     .init(start: source.range(of: "☑").location, levels: ["☑"]), .init(start: source.range(of: "☐").location, levels: ["☐"])]))
     }
-    try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
-               theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))
+    for (theme, name) in [(Theme.light, "drawer-note-open-light"), (.dark, "drawer-note-open")] {
+        settings.theme = theme
+        try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
+                   theme: theme, to: output.appendingPathComponent("\(name).png"))
+    }
     try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 640), theme: .dark,
                to: output.appendingPathComponent("settings.png"))
 }
