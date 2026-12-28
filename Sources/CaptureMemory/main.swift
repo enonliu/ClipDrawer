@@ -1,6 +1,7 @@
 // Measures the memory that screenshots take, on the screens of this Mac, with made-up pictures.
-// Usage: swift run -c release CaptureMemory [drawer]
+// Usage: swift run -c release CaptureMemory [drawer | day]
 // With `drawer` it measures what the drawer leaves behind instead; see Drawer.swift.
+// With `day` it does everything once in one app; see Day.swift.
 // Needs no permission and leaves the clipboard and ClipDrawer's data alone, but covers the screens on and off for about
 // a minute and a half, and then takes another minute.
 import AppKit
@@ -153,7 +154,8 @@ func measure() async throws -> Bool {
 NSApplication.shared.setActivationPolicy(.accessory)
 Task { @MainActor in
     do {
-        let passed = CommandLine.arguments.contains("drawer") ? try await measureDrawer() : try await measure()
+        let passed = CommandLine.arguments.contains("day") ? try await measureDay()
+            : CommandLine.arguments.contains("drawer") ? try await measureDrawer() : try await measure()
         exit(passed ? 0 : 1)
     } catch { print("FAIL  \(error)"); exit(1) }
 }

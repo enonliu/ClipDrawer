@@ -30,6 +30,17 @@ swift run -c release CaptureMemory
 加上 `drawer` 则改测面板用过之后平时留下的内存：打开面板、滚动、编辑文字和笔记、关闭，重复三轮，约一分半钟。
 静默时超过 60 MB，或者每轮还在增长，就报失败。
 
+加上 `day` 则在同一个进程里把一天会做的事都做一遍：开关面板、长文字、4K 图片、标注、截图、长截图，再播放 Focus 的全部声音，
+最后放着不动五分多钟。约十五分钟，静默时超过 100 MB 就报失败。它要读取录音，先编译再运行：
+
+```sh
+swift build -c release --product CaptureMemory
+cp -R Resources/Sounds "$(swift build -c release --show-bin-path)/"
+MallocLargeCache=0 "$(swift build -c release --show-bin-path)/CaptureMemory" day
+```
+
+`MallocLargeCache=0` 和正式应用的设置一致，见 docs/memory.md 的原则 7。
+
 不加时，它用编造的画面走一遍真实的截图界面。约 30 秒内会盖住所有屏幕，期间不要用电脑。峰值超过 200 MB 就报失败。
 
 更新功能用 `scripts/update-e2e.sh <截图文件夹>` 测：它用临时的钥匙打出两个测试版，从旧版更新到新版，再确认被改动过或用别的钥匙签名的更新会被拒绝。它需要“控制其他应用”的权限。
