@@ -8,7 +8,9 @@ public struct RootView: View {
     var onResize: () -> Void
     @State private var heightAtDragStart: Double?
     @State private var weightsAtDragStart: (Double, Double)?
+    @State private var painter = BackdropPainter()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(model: AppModel, settings: AppSettings, drawer: DrawerState, onResize: @escaping () -> Void = {}) {
         self.model = model
@@ -23,6 +25,7 @@ public struct RootView: View {
                 if let message = model.errorMessage { errorBar(message) }
                 if let annotation = model.annotation {
                     AnnotationView(model: model, session: annotation).id(ObjectIdentifier(annotation))
+                        .pane().padding([.horizontal, .top], DS.Space.margin)
                 } else {
                     switch drawer.page {
                     case .clipboard: columns(width: geometry.size.width)
@@ -40,7 +43,7 @@ public struct RootView: View {
             .animation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), value: model.undoable?.id)
             .font(DS.Typeface.body)
             .foregroundStyle(DS.Palette.text)
-            .panelSurface()
+            .drawerSurface(painter.backdrop(geometry.size, isDark: colorScheme == .dark))
         }
         .clipped()
         .ignoresSafeArea()
@@ -52,65 +55,61 @@ public struct RootView: View {
     private func columns(width: CGFloat) -> some View {
         let visible = settings.visibleColumns
         let total = visible.reduce(0) { $0 + settings.weight($1) }
+        // What is left for the panes themselves.
+        let room = max(width - 2 * DS.Space.margin - CGFloat(visible.count - 1) * DS.Space.gap, 1)
         return HStack(spacing: 0) {
             ForEach(Array(visible.enumerated()), id: \.element) { index, column in
-                content(column)
-                    .padding(.top, DS.Space.s)
-                    .frame(width: max(0, width * settings.weight(column) / total))
-                    .overlay(alignment: .trailing) {
-                        if index < visible.count - 1 {
-                            divider(column, visible[index + 1], perPoint: total / width)
-                        }
-                    }
-                    .zIndex(Double(visible.count - index))
+                let paneWidth = room * settings.weight(column) / total
+                content(column, width: paneWidth).pane().frame(width: paneWidth)
+                if index < visible.count - 1 { divider(column, visible[index + 1], perPoint: total / room) }
             }
         }
+        .padding([.horizontal, .top], DS.Space.margin)
     }
 
-    @ViewBuilder private func content(_ column: Column) -> some View {
+    @ViewBuilder private func content(_ column: Column, width: CGFloat) -> some View {
         switch column {
-        case .history: HistoryColumn(model: model, drawer: drawer)
+        case .history: HistoryColumn(model: model, drawer: drawer, width: width)
         case .favorites: FavoritesColumn(model: model, drawer: drawer)
         case .notes: NotesColumn(model: model, drawer: drawer)
         }
     }
 
+    /// The gap between two panes. Dragging it makes one wider and the other narrower.
     private func divider(_ left: Column, _ right: Column, perPoint: Double) -> some View {
-        DS.Palette.line.frame(width: 1).padding(.top, DS.Space.s)
-            .overlay {
-                Color.clear.frame(width: 9).contentShape(Rectangle())
-                    .pointerStyle(.columnResize)
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { drag in
-                            let start = weightsAtDragStart ?? (settings.weight(left), settings.weight(right))
-                            weightsAtDragStart = start
-                            let sum = start.0 + start.1
-                            let least = min(160 * perPoint, sum / 2)
-                            let moved = min(max(start.0 + drag.translation.width * perPoint, least), sum - least)
-                            settings.columnWeights.merge(
-                                [left.rawValue: moved, right.rawValue: sum - moved]) { $1 }
-                        }
-                        .onEnded { _ in weightsAtDragStart = nil })
-            }
+        Color.clear.frame(width: DS.Space.gap).contentShape(Rectangle())
+            .pointerStyle(.columnResize)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { drag in
+                    let start = weightsAtDragStart ?? (settings.weight(left), settings.weight(right))
+                    weightsAtDragStart = start
+                    let sum = start.0 + start.1
+                    let least = min(180 * perPoint, sum / 2)
+                    let moved = min(max(start.0 + drag.translation.width * perPoint, least), sum - least)
+                    settings.columnWeights.merge([left.rawValue: moved, right.rawValue: sum - moved]) { $1 }
+                }
+                .onEnded { _ in weightsAtDragStart = nil })
     }
 
     /// An annotated picture takes the place of both pages, so there is nothing to switch then.
-    private var barHeight: CGFloat { model.annotation == nil ? 44 : 26 }
+    private var barHeight: CGFloat { model.annotation == nil ? DS.Size.tabStrip : 26 }
 
     private func bottomBar(panelHeight: CGFloat) -> some View {
         ZStack {
             Color.clear
-            VStack(spacing: 6) {
-                if model.annotation == nil { PageSwitch(model: model, focus: model.focus, drawer: drawer) }
-                Capsule().fill(DS.Palette.strongHover).frame(width: 44, height: 4)
+            if model.annotation == nil {
+                PageSwitch(model: model, focus: model.focus, drawer: drawer)
+                IconButton("gearshape", help: L("设置", "Settings"), size: 44, radius: 22) { model.closeDrawer(); model.openSettings() }
+                    .background(Glass(radius: 22))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, DS.Space.margin)
             }
-            HStack {
-                Spacer()
-                IconButton("gearshape", help: L("设置", "Settings"), size: 22) { model.closeDrawer(); model.openSettings() }
-            }
-            .padding(.trailing, DS.Space.l)
         }
         .frame(height: barHeight)
+        .overlay(alignment: .bottom) {
+            Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 3)
+                .padding(.bottom, model.annotation == nil ? 4.5 : 11).allowsHitTesting(false)
+        }
         .contentShape(Rectangle())
         .pointerStyle(.rowResize)
         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
@@ -131,8 +130,9 @@ public struct RootView: View {
             Spacer()
             IconButton("xmark", help: L("关闭提示", "Dismiss")) { model.errorMessage = nil }
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(.yellow.opacity(0.15))
+        .padding(.horizontal, DS.Space.m).padding(.vertical, 6)
+        .background(Glass(radius: 20))
+        .padding([.horizontal, .top], DS.Space.margin)
     }
 }
 

@@ -8,10 +8,10 @@ struct TextEditView: View {
     @ObservedObject var session: TextEditSession
 
     var body: some View {
-        VStack(spacing: DS.Space.xs) {
+        VStack(spacing: 0) {
             HStack(spacing: 6) {
                 IconButton("chevron.left", help: L("返回历史（自动保存）", "Back to the history (saved automatically)")) { model.finishTextEdit() }
-                Text(L("编辑文字", "Edit Text")).font(DS.Typeface.title).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text(L("编辑文字", "Edit Text")).font(DS.Typeface.toolbar).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if session.hasOriginal || session.isDirty {
                     QuietButton(title: L("恢复原文", "Restore Original")) { model.restoreOriginalText() }
@@ -28,7 +28,7 @@ struct TextEditView: View {
             }
             .traySurface()
         }
-        .padding(.leading, 14).padding(.trailing, DS.Space.m)
+        .padding([.horizontal, .bottom], DS.Space.m)
     }
 }
 
@@ -39,9 +39,9 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.onAmber).fixedSize()
+            Text(title).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.onAccent).fixedSize()
                 .padding(.horizontal, DS.Space.l).frame(height: 28)
-                .background(DS.Palette.amber, in: Capsule()).contentShape(Capsule())
+                .background(DS.Palette.accent, in: Capsule()).contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }

@@ -33,17 +33,6 @@ struct Thumbnail: View {
     }
 }
 
-struct AppIcon: View {
-    let bundleID: String?
-    var body: some View {
-        if let bundleID, let icon = AppIcons.icon(bundleID) {
-            Image(decorative: icon, scale: 2).resizable().scaledToFit()
-        } else {
-            Image(systemName: "app.dashed").resizable().scaledToFit().foregroundStyle(.tertiary)
-        }
-    }
-}
-
 /// Dates in the interface language, whatever language macOS runs in.
 enum DateLabel {
     private static let relative = Dictionary(uniqueKeysWithValues: Language.allCases.map { language in

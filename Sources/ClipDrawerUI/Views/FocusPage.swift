@@ -8,17 +8,12 @@ struct FocusPage: View {
     let drawer: DrawerState
 
     var body: some View {
-        GeometryReader { geometry in
-            HStack(spacing: DS.Space.l) {
-                TodoColumn(model: model, drawer: drawer, focused: focus.todo, isWorking: focus.isWorking)
-                    .frame(width: min(max(geometry.size.width * 0.3, 320), 460))
-                FocusDial(model: model, focus: focus)
-                    .frame(width: 260)
-                SoundMixer(focus: focus)
-                    .padding(.trailing, DS.Space.l)
-            }
+        HStack(spacing: DS.Space.gap) {
+            TodoColumn(model: model, drawer: drawer, focused: focus.todo, isWorking: focus.isWorking).pane()
+            FocusDial(model: model, focus: focus).pane().frame(width: DS.Size.tabs.width)
+            SoundMixer(focus: focus).padding([.horizontal, .bottom], DS.Space.m).pane()
         }
-        .padding(.top, DS.Space.s)
+        .padding([.horizontal, .top], DS.Space.margin)
     }
 }
 

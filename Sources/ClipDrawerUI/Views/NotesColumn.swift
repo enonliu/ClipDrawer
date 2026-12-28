@@ -23,17 +23,17 @@ struct NotesColumn: View {
     private var list: some View {
         let notes = notes
         return VStack(spacing: 0) {
-            ColumnHeader(title: "Notes") {
-                SearchField(prompt: L("搜索笔记", "Search notes"), text: $query).frame(maxWidth: 150)
+            ColumnHeader(title: "Notes", count: model.notes.count) {
+                ExpandingSearch(prompt: L("搜索笔记", "Search notes"), text: $query)
                 IconButton("plus", help: L("新建笔记", "New Note")) { model.newNote() }
             }
-            .padding(.leading, 20).padding(.trailing, DS.Space.m)
+            .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(notes) { row($0).separated(isLast: $0.id == notes.last?.id) }
                     if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? L("点 + 写第一条笔记", "Click + to write your first note") : L("没有找到", "Nothing found")) }
                 }
-                .padding(.leading, 10).padding(.trailing, DS.Space.m)
+                .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
             }
             .scrollIndicators(.never)
         }
@@ -49,11 +49,11 @@ struct NotesColumn: View {
                 IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { deleteOpenNote() }
                 IconButton("plus", help: L("新建笔记", "New Note")) { model.newNote() }
             }
-            .padding(.leading, 10).padding(.trailing, DS.Space.m)
+            .padding(.horizontal, DS.Space.m)
             .frame(height: DS.Size.header)
             NoteTextEditor(text: editor.text, format: editor.format) { model.editNote($0, format: $1) }
                 .id(editor.filename)
-                .padding(.leading, 10).padding(.trailing, DS.Space.m)
+                .traySurface().padding([.horizontal, .bottom], DS.Space.m)
         }
     }
 
@@ -77,10 +77,10 @@ struct NotesColumn: View {
 
     private func row(_ note: Note) -> some View {
         let lines = note.preview.split(separator: "\n")
-        return HoverRow(minHeight: 50) { hovering in
-            VStack(alignment: .leading, spacing: 2) {
+        return HoverRow(minHeight: DS.Size.noteRow) { hovering in
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(lines.first.map(String.init) ?? L("空白笔记", "Empty note")).font(DS.Typeface.bodyStrong)
+                    Text(lines.first.map(String.init) ?? L("空白笔记", "Empty note")).font(DS.Typeface.entryStrong)
                     Spacer(minLength: 0)
                     HStack(spacing: 5) {
                         if note.isPinned {
@@ -92,10 +92,10 @@ struct NotesColumn: View {
                         .font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
                         .opacity(hovering ? 0 : 1)
                 }
-                if lines.count > 1 { Text(lines[1]).foregroundStyle(DS.Palette.secondaryText) }
+                if lines.count > 1 { Text(lines[1]).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText) }
             }
             .lineLimit(1)
-            .padding(.horizontal, 10).padding(.vertical, DS.Space.s)
+            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.s)
             .overlay(alignment: .trailing) {
                 if hovering {
                     ActionCluster {

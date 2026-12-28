@@ -43,7 +43,7 @@ struct AnnotationView: View {
     /// Just wide enough for the image, so the tools stay next to it on a wide screen.
     private func contentWidth(in available: CGSize) -> CGFloat {
         let sides = 132 + 104 + 4 * DS.Space.l
-        let height = max(available.height - DS.Size.header - 6 - DS.Space.s, 1)
+        let height = max(available.height - DS.Size.toolbar - 6 - DS.Space.s - DS.Space.l, 1)
         let imageWidth = session.size.width * min(height / session.size.height, 2)
         return min(max(imageWidth + sides, 640), available.width)
     }
@@ -52,7 +52,7 @@ struct AnnotationView: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 IconButton("chevron.left", help: L("返回，不保存", "Back without saving")) { model.cancelAnnotation() }
-                Text(L("标注图片", "Annotate Image")).font(DS.Typeface.title).accessibilityAddTraits(.isHeader)
+                Text(L("标注图片", "Annotate Image")).font(DS.Typeface.toolbar).accessibilityAddTraits(.isHeader)
                 Spacer()
                 QuietButton(title: L("撤销一步", "Undo Last Step")) { session.undo() }
                     // While typing, ⌘Z belongs to the text field.
@@ -61,7 +61,7 @@ struct AnnotationView: View {
                 PrimaryButton(title: L("完成", "Done")) { model.finishAnnotation() }
                     .tip(Self.doneHint).accessibilityHint(Self.doneHint)
             }
-            .frame(height: DS.Size.header)
+            .frame(height: DS.Size.toolbar)
             HStack(alignment: .top, spacing: DS.Space.l) {
                 // A low drawer has no room for all of them.
                 ViewThatFits(in: .vertical) {
@@ -73,7 +73,7 @@ struct AnnotationView: View {
                 options.frame(width: 104)
             }
         }
-        .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.s)
+        .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.s).padding(.bottom, DS.Space.l)
     }
 
     private static var doneHint: String { L("存为新记录并复制，原图保留", "Save as a new entry and copy it. The original is kept") }

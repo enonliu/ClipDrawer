@@ -62,10 +62,10 @@ struct HoverRow<Content: View>: View {
 }
 
 extension View {
-    /// Some room between the entries of a list, with a faint line in it.
-    func separated(isLast: Bool) -> some View {
-        padding(.vertical, 3).overlay(alignment: .bottom) {
-            if !isLast { DS.Palette.separator.frame(height: 1).padding(.horizontal, 10) }
+    /// A faint line between the entries of a list, which starts where their text does.
+    func separated(isLast: Bool, leading: CGFloat = DS.Space.rowInset) -> some View {
+        padding(.vertical, 1).overlay(alignment: .bottom) {
+            if !isLast { DS.Palette.separator.frame(height: 1).padding(.leading, leading).padding(.trailing, DS.Space.rowInset) }
         }
     }
 }
@@ -75,33 +75,19 @@ extension NSEvent {
     @MainActor static var isOptionClick: Bool { (NSApp.currentEvent?.modifierFlags ?? modifierFlags).contains(.option) }
 }
 
+/// Holds the text being edited, inside a pane.
 struct TraySurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.tray, style: .continuous)
         content
-            .background(DS.Palette.tray, in: shape)
+            .background(DS.Palette.field, in: shape)
             .clipShape(shape)
             .overlay(shape.strokeBorder(DS.Palette.line))
-            .shadow(color: .black.opacity(0.1), radius: 9, y: 6)
-    }
-}
-
-struct PanelSurface: ViewModifier {
-    func body(content: Content) -> some View {
-        let shape = UnevenRoundedRectangle(
-            bottomLeadingRadius: DS.Radius.panel,
-            bottomTrailingRadius: DS.Radius.panel,
-            style: .continuous
-        )
-        content
-            .background(DS.Palette.panel, in: shape)
-            .clipShape(shape)
     }
 }
 
 extension View {
     func traySurface() -> some View { modifier(TraySurface()) }
-    func panelSurface() -> some View { modifier(PanelSurface()) }
 }
 
 /// Confirms an action at the bottom of the panel and offers to undo it.

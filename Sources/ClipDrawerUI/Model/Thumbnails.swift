@@ -24,25 +24,3 @@ actor Thumbnails {
 
     func clear() { cache.removeAllObjects() }
 }
-
-/// App icons at the size the lists show them. An icon from the system carries every size up to 1024 pixels.
-@MainActor
-enum AppIcons {
-    private static var icons: [String: CGImage] = [:]
-
-    static func icon(_ bundleID: String) -> CGImage? {
-        if let icon = icons[bundleID] { return icon }
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        let side = Int(DS.Size.appIcon * 2)
-        let icon = autoreleasepool { () -> CGImage? in
-            guard let context = Images.context(width: side, height: side) else { return nil }
-            NSGraphicsContext.saveGraphicsState()
-            defer { NSGraphicsContext.restoreGraphicsState() }
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-            NSWorkspace.shared.icon(forFile: url.path).draw(in: NSRect(x: 0, y: 0, width: side, height: side))
-            return context.makeImage()
-        }
-        icons[bundleID] = icon
-        return icon
-    }
-}

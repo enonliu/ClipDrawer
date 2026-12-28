@@ -89,7 +89,7 @@ public final class AppSettings: ObservableObject {
         languageAtLaunch = Self.preferredLanguage(defaults)
         hiddenColumns = Set(defaults.stringArray(forKey: "hiddenColumns") ?? [])
         columnWeights = defaults.dictionary(forKey: "columnWeights") as? [String: Double] ?? [:]
-        panelHeight = defaults.object(forKey: "panelHeight") as? Double ?? 480
+        panelHeight = defaults.object(forKey: "panelHeight") as? Double ?? 540
         dataFolderPath = defaults.string(forKey: "dataFolderPath")
         captureShortcut = defaults.data(forKey: "captureShortcut").map { try? JSONDecoder().decode(Shortcut.self, from: $0) }
             ?? .capture

@@ -22,21 +22,20 @@ struct FavoritesColumn: View {
             ColumnHeader(title: L("收藏", "Favorites"), count: model.favorites.count) {
                 ExpandingSearch(prompt: L("搜索收藏", "Search favorites"), text: $query)
             }
-            .padding(.leading, 20).padding(.trailing, DS.Space.m)
+            .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
             GeometryReader { geometry in
                 VStack(spacing: 0) {
                     ScrollView {
                         LazyVStack(spacing: 0) { ForEach(texts) { row($0).separated(isLast: $0.id == texts.last?.id) } }
-                            .padding(.leading, 10).padding(.trailing, DS.Space.m)
+                            .padding(.horizontal, DS.Space.m)
                         if texts.isEmpty { hint(L("文字", "texts")) }
                     }
                     .frame(height: geometry.size.height * 0.5)
-                    DS.Palette.line.frame(height: 1).padding(.horizontal, 20)
                     ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10, alignment: .top)], spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: DS.Space.m, alignment: .top)], spacing: DS.Space.m) {
                             ForEach(images) { tile($0) }
                         }
-                        .padding(.horizontal, 20).padding(.vertical, DS.Space.m)
+                        .padding(.horizontal, DS.Space.pane).padding(.vertical, DS.Space.m)
                         if images.isEmpty { hint(L("图片", "images")) }
                     }
                 }
@@ -60,19 +59,16 @@ struct FavoritesColumn: View {
 
     private func row(_ favorite: Favorite) -> some View {
         HoverRow(minHeight: DS.Size.favoriteRow) { hovering in
-            HStack(spacing: DS.Space.m) {
-                if renaming == favorite.id {
-                    nameField(favorite).frame(width: 120)
-                } else if !favorite.name.isEmpty {
-                    Text(favorite.name).font(DS.Typeface.bodyStrong).lineLimit(1)
-                        .frame(width: 84, alignment: .leading)
-                }
+            VStack(alignment: .leading, spacing: 3) {
                 Text((favorite.text ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").prefix(400))
-                    .foregroundStyle(favorite.name.isEmpty ? DS.Palette.text : DS.Palette.secondaryText)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                    .font(DS.Typeface.entry).lineLimit(1)
+                if renaming == favorite.id {
+                    nameField(favorite).frame(maxWidth: 200)
+                } else if !favorite.name.isEmpty {
+                    Text(favorite.name).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1)
+                }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.s)
             .overlay(alignment: .trailing) {
                 if hovering && renaming != favorite.id { removeButton(favorite).padding(.trailing, 6) }
             }
@@ -82,12 +78,12 @@ struct FavoritesColumn: View {
     }
 
     private func tile(_ favorite: Favorite) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return HoverRow(minHeight: 0, radius: 10) { hovering in
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.picture, style: .continuous)
+        return HoverRow(minHeight: 0, radius: DS.Radius.picture) { hovering in
             VStack(alignment: .leading, spacing: 5) {
                 Color.clear
-                    .aspectRatio(3 / 2, contentMode: .fit)
-                    .overlay { Thumbnail(url: model.imageURL(favorite), size: CGSize(width: 160, height: 107)) }
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .overlay { Thumbnail(url: model.imageURL(favorite), size: CGSize(width: 176, height: 132)) }
                     .background(DS.Palette.field)
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(DS.Palette.line))
@@ -97,7 +93,7 @@ struct FavoritesColumn: View {
                 if renaming == favorite.id {
                     nameField(favorite)
                 } else if !favorite.name.isEmpty {
-                    Text(favorite.name).font(.system(size: 12)).lineLimit(1).padding(.bottom, 3)
+                    Text(favorite.name).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1).padding(.bottom, 3)
                 }
             }
         }

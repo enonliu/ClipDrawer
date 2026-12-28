@@ -173,7 +173,7 @@ func renderAll(in language: Language, to output: URL) throws {
     for theme in [Theme.dark, .light] {
         settings.theme = theme
         let root = RootView(model: model, settings: settings, drawer: drawer)
-        try render(root, size: NSSize(width: 1512, height: 480), theme: theme,
+        try render(root, size: NSSize(width: 1512, height: 540), theme: theme,
                    to: output.appendingPathComponent("drawer-\(theme.rawValue).png"))
     }
     let root = RootView(model: model, settings: settings, drawer: drawer)
@@ -183,7 +183,7 @@ func renderAll(in language: Language, to output: URL) throws {
         model.focus.setVolume(0.05)
         model.focus.choose(.cozy)
         model.focus.start(for: report.id)
-        for (theme, height) in [(Theme.dark, 480.0), (.light, 480), (.dark, 260)] {
+        for (theme, height) in [(Theme.dark, 540.0), (.light, 540), (.dark, 260)] {
             settings.theme = theme
             try render(focusRoot, size: NSSize(width: height < 300 ? 1100 : 1512, height: height), theme: theme,
                        to: output.appendingPathComponent(height < 300 ? "focus-small.png" : "focus-\(theme.rawValue).png"))
@@ -191,25 +191,25 @@ func renderAll(in language: Language, to output: URL) throws {
         settings.theme = .dark
         model.focus.pause()
     }
-    try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark,
+    try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 540), theme: .dark,
                to: output.appendingPathComponent("hover.png"))
     for (name, tip) in [("history", L("编辑", "Edit")), ("favorite", L("取消收藏", "Remove from Favorites")), ("todo", L("以后", "Later")), ("notes", L("新建笔记", "New Note"))] {
-        try render((name == "todo" ? focusRoot : root).environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark, tip: tip,
+        try render((name == "todo" ? focusRoot : root).environment(\.showsHover, true), size: NSSize(width: 1512, height: 540), theme: .dark, tip: tip,
                    to: output.appendingPathComponent("tip-\(name).png"))
     }
     if let report = model.todos.first(where: { $0.title == L("看一下新的显示器", "Look at the new monitor") }) { model.setDone(report, true) }
-    try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
+    try render(root, size: NSSize(width: 1512, height: 540), theme: .dark, to: output.appendingPathComponent("undo.png"))
     if let step = model.undoable { model.dismissUndo(step.id) }
     if let item = model.history.first(where: { $0.kind == .text }) {
         model.edit(item)
-        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, onScreen: true,
+        try render(root, size: NSSize(width: 1512, height: 540), theme: .dark, onScreen: true,
                    to: output.appendingPathComponent("text-edit.png"))
         model.finishTextEdit()
     }
     if let item = model.history.first(where: { $0.kind == .image }) {
         model.annotate(item)
         model.annotation?.addSamples()
-        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("annotate.png"))
+        try render(root, size: NSSize(width: 1512, height: 540), theme: .dark, to: output.appendingPathComponent("annotate.png"))
         try render(root, size: NSSize(width: 2240, height: 560), theme: .light,
                    to: output.appendingPathComponent("annotate-wide-light.png"))
         model.finishAnnotation()
@@ -244,7 +244,7 @@ func renderAll(in language: Language, to output: URL) throws {
     }
     for (theme, name) in [(Theme.light, "drawer-note-open-light"), (.dark, "drawer-note-open")] {
         settings.theme = theme
-        try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
+        try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 540),
                    theme: theme, to: output.appendingPathComponent("\(name).png"))
     }
     try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 640), theme: .dark,

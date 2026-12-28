@@ -4,7 +4,9 @@ import SwiftUI
 struct HistoryColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var drawer: DrawerState
+    let width: CGFloat
     @State private var query = ""
+    @State private var isSearching = false
     @State private var category: ClipCategory?
 
     private var items: [ClipItem] { model.history(matching: query, in: category) }
@@ -17,34 +19,41 @@ struct HistoryColumn: View {
         }
     }
 
+    /// The kinds stand next to the title where there is room, and below it otherwise.
+    private var isWide: Bool { width >= 540 }
+
     private var list: some View {
         let now = Date(), items = items
         return VStack(spacing: 0) {
-            ColumnHeader(title: L("剪贴板历史", "Clipboard"), count: model.history.count) {
-                SearchField(prompt: L("搜索历史", "Search history"), text: $query).frame(maxWidth: 172)
+            ColumnHeader(title: L("剪贴板历史", "Clipboard"), count: isWide ? nil : model.history.count) {
+                if isWide, !isSearching { CategoryBar(category: $category).fixedSize() }
+                ExpandingSearch(prompt: category.map { L("在\($0.title)里搜索", "Search \($0.title.lowercased())") } ?? L("搜索历史", "Search history"),
+                                text: $query, isOpen: $isSearching)
                 Menu {
                     Menu(L("清空历史", "Clear History")) { Button(L("确认清空（收藏不受影响）", "Clear Now (Favorites Stay)"), role: .destructive) { model.clearHistory() } }
                         .disabled(model.history.isEmpty)
                 } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tip(L("更多", "More")).accessibilityLabel(L("更多", "More"))
             }
-            .padding(.leading, 22).padding(.trailing, DS.Space.m)
-            CategoryBar(category: $category)
-                .padding(.leading, 22).padding(.trailing, DS.Space.m).padding(.top, 2).padding(.bottom, DS.Space.s)
+            .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
+            if !isWide {
+                CategoryBar(category: $category).padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
+            }
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(items) { HistoryRow(model: model, item: $0, now: now).separated(isLast: $0.id == items.last?.id) }
+                        ForEach(items) { HistoryRow(model: model, item: $0, now: now).separated(isLast: $0.id == items.last?.id, leading: DS.Space.rowInset + DS.Size.lead.width + DS.Space.margin) }
                         if items.isEmpty {
                             EmptyHint(text: model.history.isEmpty ? L("复制过的内容会出现在这里", "What you copy shows up here")
                                 : query.isEmpty ? L("还没有这一类内容", "Nothing of this kind yet") : L("没有找到", "Nothing found"))
                         }
                     }
-                    .padding(.leading, DS.Space.m).padding(.trailing, DS.Space.s)
+                    .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
                 }
                 .scrollIndicators(.never)
                 .onChange(of: drawer.openings) {
                     query = ""
+                    isSearching = false
                     category = nil
                     if let first = model.history.first { scroll.scrollTo(first.id, anchor: .top) }
                 }
@@ -62,50 +71,27 @@ private struct CategoryBar: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            chips(icons: true)
-            chips(icons: false)
-            ScrollView(.horizontal) { chips(icons: false) }.scrollIndicators(.never)
+            chips
+            ScrollView(.horizontal) { chips }.scrollIndicators(.never)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func chips(icons: Bool) -> some View {
-        HStack(spacing: 5) {
-            CategoryChip(title: L("全部", "All"), label: L("显示全部", "Show everything"), symbol: nil, isOn: category == nil) { category = nil }
+    private var chips: some View {
+        HStack(spacing: 1) {
+            chip(L("全部", "All"), L("显示全部", "Show everything"), isOn: category == nil) { category = nil }
             ForEach(ClipCategory.allCases, id: \.self) { kind in
                 // A second click shows everything again.
-                CategoryChip(title: kind.title, label: kind.label, symbol: icons ? kind.symbol : nil, isOn: category == kind) {
-                    category = category == kind ? nil : kind
-                }
+                chip(kind.title, kind.label, isOn: category == kind) { category = category == kind ? nil : kind }
             }
         }
         .fixedSize()
     }
-}
 
-private struct CategoryChip: View {
-    let title: String
-    let label: String
-    let symbol: String?
-    let isOn: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)) }
-                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-            }
-            .foregroundStyle(isOn ? DS.Palette.panel : hovering ? DS.Palette.text : DS.Palette.secondaryText)
-            .padding(.horizontal, 9).frame(height: 24)
-            .background(isOn ? DS.Palette.text : hovering ? DS.Palette.strongHover : DS.Palette.field, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain).focusable(false)
-        .onHover { hovering = $0 }
-        .animation(DS.Motion.hover, value: hovering).animation(DS.Motion.hover, value: isOn)
-        .accessibilityLabel(label).accessibilityAddTraits(isOn ? .isSelected : [])
+    private func chip(_ title: String, _ label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { PillLabel(isSelected: isOn) { Text(title) } }
+            .buttonStyle(.plain).focusable(false)
+            .accessibilityLabel(label).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -158,12 +144,23 @@ private struct HistoryRow: View {
 
     var body: some View {
         HoverRow(minHeight: DS.Size.historyRow) { hovering in
-            HStack(spacing: DS.Space.m) {
-                leading(hovering: hovering)
-                preview
+            HStack(spacing: DS.Space.margin) {
+                lead(hovering: hovering)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(DS.Typeface.entry).lineLimit(2)
+                    if !details.isEmpty { Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1) }
+                }
                 Spacer(minLength: 0)
+                HStack(spacing: DS.Space.s) {
+                    Text(DateLabel.ago(item.copiedAt, now: now)).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+                    if model.isFavorite(item) {
+                        Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(DS.Palette.amber)
+                            .accessibilityLabel(L("已收藏", "In Favorites"))
+                    }
+                }
+                .fixedSize().opacity(hovering ? 0 : 1)
             }
-            .padding(.horizontal, 10).padding(.vertical, DS.Space.s)
+            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.s)
             .overlay(alignment: .trailing) {
                 if hovering {
                     ActionCluster {
@@ -203,59 +200,32 @@ private struct HistoryRow: View {
 
     private func toggleFavorite() { animate { model.toggleFavorite(item) } }
 
-    @ViewBuilder private func leading(hovering: Bool) -> some View {
-        if model.canFavorite(item) {
-            StarIcon(isStarred: model.isFavorite(item), isRowHovered: hovering, toggle: toggleFavorite) {
-                AppIcon(bundleID: item.sourceBundleID)
-            }
-        } else {
-            AppIcon(bundleID: item.sourceBundleID).frame(width: DS.Size.appIcon, height: DS.Size.appIcon)
-        }
-    }
-
-    @ViewBuilder private var preview: some View {
-        switch item.kind {
-        case .text:
-            if let color = item.color {
-                let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
-                shape.fill(Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha))
-                    .overlay(shape.strokeBorder(DS.Palette.line)).frame(width: 32, height: 32).accessibilityHidden(true)
-            }
-            label((item.text ?? "").drop(while: \.isWhitespace).prefix(400))
-        case .image:
-            if let url = model.imageURL(item) { thumbnail(url) }
-            label(L("图片", "Image"))
-        case .files:
-            if let url = model.imageURL(item) {
-                thumbnail(url)
+    @ViewBuilder private func lead(hovering: Bool) -> some View {
+        let picture = model.imageURL(item), isStarred = model.isFavorite(item)
+        LeadTile(isStarred: isStarred, isRowHovered: hovering, isPicture: picture != nil,
+                 toggle: model.canFavorite(item) ? toggleFavorite : nil) {
+            if let picture {
+                Thumbnail(url: picture, size: DS.Size.lead)
+            } else if let color = item.color {
+                Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha).accessibilityHidden(true)
             } else {
-                Image(systemName: item.paths.count > 1 ? "doc.on.doc" : "doc")
-                    .font(.system(size: 18)).foregroundStyle(DS.Palette.secondaryText)
+                Image(systemName: item.paths.count > 1 ? "doc.on.doc" : item.category.symbol)
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(DS.Palette.secondaryText).accessibilityHidden(true)
             }
-            label(item.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: L("、", ", ")))
         }
     }
 
-    private func label(_ text: some StringProtocol) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(text).lineLimit(2)
-            Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1)
+    private var title: String {
+        switch item.kind {
+        case .text: return String((item.text ?? "").drop(while: \.isWhitespace).prefix(400))
+        case .image: return L("图片", "Image")
+        case .files: return item.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: L("、", ", "))
         }
-    }
-
-    private func thumbnail(_ url: URL) -> some View {
-        let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
-        return Thumbnail(url: url, size: DS.Size.thumbnail)
-            .frame(width: DS.Size.thumbnail.width, height: DS.Size.thumbnail.height)
-            .background(DS.Palette.field)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(DS.Palette.line))
     }
 
     private var details: String {
         var parts = [item.sourceName].compactMap { $0 }
         if let width = item.width, let height = item.height { parts.append("\(width) × \(height)") }
-        parts.append(DateLabel.ago(item.copiedAt, now: now))
         return parts.joined(separator: " · ")
     }
 }

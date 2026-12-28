@@ -506,7 +506,7 @@ pause(0.4)
 // In a column this narrow the last buttons of the formatting toolbar have to be scrolled to.
 func moveNotesDivider(by distance: CGFloat) {
     guard let back = find("返回列表") else { return check("the notes column can be found", false) }
-    let divider = CGPoint(x: back.minX - 10, y: 250)
+    let divider = CGPoint(x: back.minX - 18, y: 250)
     drag(divider, CGPoint(x: divider.x + distance, y: divider.y))
     pause(0.4)
 }

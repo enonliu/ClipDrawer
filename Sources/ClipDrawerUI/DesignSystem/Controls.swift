@@ -7,15 +7,17 @@ struct IconButton: View {
     private let help: String
     private let tint: Color?
     private let size: CGFloat
+    private let radius: CGFloat
     private let action: () -> Void
     @State private var hovering = false
 
     init(_ symbol: String, help: String, tint: Color? = nil, size: CGFloat = DS.Size.iconButton,
-         action: @escaping () -> Void) {
+         radius: CGFloat = DS.Radius.control, action: @escaping () -> Void) {
         self.symbol = symbol
         self.help = help
         self.tint = tint
         self.size = size
+        self.radius = radius
         self.action = action
     }
 
@@ -26,7 +28,7 @@ struct IconButton: View {
                 .foregroundStyle(tint ?? (hovering ? DS.Palette.text : DS.Palette.secondaryText))
                 .frame(width: size, height: size)
                 .background(hovering ? DS.Palette.strongHover : .clear,
-                            in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -45,11 +47,13 @@ struct PillLabel<Content: View>: View {
     var body: some View {
         HStack(spacing: 6) { content }
             .font(DS.Typeface.body)
+            .lineLimit(1)
             .foregroundStyle(isSelected || hovering ? DS.Palette.text : DS.Palette.secondaryText)
-            .padding(.horizontal, DS.Space.m).frame(height: 24)
-            .background(isSelected ? DS.Palette.strongHover : hovering ? DS.Palette.hover : .clear, in: Capsule())
+            .padding(.horizontal, 11).frame(height: 28)
+            .background(isSelected ? DS.Palette.chip : hovering ? DS.Palette.hover : .clear, in: Capsule())
             .contentShape(Capsule())
             .onHover { hovering = $0 }
+            .animation(DS.Motion.hover, value: hovering).animation(DS.Motion.hover, value: isSelected)
     }
 }
 
@@ -106,57 +110,61 @@ struct SearchField: View {
 struct ExpandingSearch: View {
     let prompt: String
     @Binding var text: String
-    @State private var expanded = false
+    /// For a column that makes room for the open field.
+    var isOpen: Binding<Bool>?
+    @State private var opened = false
+
+    private var isExpanded: Bool { isOpen?.wrappedValue ?? opened }
+
+    private func expand(_ value: Bool) {
+        if let isOpen { isOpen.wrappedValue = value } else { opened = value }
+    }
 
     var body: some View {
-        if expanded || !text.isEmpty {
-            SearchField(prompt: prompt, text: $text, takesFocus: true) { if text.isEmpty { expanded = false } }
-                .frame(maxWidth: 160)
+        if isExpanded || !text.isEmpty {
+            SearchField(prompt: prompt, text: $text, takesFocus: true) { if text.isEmpty { expand(false) } }
+                .frame(maxWidth: 180)
         } else {
-            IconButton("magnifyingglass", help: prompt) { expanded = true }
+            IconButton("magnifyingglass", help: prompt) { expand(true) }
         }
     }
 }
 
-/// The source app's icon, which turns into the favorite star while its row is hovered.
-struct StarIcon<Icon: View>: View {
+/// The tile in front of an entry, which turns into the favorite star while its row is hovered.
+struct LeadTile<Content: View>: View {
     let isStarred: Bool
     let isRowHovered: Bool
-    let toggle: () -> Void
-    @ViewBuilder let icon: Icon
+    /// A picture stays visible behind the star.
+    var isPicture = false
+    /// Nil for what cannot be a favorite.
+    let toggle: (() -> Void)?
+    @ViewBuilder let content: Content
 
     private var label: String { isStarred ? L("取消收藏", "Remove from Favorites") : L("收藏", "Add to Favorites") }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
         ZStack {
-            icon
-                .frame(width: DS.Size.appIcon, height: DS.Size.appIcon)
-                .overlay(alignment: .bottomTrailing) {
-                    if isStarred { badge }
+            content.opacity(isRowHovered && !isPicture && toggle != nil ? 0 : 1)
+            if let toggle {
+                Button(action: toggle) {
+                    Image(systemName: isStarred ? "star.fill" : "star")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(isPicture ? Color(red: 1, green: 0.78, blue: 0.34) : DS.Palette.amber)
+                        .frame(width: DS.Size.lead.width, height: DS.Size.lead.height)
+                        .background(.black.opacity(isPicture ? 0.45 : 0))
+                        .contentShape(Rectangle())
                 }
-                .opacity(isRowHovered ? 0 : 1)
-            Button(action: toggle) {
-                Image(systemName: isStarred ? "star.fill" : "star")
-                    .font(.system(size: 18))
-                    .foregroundStyle(DS.Palette.amber)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .opacity(isRowHovered ? 1 : 0)
+                .tip(label)
+                .accessibilityLabel(label)
             }
-            .buttonStyle(.plain)
-            .opacity(isRowHovered ? 1 : 0)
-            .tip(label)
-            .accessibilityLabel(label)
         }
-        .frame(width: DS.Size.appIcon, height: DS.Size.appIcon)
-    }
-
-    private var badge: some View {
-        Image(systemName: "star.fill")
-            .font(.system(size: 9))
-            .foregroundStyle(DS.Palette.amber)
-            .padding(2)
-            .background(DS.Palette.panel, in: Circle())
-            .offset(x: 5, y: 4)
+        .frame(width: DS.Size.lead.width, height: DS.Size.lead.height)
+        .background(DS.Palette.chip)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(DS.Palette.separator))
     }
 }
 
