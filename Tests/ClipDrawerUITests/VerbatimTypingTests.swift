@@ -63,7 +63,7 @@ final class VerbatimTypingTests: XCTestCase {
         let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
         let model = try AppModel(settings: settings, supportDirectory: support,
                                  pasteboard: NSPasteboard(name: .init(suite)))
-        settings.hiddenColumns = ["history", "favorites", "todos"]
+        settings.hiddenColumns = ["history", "favorites"]
         let panel = DrawerPanel()
         model.newNote()
         show(RootView(model: model, settings: settings, drawer: DrawerState(open: true)), in: panel)

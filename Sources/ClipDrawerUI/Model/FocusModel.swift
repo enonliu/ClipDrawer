@@ -13,6 +13,8 @@ public final class FocusModel: ObservableObject {
     /// A sound that could not be played.
     @Published public private(set) var missing: Sound?
 
+    /// Called with the to-do that was worked on when a round is over.
+    var roundFinished: (UUID) -> Void = { _ in }
     /// Called with the phase that has just ended by itself.
     var phaseEnded: (FocusTimer.Phase) -> Void = { _ in NSSound(named: "Glass")?.play() }
 
@@ -21,6 +23,8 @@ public final class FocusModel: ObservableObject {
     private let clock: () -> Date
     private var ticking: Timer?
     private var wakes: Any?
+    /// Runs while a change to the mix can be heard although nobody is working.
+    private var preview: Timer?
 
     init(defaults: UserDefaults = .standard, player: SoundPlayer? = nil, clock: @escaping () -> Date = { Date() }) {
         self.defaults = defaults
@@ -42,7 +46,12 @@ public final class FocusModel: ObservableObject {
     /// When the phase ends, or would if it went on now.
     public var endsAt: Date { clock() + timer.remaining(at: clock()) }
     /// Sounds belong to the work. They stop for a break, which also lets the Mac go to sleep.
-    public var isPlaying: Bool { timer.isRunning && timer.phase == .focus && !sounds.isMuted }
+    public var isPlaying: Bool { isWorking && !sounds.isMuted }
+
+    public var isWorking: Bool { timer.isRunning && timer.phase == .focus }
+
+    /// "24:59"
+    static func clock(_ seconds: Int) -> String { String(format: "%02d:%02d", seconds / 60, seconds % 60) }
 
     // MARK: Timer
 
@@ -64,6 +73,7 @@ public final class FocusModel: ObservableObject {
             defaults.set(timer.rounds(on: today), forKey: "focusRounds")
             defaults.set(today, forKey: "focusDay")
             update()
+            if ended == .focus, let todo { roundFinished(todo) }
             phaseEnded(ended)
         } else {
             showTime()
@@ -107,11 +117,18 @@ public final class FocusModel: ObservableObject {
         guard new != sounds else { return }
         sounds = new
         defaults.set(try? JSONEncoder().encode(new), forKey: "focusSounds")
+        preview?.invalidate()
+        preview = isWorking ? nil : Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.preview = nil
+                self?.mix()
+            }
+        }
         mix()
     }
 
     private func mix() {
-        if isPlaying {
+        if isPlaying || preview != nil && !sounds.isMuted {
             player.play(sounds.levels.mapValues(Soundscape.gain), volume: Soundscape.gain(sounds.volume))
         } else {
             player.stop()

@@ -134,7 +134,8 @@ let englishNames = [
     "记一件事，按回车": "Add a to-do, press Return", "等待": "Waiting", "今天": "Today", "删除": "Delete",
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
-    "文字": "Text", "完成": "Done",
+    "文字": "Text", "完成": "Done", "剪贴板": "Clipboard",
+    "为它专注": "Focus on This", "暂停": "Pause", "继续": "Resume",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
 
@@ -229,8 +230,8 @@ defaults.removePersistentDomain(forName: bundleID)
 // Skips the first-launch question.
 defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
 defaults.set(10, forKey: "historyLimit")
-// The screen on CI is narrow, and the buttons that appear on a to-do would cover all of it.
-defaults.set(["history": 1.2, "favorites": 0.6, "todos": 1.5, "notes": 0.9], forKey: "columnWeights")
+// The screen on CI is narrow.
+defaults.set(["history": 1.2, "favorites": 0.6, "notes": 0.9], forKey: "columnWeights")
 defaults.set([isEnglish ? "en" : "zh-Hans"], forKey: "AppleLanguages")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
@@ -362,6 +363,7 @@ if let point = start("second copy") {
 
 // MARK: To-dos
 
+clickOn("Focus")
 for title in ["todo 1", "买牛奶", "todo 3"] {
     clickOn("记一件事，按回车")
     type(title)
@@ -412,8 +414,27 @@ check("and the offer goes away", wait(1) { find("撤销") == nil })
 delete("todo 3")
 check("the offer goes away by itself", find("撤销") != nil && wait(7) { find("撤销") == nil })
 
+// MARK: Focus timer
+
+if let row = start("todo 1") {
+    move(row)
+    pause(0.3)
+    clickOn("为它专注")
+    check("a to-do starts the timer", wait { find("暂停") != nil })
+    pause(1.5)
+    shoot("focus")
+    key(escape)
+    wait { drawer() == nil }
+    shoot("focus-menu-bar")
+    open()
+    check("it goes on while the drawer is closed, which opens on the same page", find("暂停") != nil)
+    clickOn("暂停")
+    check("the timer pauses", wait { find("继续") != nil })
+}
+
 // MARK: Notes
 
+clickOn("剪贴板")
 clickOn("新建笔记")
 pause(0.4)
 type("hello 你好")
@@ -431,6 +452,7 @@ clickOn("返回列表")
 // MARK: Text that has to stay as typed
 
 for (field, saved) in [("新建笔记", "Notes"), ("记一件事，按回车", "Todos")] {
+    if saved == "Todos" { clickOn("Focus") }
     clickOn(field)
     let line = "claude --permission-mode \"a\" 'b' ... teh "
     type(line)
@@ -452,6 +474,7 @@ for (field, saved) in [("新建笔记", "Notes"), ("记一件事，按回车", "
 
 // MARK: Editing a copied text
 
+clickOn("剪贴板")
 if let point = start("third copy") {
     move(point)
     pause(0.3)

@@ -3,14 +3,20 @@ import Combine
 import QuartzCore
 import SwiftUI
 
+public enum DrawerPage { case clipboard, focus }
+
 @MainActor
 public final class DrawerState: ObservableObject {
     @Published var isOpen = false
     /// Grows by one at every opening, so views can reset a search or refresh the date.
     @Published var openings = 0
+    @Published var page: DrawerPage
     /// A to-do being typed. It outlives the views, which are released while the drawer is closed.
     var todoDraft = ""
-    public init(open: Bool = false) { isOpen = open }
+    public init(open: Bool = false, page: DrawerPage = .clipboard) {
+        self.page = page
+        isOpen = open
+    }
 }
 
 @MainActor

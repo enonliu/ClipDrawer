@@ -24,6 +24,9 @@ extension TodoGroup {
 struct TodoColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var drawer: DrawerState
+    /// The to-do chosen for the timer, and whether it is being worked on right now.
+    let focused: UUID?
+    let isWorking: Bool
     @State private var query = ""
     @State private var draft = ""
     @State private var showsDone = false
@@ -83,7 +86,7 @@ struct TodoColumn: View {
             }
             .padding(.horizontal, 10).frame(height: 30)
             ForEach(todos) { todo in
-                TodoRow(model: model, todo: todo, now: now)
+                TodoRow(model: model, todo: todo, now: now, isFocused: todo.id == focused, isWorking: isWorking)
                     .onDrag { model.drag(todo) }
                     .onDrop(of: [.clipDrawerItem], isTargeted: nil) { _ in drop(group, onto: todo.id) }
             }
@@ -129,6 +132,8 @@ private struct TodoRow: View {
     let model: AppModel
     let todo: Todo
     let now: Date
+    var isFocused = false
+    var isWorking = false
     @State private var editing = false
     @State private var pickingDate = false
     @State private var pickedDate = Date()
@@ -158,7 +163,7 @@ private struct TodoRow: View {
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
                         title(hovering: hovering)
-                        Text(DateLabel.edited(todo.lastEdited, now: now))
+                        Text(details)
                             .font(DS.Typeface.timestamp).foregroundStyle(DS.Palette.faintText).lineLimit(1)
                             .padding(.trailing, hovering ? actionsWidth : 0)
                     }
@@ -166,11 +171,16 @@ private struct TodoRow: View {
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { if !isDone { editing = true } }
                 }
+                if isFocused, isWorking {
+                    Image(systemName: "timer").font(DS.Typeface.caption).foregroundStyle(DS.Palette.amber)
+                        .opacity(hovering ? 0 : 1).accessibilityLabel(L("专注中", "Focusing"))
+                }
                 if let due = todo.due, !isDone {
                     Text(dueLabel(due)).font(DS.Typeface.caption).foregroundStyle(dueColor(due)).opacity(hovering ? 0 : 1)
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(isFocused ? DS.Palette.amber.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay(alignment: .trailing) {
                 if hovering && !editing { actions.padding(.trailing, 3) }
             }
@@ -188,6 +198,7 @@ private struct TodoRow: View {
             if isDone {
                 Button(L("恢复", "Restore")) { model.setDone(todo, false) }
             } else {
+                Button(focusLabel) { focus() }
                 Button(L("编辑", "Edit")) { editing = true }
                 Menu(L("移到", "Move to")) {
                     ForEach(TodoGroup.allCases.filter { $0 != todo.group }, id: \.self) { group in
@@ -205,6 +216,16 @@ private struct TodoRow: View {
             Divider()
             Button(L("删除", "Delete"), role: .destructive) { model.delete(todo) }
         }
+    }
+
+    private var focusLabel: String { L("为它专注", "Focus on This") }
+
+    private func focus() { model.focus.start(for: todo.id) }
+
+    private var details: String {
+        let edited = DateLabel.edited(todo.lastEdited, now: now)
+        guard let rounds = todo.rounds else { return edited }
+        return edited + L("，专注 \(rounds) 轮", rounds == 1 ? ", 1 round" : ", \(rounds) rounds")
     }
 
     /// Shortens the title to leave room for the actions. The full title still sets the height,
@@ -225,11 +246,12 @@ private struct TodoRow: View {
     }
 
     /// What `actions` covers: buttons 24 points wide and 1 apart, with a small gap before them.
-    private var actionsWidth: CGFloat { (isDone ? 1 : CGFloat(TodoGroup.allCases.count) + 1) * 25 + 3 }
+    private var actionsWidth: CGFloat { (isDone ? 1 : CGFloat(TodoGroup.allCases.count) + 2) * 25 + 3 }
 
     private var actions: some View {
         ActionCluster {
             if !isDone {
+                IconButton("play.fill", help: focusLabel, size: 24) { focus() }
                 ForEach(TodoGroup.allCases.filter { $0 != todo.group }, id: \.self) { group in
                     IconButton(group.symbol, help: group.title, size: 24) {
                         animate { model.moveTodo(todo.id, to: group) }

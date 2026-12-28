@@ -37,6 +37,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         capture.start()
         let settings = model.settings
         settings.$showsMenuBarIcon.sink { [weak self] in self?.showStatusItem($0) }.store(in: &subscriptions)
+        // While the timer runs, the menu bar shows the time left. The published values arrive before they are set.
+        model.focus.$timer.combineLatest(model.focus.$secondsLeft)
+            .sink { [weak self] timer, seconds in self?.showTime(timer.isRunning ? seconds : nil) }.store(in: &subscriptions)
         settings.$theme.sink { NSApp.appearance = $0.appearance }.store(in: &subscriptions)
 
         // Sent before the setting changes.
@@ -72,7 +75,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             item.button?.action = #selector(statusItemClicked)
             item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
             statusItem = item
+            let focus = model.focus
+            showTime(focus.timer.isRunning ? focus.secondsLeft : nil)
         }
+    }
+
+    private func showTime(_ seconds: Int?) {
+        guard let statusItem, let button = statusItem.button else { return }
+        let title = seconds.map { FocusModel.clock($0) } ?? ""
+        guard button.title != title else { return }
+        button.font = .monospacedDigitSystemFont(ofSize: 0, weight: .regular)
+        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        button.title = title
+        statusItem.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
     }
 
     @objc private func statusItemClicked() {

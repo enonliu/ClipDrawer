@@ -24,13 +24,16 @@ public struct RootView: View {
                 if let annotation = model.annotation {
                     AnnotationView(model: model, session: annotation).id(ObjectIdentifier(annotation))
                 } else {
-                    columns(width: geometry.size.width)
+                    switch drawer.page {
+                    case .clipboard: columns(width: geometry.size.width)
+                    case .focus: FocusPage(model: model, focus: model.focus, drawer: drawer)
+                    }
                 }
                 bottomBar(panelHeight: geometry.size.height)
             }
             .overlay(alignment: .bottom) {
                 if let step = model.undoable {
-                    UndoToast(model: model, step: step).id(step.id).padding(.bottom, 32)
+                    UndoToast(model: model, step: step).id(step.id).padding(.bottom, barHeight + 6)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -68,7 +71,6 @@ public struct RootView: View {
         switch column {
         case .history: HistoryColumn(model: model, drawer: drawer)
         case .favorites: FavoritesColumn(model: model, drawer: drawer)
-        case .todos: TodoColumn(model: model, drawer: drawer)
         case .notes: NotesColumn(model: model, drawer: drawer)
         }
     }
@@ -92,17 +94,23 @@ public struct RootView: View {
             }
     }
 
+    /// An annotated picture takes the place of both pages, so there is nothing to switch then.
+    private var barHeight: CGFloat { model.annotation == nil ? 44 : 26 }
+
     private func bottomBar(panelHeight: CGFloat) -> some View {
         ZStack {
             Color.clear
-            Capsule().fill(DS.Palette.strongHover).frame(width: 44, height: 4)
+            VStack(spacing: 6) {
+                if model.annotation == nil { PageSwitch(model: model, focus: model.focus, drawer: drawer) }
+                Capsule().fill(DS.Palette.strongHover).frame(width: 44, height: 4)
+            }
             HStack {
                 Spacer()
                 IconButton("gearshape", help: L("设置", "Settings"), size: 22) { model.closeDrawer(); model.openSettings() }
             }
             .padding(.trailing, DS.Space.l)
         }
-        .frame(height: 26)
+        .frame(height: barHeight)
         .contentShape(Rectangle())
         .pointerStyle(.rowResize)
         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)

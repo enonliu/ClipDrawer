@@ -36,6 +36,23 @@ struct IconButton: View {
     }
 }
 
+/// The label of one choice out of a few that stand side by side.
+struct PillLabel<Content: View>: View {
+    let isSelected: Bool
+    @ViewBuilder let content: Content
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) { content }
+            .font(DS.Typeface.body)
+            .foregroundStyle(isSelected || hovering ? DS.Palette.text : DS.Palette.secondaryText)
+            .padding(.horizontal, DS.Space.m).frame(height: 24)
+            .background(isSelected ? DS.Palette.strongHover : hovering ? DS.Palette.hover : .clear, in: Capsule())
+            .contentShape(Capsule())
+            .onHover { hovering = $0 }
+    }
+}
+
 /// Groups the actions that appear over a row on hover.
 struct ActionCluster<Content: View>: View {
     @ViewBuilder let content: Content

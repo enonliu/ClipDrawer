@@ -24,14 +24,13 @@ public enum Theme: String, CaseIterable, Identifiable {
 }
 
 public enum Column: String, CaseIterable, Identifiable {
-    case history, favorites, todos, notes
+    case history, favorites, notes
     public var id: String { rawValue }
 
     var title: String {
         switch self {
         case .history: return L("剪贴板历史", "Clipboard")
         case .favorites: return L("收藏", "Favorites")
-        case .todos: return L("待办", "To-Dos")
         case .notes: return "Notes"
         }
     }
@@ -41,7 +40,7 @@ public enum Column: String, CaseIterable, Identifiable {
 
 @MainActor
 public final class AppSettings: ObservableObject {
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
 
     @Published public var opensByScrolling: Bool { didSet { defaults.set(opensByScrolling, forKey: "opensByScrolling") } }
     /// Only does something on a Mac with a notch or Dynamic Island.
@@ -89,6 +88,8 @@ public final class AppSettings: ObservableObject {
         language = defaults.string(forKey: "language").flatMap(Language.init)
         languageAtLaunch = Self.preferredLanguage(defaults)
         hiddenColumns = Set(defaults.stringArray(forKey: "hiddenColumns") ?? [])
+        // Before to-dos had a page of their own, they could be the only column shown.
+        if visibleColumns.isEmpty { hiddenColumns = [] }
         columnWeights = defaults.dictionary(forKey: "columnWeights") as? [String: Double] ?? [:]
         panelHeight = defaults.object(forKey: "panelHeight") as? Double ?? 480
         dataFolderPath = defaults.string(forKey: "dataFolderPath")

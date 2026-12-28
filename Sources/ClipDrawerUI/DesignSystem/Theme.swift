@@ -17,6 +17,8 @@ enum DS {
         static let amber = dynamic(light: 0xC77F00, dark: 0xF6BC45)
         /// Text on an amber fill, dark in both themes to stay readable.
         static let onAmber = dynamic(light: 0x2A1D00, dark: 0x2A1D00)
+        /// Breaks of the focus timer.
+        static let rest = dynamic(light: 0x2FA36B, dark: 0x7AD3A3)
         static let field = overlay(light: 0.065, dark: 0.08)
         static let line = overlay(light: 0.09, dark: 0.09)
         static let hover = overlay(light: 0.05, dark: 0.065)

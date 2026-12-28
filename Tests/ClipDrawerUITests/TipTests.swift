@@ -71,14 +71,21 @@ final class TipTests: XCTestCase {
         model.editNote("note")
         model.closeNote()
 
+        let focusPanel = onScreen(RootView(model: model, settings: settings, drawer: DrawerState(open: true, page: .focus)),
+                                  size: NSSize(width: 1400, height: 440))
+        checkTips(language == .chinese
+                  ? ["搜索待办", "为它专注", "今天", "等待", "以后", "日期", "删除", "减 5 分钟", "开始计时", "加 5 分钟", "跳到休息", "静音", "设置"]
+                  : ["Search to-dos", "Focus on This", "Today", "Waiting", "Later", "Date", "Delete", "5 minutes less", "Start",
+                     "5 minutes more", "Skip to the break", "Mute", "Settings"], in: focusPanel)
+        focusPanel.orderOut(nil)
+
         let panel = onScreen(RootView(model: model, settings: settings, drawer: DrawerState(open: true)),
                              size: NSSize(width: 1400, height: 440))
         defer { panel.orderOut(nil) }
         checkTips(language == .chinese
-                  ? ["更多", "收藏", "取消收藏", "编辑", "标注", "转为待办", "删除", "搜索收藏", "搜索待办", "今天", "等待", "以后",
-                     "日期", "新建笔记", "移到废纸篓", "设置"]
+                  ? ["更多", "收藏", "取消收藏", "编辑", "标注", "转为待办", "删除", "搜索收藏", "新建笔记", "移到废纸篓", "设置"]
                   : ["More", "Add to Favorites", "Remove from Favorites", "Edit", "Annotate", "Make a To-Do", "Delete", "Search favorites",
-                     "Search to-dos", "Today", "Waiting", "Later", "Date", "New Note", "Move to Trash", "Settings"], in: panel)
+                     "New Note", "Move to Trash", "Settings"], in: panel)
 
         model.open(try XCTUnwrap(model.notes.first))
         let text = try XCTUnwrap(model.history.first { $0.kind == .text })

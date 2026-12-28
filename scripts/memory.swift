@@ -27,6 +27,7 @@ let budgets: [String: (settled: Double, peak: Double)] = [
     "Edit a text": (80, 100),
     "Take a screenshot of the whole screen": (80, 100),
     "Take a long screenshot": (80, 130),
+    "Play sounds with the drawer closed": (80, 100),
     "Open and close 30 times": (70, 90),
     // The state the app is in nearly all day.
     "Quiet for two minutes": (60, 90),
@@ -488,6 +489,16 @@ measure("Take a long screenshot", settle: 5) {
         print("      long picture: \(image.pixelsWide) x \(image.pixelsHigh)")
     }
 }
+measure("Play sounds with the drawer closed", settle: 14) {
+    open()
+    clickOn("Focus")
+    clickOn("开始计时")
+    close()
+}
+open()
+clickOn("暂停")
+clickOn("剪贴板")
+close()
 measure("Open and close 30 times", settle: 14) {
     for _ in 0..<30 { open(); close() }
 }

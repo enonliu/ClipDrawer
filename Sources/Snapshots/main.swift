@@ -175,10 +175,24 @@ func renderAll(in language: Language, to output: URL) throws {
                    to: output.appendingPathComponent("drawer-\(theme.rawValue).png"))
     }
     let root = RootView(model: model, settings: settings, drawer: drawer)
+    let focusRoot = RootView(model: model, settings: settings, drawer: DrawerState(open: true, page: .focus))
+    if let report = model.todos.first(where: { $0.title == L("回复客户邮件", "Answer the client’s email") }) {
+        model.focus.toggleMute()
+        model.focus.choose(.cozy)
+        model.focus.start(for: report.id)
+        model.focus.toggleMute()
+        for (theme, height) in [(Theme.dark, 480.0), (.light, 480), (.dark, 260)] {
+            settings.theme = theme
+            try render(focusRoot, size: NSSize(width: height < 300 ? 1100 : 1512, height: height), theme: theme,
+                       to: output.appendingPathComponent(height < 300 ? "focus-small.png" : "focus-\(theme.rawValue).png"))
+        }
+        settings.theme = .dark
+        model.focus.pause()
+    }
     try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark,
                to: output.appendingPathComponent("hover.png"))
     for (name, tip) in [("history", L("编辑", "Edit")), ("favorite", L("取消收藏", "Remove from Favorites")), ("todo", L("以后", "Later")), ("notes", L("新建笔记", "New Note"))] {
-        try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark, tip: tip,
+        try render((name == "todo" ? focusRoot : root).environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark, tip: tip,
                    to: output.appendingPathComponent("tip-\(name).png"))
     }
     if let report = model.todos.first(where: { $0.title == L("看一下新的显示器", "Look at the new monitor") }) { model.setDone(report, true) }

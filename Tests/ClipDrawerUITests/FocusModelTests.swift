@@ -36,9 +36,14 @@ final class FocusModelTests: XCTestCase {
         XCTAssertFalse(model.isPlaying)
         model.toggleMute()
 
+        let first = UUID()
+        var rounds: [UUID] = []
+        model.todo = first
+        model.roundFinished = { rounds.append($0) }
         now += 1500
         model.tick()
         XCTAssertEqual(ended, [.focus])
+        XCTAssertEqual(rounds, [first])
         XCTAssertEqual(model.timer.phase, .shortBreak)
         XCTAssertEqual(model.secondsLeft, 300)
         XCTAssertFalse(model.isPlaying)

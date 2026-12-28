@@ -13,6 +13,8 @@ public struct Todo: FolderRecord {
     /// When the title, group or date last changed. Missing until the first change.
     public var editedAt: Date?
     public var doneAt: Date?
+    /// Finished rounds of the focus timer. Missing until the first one.
+    public var rounds: Int?
 
     public init(id: UUID = UUID(), title: String, group: TodoGroup = .inbox, order: Double,
                 due: String? = nil, createdAt: Date = Date(), doneAt: Date? = nil) {

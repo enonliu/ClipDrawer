@@ -19,6 +19,7 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var undoable: Undoable?
 
     public let settings: AppSettings
+    public let focus: FocusModel
     public var closeDrawer: () -> Void = {}
     public var openSettings: () -> Void = {}
     /// What was last dragged from the drawer, to find it again when it is dropped inside.
@@ -63,6 +64,7 @@ public final class AppModel: ObservableObject {
 
     public init(settings: AppSettings, supportDirectory: URL, pasteboard: NSPasteboard = .general) throws {
         self.settings = settings
+        focus = FocusModel(defaults: settings.defaults)
         self.pasteboard = pasteboard
         historyStore = try HistoryStore(directory: supportDirectory.appendingPathComponent("History", isDirectory: true),
                                         limit: settings.historyLimit)
@@ -78,6 +80,7 @@ public final class AppModel: ObservableObject {
         history = historyStore.items
         // A synced folder may first have to download its files, so `start` reads that one in the background.
         if folder.root == localFolder { loadNow() }
+        focus.roundFinished = { [weak self] todo in self?.updateTodo(todo) { $0.rounds = ($0.rounds ?? 0) + 1 } }
     }
 
     public let localFolder: URL
@@ -491,6 +494,9 @@ public final class AppModel: ObservableObject {
     public func todos(in group: TodoGroup) -> [Todo] {
         todos.filter { $0.doneAt == nil && $0.group == group }
     }
+
+    /// What is waiting to be done now: neither put off nor waiting for someone else.
+    var openTodoCount: Int { todos.filter { $0.doneAt == nil && ($0.group == .inbox || $0.group == .today) }.count }
 
     public var doneTodos: [Todo] {
         todos.filter { $0.doneAt != nil }.sorted { $0.doneAt! > $1.doneAt! }

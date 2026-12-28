@@ -143,6 +143,32 @@ final class ModelTests: XCTestCase {
         XCTAssertNotNil(try? Data(contentsOf: model.imageURL(favorite)))
     }
 
+    func testFinishedRoundsAreKeptWithTheTodo() throws {
+        let model = try makeModel()
+        let todo = try XCTUnwrap(model.addTodo("a"))
+        model.focus.roundFinished(todo.id)
+        // Also when it was checked off before the round was over.
+        model.setDone(todo, true)
+        model.focus.roundFinished(todo.id)
+        let stored = try XCTUnwrap(makeModel().todos.first)
+        XCTAssertEqual(stored.rounds, 2)
+        XCTAssertNil(stored.editedAt)
+    }
+
+    func testOnlyWhatCanBeDoneNowIsCounted() throws {
+        let model = try makeModel()
+        for group in TodoGroup.allCases { model.addTodo(group.rawValue, to: group) }
+        XCTAssertEqual(model.openTodoCount, 2)
+        model.setDone(model.todos(in: .today)[0], true)
+        XCTAssertEqual(model.openTodoCount, 1)
+    }
+
+    func testTheDrawerIsNotEmptyWhenOnlyTodosWereShown() {
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(["history", "favorites", "notes"], forKey: "hiddenColumns")
+        XCTAssertEqual(AppSettings(defaults: defaults).visibleColumns, Column.allCases)
+    }
+
     func testTodoUndo() throws {
         let model = try makeModel()
         let todo = try XCTUnwrap(model.addTodo("a"))
