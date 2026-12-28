@@ -117,16 +117,33 @@ final class FocusModelTests: XCTestCase {
             recording.stop()
             engine.stop()
 
+            // Only below 2 kHz: AAC decodes the high-frequency noise a little differently each time. What is below it
+            // has to repeat to the sample.
+            let first = lowPassed(played[..<compared]), second = lowPassed(played[end..<end + compared])
             var difference: Float = 0, energy: Float = 0
-            for i in 0..<compared {
-                difference += pow(played[end + i] - played[i], 2)
-                energy += pow(played[i], 2)
+            // The filter needs a moment to settle.
+            for i in 1000..<compared {
+                difference += pow(second[i] - first[i], 2)
+                energy += pow(first[i], 2)
             }
             XCTAssertGreaterThan(energy, 0, sound.rawValue)
-            XCTAssertLessThan(difference, energy * 0.01, "\(sound.rawValue) starts again differently")
+            XCTAssertLessThan(difference, energy * 0.0004, "\(sound.rawValue) starts again differently")
             // The step across the seam is no larger than the steps around it.
             let steps = (end - 2000..<end + 2000).map { abs(played[$0] - played[$0 - 1]) }
             XCTAssertLessThanOrEqual(steps[2000], steps.max()! * 0.9 + 0.01, sound.rawValue)
         }
+    }
+
+    /// Leaves what is below about 2 kHz.
+    private func lowPassed(_ samples: ArraySlice<Float>) -> [Float] {
+        var result = Array(samples)
+        for _ in 0..<4 {
+            var last: Float = 0
+            for i in result.indices {
+                last += 0.248 * (result[i] - last)
+                result[i] = last
+            }
+        }
+        return result
     }
 }
