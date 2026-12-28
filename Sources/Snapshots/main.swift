@@ -177,10 +177,10 @@ func renderAll(in language: Language, to output: URL) throws {
     let root = RootView(model: model, settings: settings, drawer: drawer)
     let focusRoot = RootView(model: model, settings: settings, drawer: DrawerState(open: true, page: .focus))
     if let report = model.todos.first(where: { $0.title == L("回复客户邮件", "Answer the client’s email") }) {
-        model.focus.toggleMute()
+        // Hardly to be heard by whoever sits there.
+        model.focus.setVolume(0.05)
         model.focus.choose(.cozy)
         model.focus.start(for: report.id)
-        model.focus.toggleMute()
         for (theme, height) in [(Theme.dark, 480.0), (.light, 480), (.dark, 260)] {
             settings.theme = theme
             try render(focusRoot, size: NSSize(width: height < 300 ? 1100 : 1512, height: height), theme: theme,
