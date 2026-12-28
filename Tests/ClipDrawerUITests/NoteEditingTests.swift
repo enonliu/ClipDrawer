@@ -200,7 +200,10 @@ final class NoteEditingTests: XCTestCase {
         view.textStorage?.setAttributedString(NoteText.attributed("title\n☐ milk", NoteFormat(items: [.init(start: 6, levels: ["☐"])])))
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         func middle(_ range: NSRange) throws -> NSPoint {
-            let frame = try XCTUnwrap(view.frame(of: range))
+            let manager = view.textLayoutManager, content = manager?.textContentManager
+            let start = content.flatMap { $0.location($0.documentRange.location, offsetBy: range.location) }
+            let fragment = start.flatMap { manager?.textLayoutFragment(for: $0) }
+            let frame = try XCTUnwrap(view.frame(of: range), "\(range) \(String(describing: start)) \(String(describing: fragment)) \(fragment?.textLineFragments ?? [])")
             XCTAssertTrue((1...30).contains(frame.width), "\(range) \(frame)")
             return NSPoint(x: frame.midX, y: frame.midY)
         }

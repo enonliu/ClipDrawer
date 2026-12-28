@@ -138,15 +138,21 @@ extension FocusingTextView {
         return true
     }
 
-    /// Where the first line of some text is drawn. `firstRect(forCharacterRange:)` may give the whole line.
+    /// Where characters of one line are drawn. `firstRect(forCharacterRange:)` may give the whole line.
     func frame(of range: NSRange) -> NSRect? {
         var found: NSRect?
         if let manager = textLayoutManager, let content = manager.textContentManager,
            let start = content.location(content.documentRange.location, offsetBy: range.location),
-           let end = content.location(start, offsetBy: range.length), let range = NSTextRange(location: start, end: end) {
-            manager.enumerateTextSegments(in: range, type: .standard, options: .rangeNotRequired) { _, frame, _, _ in
-                found = frame
-                return false
+           let end = content.location(start, offsetBy: range.length), let area = NSTextRange(location: start, end: end) {
+            manager.ensureLayout(for: area)
+            if let paragraph = manager.textLayoutFragment(for: start) {
+                let index = content.offset(from: paragraph.rangeInElement.location, to: start)
+                if let line = paragraph.textLineFragments.first(where: { NSLocationInRange(index, $0.characterRange) }) {
+                    let bounds = line.typographicBounds
+                    let left = line.locationForCharacter(at: index).x, right = line.locationForCharacter(at: index + range.length).x
+                    found = NSRect(x: paragraph.layoutFragmentFrame.minX + bounds.minX + left, y: paragraph.layoutFragmentFrame.minY + bounds.minY,
+                                   width: right - left, height: bounds.height)
+                }
             }
         } else if textLayoutManager == nil, let layoutManager, let textContainer {
             found = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: textContainer)
