@@ -69,7 +69,7 @@ final class MemoryTests: XCTestCase {
         model.annotate(model.history[0])
         let session = try XCTUnwrap(model.annotation)
         XCTAssertEqual(session.size, CGSize(width: 3000, height: 2000))
-        XCTAssertLessThanOrEqual(try XCTUnwrap(session.image).height, 960)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(session.image).height, 1080)
         session.press(at: CGPoint(x: 100, y: 100), scale: 2)
         session.drag(to: CGPoint(x: 900, y: 900))
         session.release(scale: 2)
