@@ -55,14 +55,16 @@ private enum Dunes {
         let sky: [UInt32]
         let sun: UInt32
         let ridges: [(UInt32, UInt32)]
+        /// Lies over the lowest part, where the tabs are written in white.
+        let shade: UInt32
     }
 
     static let day = Colors(
         sky: [0x6FA5C9, 0xB9CFD8, 0xF3D9BD], sun: 0xFFF0D2,
-        ridges: [(0xC4BFC4, 0xDCC5B8), (0x8FA3B8, 0xC9B3AB), (0x5F87A3, 0x9FA0A6), (0x36697F, 0x6A8694), (0x1F4C5C, 0x2F6070)])
+        ridges: [(0xC4BFC4, 0xDCC5B8), (0x8FA3B8, 0xC9B3AB), (0x5F87A3, 0x9FA0A6), (0x36697F, 0x6A8694), (0x1F4C5C, 0x2F6070)], shade: 0x16404F)
     static let night = Colors(
         sky: [0x0D1730, 0x2B3A66, 0xA7626B], sun: 0xFFB58A,
-        ridges: [(0x7A4F6C, 0xA5606A), (0x4D4068, 0x7C4D68), (0x303459, 0x533F62), (0x1B2546, 0x2C2F55), (0x0D1730, 0x141E3C)])
+        ridges: [(0x7A4F6C, 0xA5606A), (0x4D4068, 0x7C4D68), (0x303459, 0x533F62), (0x1B2546, 0x2C2F55), (0x0D1730, 0x141E3C)], shade: 0x0D1730)
 
     @MainActor
     static func picture(_ size: CGSize, scale: CGFloat, isDark: Bool) -> CGImage? {
@@ -97,6 +99,10 @@ private enum Dunes {
             fill([(0, color(shades.0)), (0.55, color(shades.1))], from: CGPoint(x: 0, y: top), to: CGPoint(x: 0, y: canvas.height), in: context)
             context.restoreGState()
         }
+        let shade = CGRect(x: 0, y: view.upperBound - 90, width: canvas.width, height: 90)
+        context.clip(to: shade)
+        fill([(0, color(colors.shade, 0)), (0.5, color(colors.shade, 0.6)), (1, color(colors.shade, 0.7))],
+             from: shade.origin, to: CGPoint(x: 0, y: shade.maxY), in: context)
     }
 
     /// Two waves on top of each other, and everything below them.
