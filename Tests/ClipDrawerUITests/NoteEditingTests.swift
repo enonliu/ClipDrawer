@@ -195,16 +195,23 @@ final class NoteEditingTests: XCTestCase {
     }
 
     func testTheBoxIsFoundUnderThePointer() throws {
-        model.newNote()
+        let text = "title\n☐ milk"
+        _ = try model.folder.notes.save("n.txt", text: text, format: NoteFormat(items: [.init(start: 6, levels: ["☐"])]), base: "")
+        model.open(try XCTUnwrap(model.folder.notes.loadAll().first))
         let view = try editor()
-        view.textStorage?.setAttributedString(NoteText.attributed("title\n☐ milk", NoteFormat(items: [.init(start: 6, levels: ["☐"])])))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(view.string, "title\n\t☐\tmilk")
+        var dump = "view \(view.frame) \(view.visibleRect)"
+        if let manager = view.textLayoutManager, let content = manager.textContentManager {
+            manager.enumerateTextLayoutFragments(from: content.documentRange.location, options: .ensuresLayout) { fragment in
+                dump += "\n\(fragment.rangeInElement) \(fragment.layoutFragmentFrame) \(String(describing: fragment.textElement)) \(fragment.textLineFragments.map { "\($0.characterRange) \($0.typographicBounds) \($0.attributedString.string.debugDescription)" })"
+                return true
+            }
+        }
+        dump += "\nfirstRect " + [7, 11].map { "\(view.firstRect(forCharacterRange: NSRange(location: $0, length: 1), actualRange: nil))" }.joined(separator: " ")
+        dump = dump.replacingOccurrences(of: "\n", with: " | ")
         func middle(_ range: NSRange) throws -> NSPoint {
-            let manager = view.textLayoutManager, content = manager?.textContentManager
-            let start = content.flatMap { $0.location($0.documentRange.location, offsetBy: range.location) }
-            let fragment = start.flatMap { manager?.textLayoutFragment(for: $0) }
-            let frame = try XCTUnwrap(view.frame(of: range), "\(range) \(String(describing: start)) \(String(describing: fragment)) \(fragment?.textLineFragments ?? [])")
-            XCTAssertTrue((1...30).contains(frame.width), "\(range) \(frame)")
+            let frame = try XCTUnwrap(view.frame(of: range), dump)
+            XCTAssertTrue((1...30).contains(frame.width), "\(range) \(frame) \(dump)")
             return NSPoint(x: frame.midX, y: frame.midY)
         }
         XCTAssertEqual(view.box(at: try middle(NSRange(location: 7, length: 1))), 6)

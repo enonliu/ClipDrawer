@@ -145,7 +145,11 @@ extension FocusingTextView {
            let start = content.location(content.documentRange.location, offsetBy: range.location),
            let end = content.location(start, offsetBy: range.length), let area = NSTextRange(location: start, end: end) {
             manager.ensureLayout(for: area)
-            if let paragraph = manager.textLayoutFragment(for: start) {
+            var paragraph = manager.textLayoutFragment(for: start)
+            if paragraph == nil {
+                manager.enumerateTextLayoutFragments(from: start, options: .ensuresLayout) { paragraph = $0; return false }
+            }
+            if let paragraph {
                 let index = content.offset(from: paragraph.rangeInElement.location, to: start)
                 if let line = paragraph.textLineFragments.first(where: { NSLocationInRange(index, $0.characterRange) }) {
                     let bounds = line.typographicBounds
