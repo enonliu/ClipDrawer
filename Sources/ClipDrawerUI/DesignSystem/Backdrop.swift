@@ -148,11 +148,13 @@ struct Glass: View {
             .frame(width: frame.width, height: frame.height, alignment: .topLeading)
             .clipShape(shape)
         }
-        .overlay(shape.strokeBorder(DS.Palette.paneRim))
         .overlay(alignment: .top) {
             LinearGradient(colors: [.clear, DS.Palette.paneLight, .clear], startPoint: .leading, endPoint: .trailing)
                 .frame(height: 1).padding(.horizontal, radius * 0.6)
         }
+        // A straight line of light would stick out beside a round shape.
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(DS.Palette.paneRim))
         .background(shape.fill(DS.Palette.panel).shadow(color: DS.Palette.paneShadow, radius: min(radius, 22), y: radius * 0.55))
         .accessibilityHidden(true)
     }
