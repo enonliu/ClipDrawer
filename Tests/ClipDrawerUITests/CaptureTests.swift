@@ -126,6 +126,30 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(session.selection, CGRect(x: 110, y: 100, width: 30, height: 20), "dragging still selects freely")
     }
 
+    /// A window in full screen leaves no room around it to start a new selection.
+    func testDraggingInAClickedWindowStartsANewSelection() {
+        let session = CaptureSession(image: screen(), bounds: bounds, windows: [CGRect(origin: .zero, size: bounds)])
+        let click = CGPoint(x: 200, y: 150), end = CGPoint(x: 260, y: 200), part = CGRect(x: 200, y: 150, width: 60, height: 50)
+        drag(session, click, click)
+        XCTAssertEqual(session.selection, CGRect(origin: .zero, size: bounds))
+        XCTAssertFalse(session.moves(at: click))
+        drag(session, click, click)
+        XCTAssertEqual(session.selection, CGRect(origin: .zero, size: bounds), "another click changes nothing")
+        drag(session, click, end)
+        XCTAssertEqual(session.selection, part)
+        XCTAssertTrue(session.moves(at: CGPoint(x: 230, y: 170)))
+        drag(session, CGPoint(x: 230, y: 170), CGPoint(x: 240, y: 170))
+        XCTAssertEqual(session.selection, part.offsetBy(dx: 10, dy: 0), "one drawn by hand is moved")
+
+        session.deselect()
+        drag(session, click, click)
+        session.choose(.rect)
+        session.annotation.addSamples()
+        session.choose(.rect)
+        drag(session, click, end)
+        XCTAssertEqual(session.selection, CGRect(origin: .zero, size: bounds), "marks are not lost")
+    }
+
     func testWhichWindowsCanBeSelected() {
         func entry(_ frame: CGRect, layer: Int = 0, alpha: CGFloat = 1, owner: pid_t = 1) -> ScreenWindows.Entry {
             .init(frame: frame, layer: layer, alpha: alpha, owner: owner)

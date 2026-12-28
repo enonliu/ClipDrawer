@@ -69,7 +69,7 @@ struct CaptureView: View {
     private var pointerStyle: PointerStyle {
         guard let selection = session.selection, let pointer else { return .rectSelection }
         if let grip = Selection.grip(at: pointer, of: selection) { return .frameResize(position: grip.position) }
-        return selection.contains(pointer) ? .grabIdle : .rectSelection
+        return session.moves(at: pointer) ? .grabIdle : .rectSelection
     }
 
     private func frame(_ selection: CGRect) -> some View {

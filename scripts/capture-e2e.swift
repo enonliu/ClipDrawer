@@ -276,6 +276,12 @@ if let picture = copied() {
 let dragged = taken({ drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350)) }, "window-dragged")
 check("dragging in a window selects freely", dragged == CGSize(width: 120, height: 100), "\(String(describing: dragged))")
 
+let redrawn = taken({
+    click(CGPoint(x: area.midX, y: area.midY))
+    drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
+}, "window-redrawn")
+check("dragging in a window that was clicked selects freely", redrawn == CGSize(width: 120, height: 100), "\(String(describing: redrawn))")
+
 let others = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
     .filter { (0..<20).contains(($0[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) }
     .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
@@ -383,6 +389,27 @@ if let picture = copied() {
     try? NSPasteboard.general.data(forType: .png)?.write(to: shots.appendingPathComponent("capture-e2e-long.png"))
     check("it holds everything that went by", picture.pixelsHigh == Int((400 + scrolled) * scale),
           "\(picture.pixelsHigh) instead of \(Int((400 + scrolled) * scale))")
+}
+
+// MARK: A window in full screen, on a Space of its own
+
+let full = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 400, height: 300), styleMask: [.titled, .resizable],
+                    backing: .buffered, defer: false)
+full.collectionBehavior = .fullScreenPrimary
+full.contentView = Page(frame: .zero)
+full.makeKeyAndOrderFront(nil)
+pause(0.5)
+full.toggleFullScreen(nil)
+if wait(10, until: { full.styleMask.contains(.fullScreen) && full.frame.width == screen.frame.width }) {
+    pause(2)
+    let inside = CGPoint(x: screen.frame.midX, y: screen.frame.midY), size = CGSize(width: 120, height: 100)
+    func dragInside() { drag(inside, CGPoint(x: inside.x + size.width, y: inside.y + size.height)) }
+    let direct = taken(dragInside, "fullscreen-dragged")
+    check("dragging over a full screen window selects freely", direct == size, "\(String(describing: direct))")
+    let after = taken({ click(inside); dragInside() }, "fullscreen-redrawn")
+    check("also after a click has selected all of it", after == size, "\(String(describing: after))")
+} else {
+    check("a window goes full screen", false, "\(full.frame)")
 }
 check("the app is still running", app.isRunning)
 
