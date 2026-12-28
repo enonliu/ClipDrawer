@@ -18,6 +18,10 @@ final class FocusingTextView: NSTextView {
         scroll.autohidesScrollers = true
         let view = FocusingTextView(usingTextLayoutManager: true)
         view.drawsBackground = false
+        // The markers of lists are in the text. Otherwise AppKit adds its own and leaves out the end of the line.
+        if #available(macOS 26, *) {
+            (view.textLayoutManager?.textContentManager as? NSTextContentStorage)?.includesTextListMarkers = true
+        }
         view.minSize = .zero
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         view.isVerticallyResizable = true

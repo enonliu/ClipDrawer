@@ -200,18 +200,9 @@ final class NoteEditingTests: XCTestCase {
         model.open(try XCTUnwrap(model.folder.notes.loadAll().first))
         let view = try editor()
         XCTAssertEqual(view.string, "title\n\t☐\tmilk")
-        var dump = "view \(view.frame) \(view.visibleRect)"
-        if let manager = view.textLayoutManager, let content = manager.textContentManager {
-            manager.enumerateTextLayoutFragments(from: content.documentRange.location, options: .ensuresLayout) { fragment in
-                dump += "\n\(fragment.rangeInElement) \(fragment.layoutFragmentFrame) \(String(describing: fragment.textElement)) \(fragment.textLineFragments.map { "\($0.characterRange) \($0.typographicBounds) \($0.attributedString.string.debugDescription)" })"
-                return true
-            }
-        }
-        dump += "\nfirstRect " + [7, 11].map { "\(view.firstRect(forCharacterRange: NSRange(location: $0, length: 1), actualRange: nil))" }.joined(separator: " ")
-        dump = dump.replacingOccurrences(of: "\n", with: " | ")
         func middle(_ range: NSRange) throws -> NSPoint {
-            let frame = try XCTUnwrap(view.frame(of: range), dump)
-            XCTAssertTrue((1...30).contains(frame.width), "\(range) \(frame) \(dump)")
+            let frame = try XCTUnwrap(view.frame(of: range), "\(range)")
+            XCTAssertTrue((1...30).contains(frame.width), "\(range) \(frame)")
             return NSPoint(x: frame.midX, y: frame.midY)
         }
         XCTAssertEqual(view.box(at: try middle(NSRange(location: 7, length: 1))), 6)
@@ -219,62 +210,22 @@ final class NoteEditingTests: XCTestCase {
         XCTAssertNil(view.box(at: try middle(NSRange(location: 0, length: 1))), "another line")
     }
 
-    /// TEMPORARY: how TextKit 2 lays out lists with other markers.
-    func testZZDiagnoseLists() throws {
-        func text(_ marker: String, _ lines: [String], format: String? = nil, font: NSFont? = nil, newline: Bool = false) -> NSAttributedString {
-            let list = NSTextList(markerFormat: .init(rawValue: format ?? marker), options: 0)
-            let result = NSMutableAttributedString(string: "title\n", attributes: [.font: RichText.bodyFont, .paragraphStyle: NSParagraphStyle()])
-            let body = lines.map { "\t\(marker)\t\($0)" }.joined(separator: "\n") + (newline ? "\nend" : "")
-            let start = result.length
-            result.append(NSAttributedString(string: body, attributes: [.font: RichText.bodyFont, .paragraphStyle: RichText.listStyle([list], NSParagraphStyle())]))
-            if newline { result.addAttribute(.paragraphStyle, value: NSParagraphStyle(), range: NSRange(location: result.length - 3, length: 3)) }
-            if let font {
-                var at = start
-                for line in lines { result.addAttribute(.font, value: font, range: NSRange(location: at + 1, length: 1)); at += (line as NSString).length + 4 }
+    func testTheTextOfAListIsShown() throws {
+        let text = "title\n• milk\n☑ eggs\nend"
+        let format = NoteFormat(items: [.init(start: 6, levels: ["{disc}"]), .init(start: 13, levels: ["☑"])])
+        _ = try model.folder.notes.save("n.txt", text: text, format: format, base: "")
+        model.open(try XCTUnwrap(model.folder.notes.loadAll().first))
+        let view = try editor()
+        XCTAssertEqual(view.string, "title\n\t•\tmilk\n\t☑\teggs\nend")
+        let manager = try XCTUnwrap(view.textLayoutManager)
+        var shown = ""
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: .ensuresLayout) { fragment in
+            for line in fragment.textLineFragments {
+                shown += (line.attributedString.string as NSString).substring(with: line.characterRange)
             }
-            return result
+            return true
         }
-        let cases: [(String, NSAttributedString)] = [
-            ("bullet-disc", text("•", ["milk", "eggs"], format: "{disc}")),
-            ("bullet-disc-end", text("•", ["milk"], format: "{disc}", newline: true)),
-            ("box-bodyfont", text("☐", ["milk", "eggs"])),
-            ("box-symbols", text("☐", ["milk", "eggs"], font: Checklist.markerFont)),
-            ("box-symbols-end", text("☐", ["milk"], font: Checklist.markerFont, newline: true)),
-            ("box-as-disc", text("☐", ["milk", "eggs"], format: "{disc}", font: Checklist.markerFont)),
-            ("box-as-box", text("☐", ["milk", "eggs"], format: "{box}", font: Checklist.markerFont)),
-            ("done-mixed", text("☑", ["milk", "eggs"], format: "☐", font: Checklist.markerFont)),
-            ("plain-x", text("x", ["milk", "eggs"])),
-        ]
-        for (name, content) in cases {
-            for includes in [Bool?.none, false, true] {
-                let scroll = FocusingTextView.inScrollView(), view = scroll.documentView as! FocusingTextView
-                view.isRichText = true
-                scroll.frame = NSRect(x: 0, y: 0, width: 150, height: 90)
-                let window = NSWindow(contentRect: scroll.frame, styleMask: .borderless, backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                window.backgroundColor = .white
-                window.contentView = scroll
-                let storage = view.textLayoutManager?.textContentManager as? NSTextContentStorage
-                let normal = storage?.includesTextListMarkers
-                if let includes { storage?.includesTextListMarkers = includes }
-                view.textStorage?.setAttributedString(content)
-                view.layoutSubtreeIfNeeded()
-                var dump = "DIAG \(name) includes=\(String(describing: includes)) default=\(String(describing: normal)) view=\(view.frame)"
-                if let manager = view.textLayoutManager, let start = manager.textContentManager?.documentRange.location {
-                    manager.enumerateTextLayoutFragments(from: start, options: .ensuresLayout) { fragment in
-                        dump += " | \(fragment.rangeInElement) \(type(of: fragment.textElement!)) \(String(describing: fragment.textElement?.elementRange)) \(fragment.layoutFragmentFrame) \(fragment.textLineFragments.map { "\($0.characterRange) \($0.typographicBounds) \($0.attributedString.string.debugDescription)" })"
-                        return true
-                    }
-                }
-                dump += " | box \(String(describing: view.frame(of: NSRange(location: 7, length: 1)))) text \(String(describing: view.frame(of: NSRange(location: 9, length: 1))))"
-                print(dump.replacingOccurrences(of: "\n", with: "~"))
-                if includes == nil, let image = scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds) {
-                    scroll.cacheDisplay(in: scroll.bounds, to: image)
-                    print("DIAGPNG \(name) \(image.representation(using: .png, properties: [:])?.base64EncodedString() ?? "-")")
-                }
-                window.close()
-            }
-        }
+        XCTAssertEqual(shown, view.string)
     }
 
     func testPinningANote() throws {
