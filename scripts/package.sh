@@ -40,6 +40,7 @@ if [ -n "${TEST:-}" ]; then
   # To try an update from a server on this Mac.
   UPDATES="$UPDATES<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>"
 fi
+cp -R Resources/Sounds "$APP/Contents/Resources/"
 ICON=""
 if [ -f Resources/AppIcon.icns ]; then
   cp Resources/AppIcon.icns "$APP/Contents/Resources/"
