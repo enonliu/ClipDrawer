@@ -78,14 +78,14 @@ public struct RecordFolder<Record: FolderRecord>: Sendable {
         url.appendingPathComponent("\(id.uuidString).\(ext)")
     }
 
-    private static func name(_ id: UUID) -> String { "\(id.uuidString).json" }
+    static func name(_ id: UUID) -> String { "\(id.uuidString).json" }
 
-    private func read(_ file: URL) -> Record? {
+    func read(_ file: URL) -> Record? {
         guard let data = try? Data(contentsOf: file) else { return nil }
         return try? JSON.decode(Record.self, from: data)
     }
 
-    private func jsonFiles() -> [URL] {
+    func jsonFiles() -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
         return files.filter { $0.pathExtension == "json" }
