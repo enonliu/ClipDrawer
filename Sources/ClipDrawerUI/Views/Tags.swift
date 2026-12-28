@@ -17,13 +17,13 @@ struct TagBar: View {
     }
 
     private var chips: some View {
-        HStack(spacing: 5) {
-            CategoryChip(title: L("全部", "All"), label: L("显示全部收藏", "Show all favorites"), symbol: nil,
-                         isOn: !model.tags.contains { $0.id == selection }) { selection = nil }
+        HStack(spacing: 1) {
+            chip(L("全部", "All"), L("显示全部收藏", "Show all favorites"),
+                 isOn: !model.tags.contains { $0.id == selection }) { selection = nil }
             ForEach(model.tags) { tag in
                 // A second click shows everything again.
-                CategoryChip(title: tag.name, label: L("只看标签“\(tag.name)”", "Show only the tag “\(tag.name)”"), symbol: nil,
-                             isOn: selection == tag.id) { selection = selection == tag.id ? nil : tag.id }
+                chip(tag.name, L("只看标签“\(tag.name)”", "Show only the tag “\(tag.name)”"),
+                     isOn: selection == tag.id) { selection = selection == tag.id ? nil : tag.id }
                     .contextMenu {
                         Button(L("重命名标签…", "Rename Tag…")) { managing = tag }
                         Button(L("删除标签", "Delete Tag"), role: .destructive) { model.delete(tag) }
@@ -31,6 +31,12 @@ struct TagBar: View {
             }
         }
         .fixedSize()
+    }
+
+    private func chip(_ title: String, _ label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { PillLabel(isSelected: isOn) { Text(title) } }
+            .buttonStyle(.plain).focusable(false)
+            .accessibilityLabel(label).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
