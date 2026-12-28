@@ -36,6 +36,7 @@ struct NotesColumn: View {
                 .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
             }
             .scrollIndicators(.never)
+            .fadesOut()
         }
     }
 

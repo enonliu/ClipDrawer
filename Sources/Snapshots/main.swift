@@ -91,8 +91,8 @@ func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = fals
         capture.waitUntilExit()
         return
     }
-    if onScreen {
-        // The text view adapts copied colors to the dark theme itself, so look at the real result.
+    if onScreen || NSScreen.main?.backingScaleFactor == 2 {
+        // The real result, with masks and the colors that the text view adapts to the dark theme itself.
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", url.path]

@@ -30,6 +30,7 @@ struct FavoritesColumn: View {
                             .padding(.horizontal, DS.Space.m)
                         if texts.isEmpty { hint(L("文字", "texts")) }
                     }
+                    .fadesOut()
                     .frame(height: geometry.size.height * 0.5)
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: DS.Space.m, alignment: .top)], spacing: DS.Space.m) {
@@ -38,6 +39,7 @@ struct FavoritesColumn: View {
                         .padding(.horizontal, DS.Space.pane).padding(.vertical, DS.Space.m)
                         if images.isEmpty { hint(L("图片", "images")) }
                     }
+                    .fadesOut()
                 }
                 .scrollIndicators(.never)
             }
@@ -69,6 +71,7 @@ struct FavoritesColumn: View {
                 }
             }
             .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .trailing) {
                 if hovering && renaming != favorite.id { removeButton(favorite).padding(.trailing, 6) }
             }

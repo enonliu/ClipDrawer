@@ -70,6 +70,18 @@ extension View {
     }
 }
 
+extension View {
+    /// Lets a list run out softly at its lower end instead of cutting an entry in two.
+    func fadesOut() -> some View {
+        mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 24)
+            }
+        }
+    }
+}
+
 extension NSEvent {
     /// Whether ⌥ was held during the click being handled.
     @MainActor static var isOptionClick: Bool { (NSApp.currentEvent?.modifierFlags ?? modifierFlags).contains(.option) }

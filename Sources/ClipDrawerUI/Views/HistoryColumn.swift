@@ -51,6 +51,7 @@ struct HistoryColumn: View {
                     .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
                 }
                 .scrollIndicators(.never)
+                .fadesOut()
                 .onChange(of: drawer.openings) {
                     query = ""
                     isSearching = false

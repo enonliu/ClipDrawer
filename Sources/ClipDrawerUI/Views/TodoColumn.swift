@@ -65,6 +65,7 @@ struct TodoColumn: View {
                 .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.m)
             }
             .scrollIndicators(.never)
+            .fadesOut()
         }
         .onChange(of: drawer.openings) { query = "" }
         .onAppear { draft = drawer.todoDraft }

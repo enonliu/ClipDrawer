@@ -342,7 +342,8 @@ private struct SoundTile: View {
 
     @ViewBuilder private var value: some View {
         if isMissing {
-            Text(L("放不出来", "Can’t play")).font(DS.Typeface.caption).lineLimit(1).minimumScaleFactor(0.7)
+            Image(systemName: "exclamationmark.triangle").font(DS.Typeface.caption)
+                .tip(L("放不出来", "Can’t play")).accessibilityLabel(L("放不出来", "Can’t play"))
         } else if level > 0 {
             Text(level, format: .percent.precision(.fractionLength(0))).font(DS.Typeface.caption.monospacedDigit()).lineLimit(1)
         }
