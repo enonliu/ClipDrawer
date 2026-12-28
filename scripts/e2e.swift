@@ -131,11 +131,11 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 /// LANGUAGE=en uses the English interface. The names below are the Chinese ones, and this gives those on screen.
 let isEnglish = ProcessInfo.processInfo.environment["LANGUAGE"] == "en"
 let englishNames = [
+    "剪贴板": "Clipboard", "为它专注": "Focus on This", "暂停": "Pause", "继续": "Resume",
     "记一件事，按回车": "Add a to-do, press Return", "等待": "Waiting", "今天": "Today", "删除": "Delete",
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
-    "文字": "Text", "完成": "Done", "剪贴板": "Clipboard",
-    "为它专注": "Focus on This", "暂停": "Pause", "继续": "Resume",
+    "文字": "Text", "完成": "Done",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
 

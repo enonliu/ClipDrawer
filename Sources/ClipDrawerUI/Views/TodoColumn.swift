@@ -225,7 +225,7 @@ private struct TodoRow: View {
     private var details: String {
         let edited = DateLabel.edited(todo.lastEdited, now: now)
         guard let rounds = todo.rounds else { return edited }
-        return edited + L("，专注 \(rounds) 轮", rounds == 1 ? ", 1 round" : ", \(rounds) rounds")
+        return edited + L("，专注 \(rounds) 轮", ". Rounds: \(rounds)")
     }
 
     /// Shortens the title to leave room for the actions. The full title still sets the height,
