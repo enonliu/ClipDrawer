@@ -163,6 +163,8 @@ struct Glass: View {
         .overlay(shape.strokeBorder(DS.Palette.paneRim))
         .background(shape.fill(DS.Palette.panel).shadow(color: DS.Palette.paneShadow, radius: min(radius, 22), y: radius * 0.55))
         .accessibilityHidden(true)
+        // Clipping hides the rest of the picture, but it would still take the clicks meant for the panes beside it.
+        .allowsHitTesting(false)
     }
 }
 

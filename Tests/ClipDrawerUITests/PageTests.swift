@@ -4,9 +4,9 @@ import SwiftUI
 import XCTest
 @testable import ClipDrawerUI
 
-/// Clicks through the Focus page in a window of its own, without moving the real pointer.
+/// Clicks through both pages in a window of its own, without moving the real pointer.
 @MainActor
-final class FocusPageTests: XCTestCase {
+final class PageTests: XCTestCase {
     private let size = NSSize(width: 1400, height: 540)
     private var support: URL!
     private var suite = ""
@@ -27,7 +27,7 @@ final class FocusPageTests: XCTestCase {
         panel.contentView = NSHostingView(rootView: RootView(model: model, settings: settings, drawer: drawer)
             .environment(\.showsHover, true).frame(width: size.width, height: size.height))
         panel.setFrame(NSRect(origin: NSScreen.main?.frame.origin ?? .zero, size: size), display: true)
-        panel.orderFrontRegardless()
+        panel.makeKeyAndOrderFront(nil)
         wait(0.5)
     }
 
@@ -62,10 +62,28 @@ final class FocusPageTests: XCTestCase {
     }
 
     /// The middle of the button with this name.
-    private func button(_ name: String) throws -> CGPoint {
-        let anchor = try XCTUnwrap(anchors(in: panel.contentView!).first { $0.text == name }, name)
-        let frame = anchor.convert(anchor.bounds, to: nil)
+    private func button(_ name: String, last: Bool = false) throws -> CGPoint {
+        let named = anchors(in: panel.contentView!).filter { $0.text == name }.map { ($0, $0.convert($0.bounds, to: nil)) }
+        // From the upper left to the lower right.
+        let sorted = named.sorted { ($0.1.midX, -$0.1.midY) < ($1.1.midX, -$1.1.midY) }
+        let frame = try XCTUnwrap(last ? sorted.last : sorted.first, name).1
         return CGPoint(x: frame.midX, y: size.height - frame.midY)
+    }
+
+    /// Every pane has to take its own clicks, whatever lies beside it.
+    func testEveryPaneOfTheClipboardPageTakesClicks() throws {
+        model.record(ClipPayload(text: "one"))
+        model.record(ClipPayload(text: "two"))
+        drawer.page = .clipboard
+        wait(0.5)
+        click(try button("收藏"))
+        XCTAssertEqual(model.favorites.map(\.text), ["two"])
+        click(try button("取消收藏", last: true))
+        XCTAssertEqual(model.favorites.count, 0)
+        click(try button("删除"))
+        XCTAssertEqual(model.history.map(\.text), ["one"])
+        click(try button("新建笔记"))
+        XCTAssertNotNil(model.editor)
     }
 
     func testTheTabsSwitchThePage() {
