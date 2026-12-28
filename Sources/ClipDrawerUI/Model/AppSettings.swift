@@ -88,13 +88,13 @@ public final class AppSettings: ObservableObject {
         language = defaults.string(forKey: "language").flatMap(Language.init)
         languageAtLaunch = Self.preferredLanguage(defaults)
         hiddenColumns = Set(defaults.stringArray(forKey: "hiddenColumns") ?? [])
-        // Before to-dos had a page of their own, they could be the only column shown.
-        if visibleColumns.isEmpty { hiddenColumns = [] }
         columnWeights = defaults.dictionary(forKey: "columnWeights") as? [String: Double] ?? [:]
         panelHeight = defaults.object(forKey: "panelHeight") as? Double ?? 480
         dataFolderPath = defaults.string(forKey: "dataFolderPath")
         captureShortcut = defaults.data(forKey: "captureShortcut").map { try? JSONDecoder().decode(Shortcut.self, from: $0) }
             ?? .capture
+        // Before to-dos had a page of their own, they could be the only column shown.
+        if visibleColumns.isEmpty { hiddenColumns = [] }
         applyLanguage()
     }
 
