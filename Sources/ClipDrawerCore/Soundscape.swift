@@ -48,14 +48,12 @@ public struct Soundscape: Codable, Equatable, Sendable {
     public private(set) var levels = SoundScene.focus.levels
     public private(set) var mixes: [SoundMix] = []
     public var volume = 0.8
-    /// Whether the sounds start and stop with the work on the timer.
-    public var followsTimer = true
     /// The level a sound had before it was switched off.
     private var before: [Sound: Double] = [:]
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case choice, levels, mixes, volume, followsTimer, before }
+    private enum CodingKeys: String, CodingKey { case choice, levels, mixes, volume, before }
 
     /// Version 0.8.0 kept every change to a scene. Of that, only the volume counts now.
     public init(from decoder: Decoder) throws {
@@ -65,7 +63,6 @@ public struct Soundscape: Codable, Equatable, Sendable {
         self.choice = choice
         levels = try values.decode([Sound: Double].self, forKey: .levels)
         mixes = try values.decode([SoundMix].self, forKey: .mixes)
-        followsTimer = try values.decode(Bool.self, forKey: .followsTimer)
         before = try values.decode([Sound: Double].self, forKey: .before)
     }
 

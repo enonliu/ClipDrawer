@@ -30,10 +30,10 @@ struct NotesColumn: View {
             .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(notes) { row($0).separated(isLast: $0.id == notes.last?.id) }
+                    SeparatedRows(items: notes) { row($0) }
                     if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? L("点 + 写第一条笔记", "Click + to write your first note") : L("没有找到", "Nothing found")) }
                 }
-                .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
+                .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
             }
             .scrollIndicators(.never)
             .fadesOut()
@@ -73,7 +73,7 @@ struct NotesColumn: View {
     }
 
     private func togglePin(_ filename: String) {
-        withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion)) { model.togglePin(filename) }
+        withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion)) { model.togglePin(filename) }
     }
 
     private func row(_ note: Note) -> some View {
@@ -90,21 +90,16 @@ struct NotesColumn: View {
                         }
                         Text(DateLabel.day(note.modified))
                     }
-                        .font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+                        .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
                         .opacity(hovering ? 0 : 1)
                 }
-                if lines.count > 1 { Text(lines[1]).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText) }
+                if lines.count > 1 { Text(lines[1]).font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText) }
             }
             .lineLimit(1)
             .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
-            .overlay(alignment: .trailing) {
-                if hovering {
-                    ActionCluster {
-                        pinButton(note.filename, isPinned: note.isPinned)
-                        IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { model.delete(note) }
-                    }
-                        .padding(.trailing, DS.Space.s)
-                }
+            .rowActions(isShown: hovering) {
+                pinButton(note.filename, isPinned: note.isPinned)
+                IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { model.delete(note) }
             }
         }
         .onTapGesture { model.open(note) }

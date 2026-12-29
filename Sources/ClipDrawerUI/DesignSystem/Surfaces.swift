@@ -15,8 +15,8 @@ struct ColumnHeader<Accessory: View>: View {
                 .accessibilityAddTraits(.isHeader)
             if let count {
                 Text(count, format: .number)
-                    .font(DS.Typeface.body.monospacedDigit())
-                    .foregroundStyle(DS.Palette.secondaryText)
+                    .font(DS.Typeface.caption.monospacedDigit())
+                    .foregroundStyle(DS.Palette.faintText)
             }
             Spacer(minLength: DS.Space.s)
             accessory
@@ -61,12 +61,63 @@ struct HoverRow<Content: View>: View {
     }
 }
 
-extension View {
-    /// A faint line between the entries of a list, which starts where their text does.
-    func separated(isLast: Bool, leading: CGFloat = DS.Space.rowInset) -> some View {
-        padding(.vertical, 1).overlay(alignment: .bottom) {
-            if !isLast { DS.Palette.separator.frame(height: 1).padding(.leading, leading).padding(.trailing, DS.Space.rowInset) }
+/// Which entry of a list is under the pointer. Only the lines watch it, so the entries are not drawn again.
+@MainActor @Observable
+private final class RowUnderPointer {
+    var id: AnyHashable?
+}
+
+/// The entries of a list with a faint line between them, which starts where their text does.
+/// The lines on both sides of the entry under the pointer step back.
+struct SeparatedRows<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    var leading: CGFloat = DS.Space.rowInset
+    @ViewBuilder let row: (Item) -> Row
+    @State private var pointer = RowUnderPointer()
+
+    var body: some View {
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            row(item)
+                .onHover { inside in
+                    if inside { pointer.id = item.id } else if pointer.id == AnyHashable(item.id) { pointer.id = nil }
+                }
+                .padding(.vertical, 1)
+                .overlay(alignment: .bottom) {
+                    if index < items.count - 1 {
+                        SeparatorLine(pointer: pointer, above: item.id, below: items[index + 1].id)
+                            .padding(.leading, leading).padding(.trailing, DS.Space.rowInset)
+                    }
+                }
+                .transition(.intoFocus())
         }
+    }
+}
+
+private struct SeparatorLine: View {
+    let pointer: RowUnderPointer
+    let above: AnyHashable
+    let below: AnyHashable
+    @Environment(\.showsHover) private var showsHover
+
+    var body: some View {
+        let isHidden = showsHover || pointer.id == above || pointer.id == below
+        DS.Palette.separator.frame(height: 1).opacity(isHidden ? 0 : 1).animation(DS.Motion.hover, value: isHidden)
+    }
+}
+
+private struct OutOfFocus: ViewModifier {
+    let isOut: Bool
+    let scale: CGFloat
+
+    func body(content: Content) -> some View {
+        content.blur(radius: isOut ? 6 : 0).opacity(isOut ? 0 : 1).scaleEffect(isOut ? scale : 1)
+    }
+}
+
+extension AnyTransition {
+    /// How things come and go: they get sharp, or blur away.
+    @MainActor static func intoFocus(scale: CGFloat = 0.97) -> AnyTransition {
+        .modifier(active: OutOfFocus(isOut: true, scale: scale), identity: OutOfFocus(isOut: false, scale: scale))
     }
 }
 
@@ -84,6 +135,18 @@ extension View {
     }
 }
 
+extension View {
+    /// The same for choices that go on beyond the right edge.
+    func fadesOutSideways() -> some View {
+        mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+            }
+        }
+    }
+}
+
 extension NSEvent {
     /// Whether ⌥ was held during the click being handled.
     @MainActor static var isOptionClick: Bool { (NSApp.currentEvent?.modifierFlags ?? modifierFlags).contains(.option) }
@@ -92,11 +155,10 @@ extension NSEvent {
 /// Holds the text being edited, inside a pane.
 struct TraySurface: ViewModifier {
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: DS.Radius.tray, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
         content
             .background(DS.Palette.field, in: shape)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(DS.Palette.line))
     }
 }
 
@@ -117,7 +179,7 @@ struct Toast: View {
                     Text(L("撤销", "Undo"))
                         .font(DS.Typeface.bodyStrong)
                         .padding(.horizontal, DS.Space.m)
-                        .frame(height: 26)
+                        .frame(height: 28)
                         .background(DS.Palette.toastText.opacity(0.12), in: Capsule())
                         .contentShape(Capsule())
                 }
@@ -126,7 +188,7 @@ struct Toast: View {
         }
         .foregroundStyle(DS.Palette.toastText)
         .padding(.leading, DS.Space.l)
-        .padding(.trailing, undo == nil ? DS.Space.l : 5)
+        .padding(.trailing, undo == nil ? DS.Space.l : DS.Space.xs)
         .frame(height: 36)
         .fixedSize()
         .background(DS.Palette.toast, in: Capsule())

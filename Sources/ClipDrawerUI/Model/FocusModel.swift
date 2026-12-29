@@ -8,6 +8,10 @@ public final class FocusModel: ObservableObject {
     @Published public private(set) var sounds: Soundscape
     /// Sounds started by hand. They go on whatever the timer does, until they are stopped by hand.
     @Published private var playsOnItsOwn = false
+    /// Sounds that were asked for at the start of a round. They pause with the timer and end with the round.
+    @Published private var playsForThisRound = false
+    /// Whether to ask, because a round has just begun in silence. The timer never starts a sound by itself.
+    @Published public private(set) var offersSounds = false
     /// Whole seconds left, so that views change once a second.
     @Published public private(set) var secondsLeft = 0
     /// The to-do being worked on.
@@ -45,11 +49,7 @@ public final class FocusModel: ObservableObject {
     public var roundsToday: Int { timer.rounds(on: Day.string(clock())) }
     /// When the phase ends, or would if it went on now.
     public var endsAt: Date { clock() + timer.remaining(at: clock()) }
-    /// Sounds started with the timer stop for a break, which also lets the Mac go to sleep.
-    public var isPlaying: Bool { (playsOnItsOwn || playsWithTimer) && !sounds.levels.isEmpty }
-    /// Whether they stop by themselves when the work does.
-    public var playsWithTimer: Bool { isWorking && sounds.followsTimer && !playsOnItsOwn }
-
+    public var isPlaying: Bool { (playsOnItsOwn || playsForThisRound && isWorking) && !sounds.levels.isEmpty }
     public var isWorking: Bool { timer.isRunning && timer.phase == .focus }
 
     /// "24:59"
@@ -57,9 +57,15 @@ public final class FocusModel: ObservableObject {
 
     // MARK: Timer
 
-    public func start() { timer.start(at: clock()); update() }
+    public func start() {
+        let isNew = timer.isUntouched && timer.phase == .focus
+        timer.start(at: clock())
+        update()
+        if isNew, !isPlaying, !sounds.levels.isEmpty { offersSounds = true }
+    }
+
     public func pause() { timer.pause(at: clock()); update() }
-    public func skip() { timer.skip(at: clock()); update() }
+    public func skip() { endRound(); timer.skip(at: clock()); update() }
     public func add(minutes: Int) { timer.add(TimeInterval(minutes * 60), at: clock()); update() }
 
     /// Starts a round for a to-do, also during a break.
@@ -69,11 +75,17 @@ public final class FocusModel: ObservableObject {
         start()
     }
 
+    private func endRound() {
+        playsForThisRound = false
+        offersSounds = false
+    }
+
     func tick() {
         let today = Day.string(clock())
         if let ended = timer.finishIfOver(at: clock(), today: today) {
             defaults.set(timer.rounds(on: today), forKey: "focusRounds")
             defaults.set(today, forKey: "focusDay")
+            endRound()
             update()
             if ended == .focus, let todo { roundFinished(todo) }
             phaseEnded(ended)
@@ -89,6 +101,7 @@ public final class FocusModel: ObservableObject {
 
     private func update() {
         showTime()
+        if !isWorking { offersSounds = false }
         if timer.isRunning, ticking == nil {
             let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
@@ -106,18 +119,26 @@ public final class FocusModel: ObservableObject {
 
     // MARK: Sounds
 
-    /// Plays without the timer. The timer brings the sounds along again from now on.
+    /// Plays without the timer, until it is stopped by hand.
     public func play() {
         guard !sounds.levels.isEmpty else { return }
         playsOnItsOwn = true
-        change { $0.followsTimer = true }
+        offersSounds = false
         mix()
     }
 
-    /// Whoever stops them while working wants to work in silence, also in the rounds to come.
+    /// The answer to the offer.
+    public func playForThisRound() {
+        playsForThisRound = true
+        offersSounds = false
+        mix()
+    }
+
+    public func dismissOffer() { offersSounds = false }
+
     public func stop() {
         playsOnItsOwn = false
-        if isWorking { change { $0.followsTimer = false } }
+        playsForThisRound = false
         mix()
     }
 
@@ -144,6 +165,7 @@ public final class FocusModel: ObservableObject {
         change(adjustment)
         if sounds.levels.isEmpty {
             playsOnItsOwn = false
+            playsForThisRound = false
         } else if sounds.level(sound) > 0, !isPlaying {
             play()
         }

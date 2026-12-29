@@ -33,7 +33,8 @@ public final class DrawerState: ObservableObject {
 
 @MainActor
 public final class DrawerController {
-    static let animation = 0.22
+    /// Closing is quicker than opening: nobody waits for it.
+    static let closing = 0.24
     /// How long the closed drawer stays ready before its views and pictures are released.
     static let keepReady = 10.0
 
@@ -192,7 +193,7 @@ public final class DrawerController {
         panel.ignoresMouseEvents = true
         let hide = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
         hiding = hide
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.animation, execute: hide)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.closing, execute: hide)
         unloadLater()
     }
 
@@ -228,12 +229,12 @@ public final class DrawerController {
     private func slide(opening: Bool) {
         guard let layer = host?.layer else { return }
         layer.removeAnimation(forKey: "slide")
-        let hidden = panel.frame.height
+        let hidden = panel.frame.height, curve = DS.Motion.curve
         let slide = CABasicAnimation(keyPath: "transform.translation.y")
         slide.fromValue = opening ? hidden : 0
         slide.toValue = opening ? 0 : hidden
-        slide.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Self.animation
-        slide.timingFunction = CAMediaTimingFunction(name: opening ? .easeOut : .easeIn)
+        slide.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : opening ? DS.Motion.drop : Self.closing
+        slide.timingFunction = opening ? CAMediaTimingFunction(controlPoints: Float(curve.x1), Float(curve.y1), Float(curve.x2), Float(curve.y2)) : CAMediaTimingFunction(name: .easeIn)
         // Once closed it stays out of sight until the panel is taken off screen.
         slide.fillMode = .forwards
         slide.isRemovedOnCompletion = opening

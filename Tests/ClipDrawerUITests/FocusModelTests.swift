@@ -25,14 +25,21 @@ final class FocusModelTests: XCTestCase {
         return model
     }
 
-    func testSoundsPlayOnlyWhileWorking() {
+    func testARoundBeginsInSilenceAndOffersSoundsThatEndWithIt() {
         let model = makeModel()
         var ended: [FocusTimer.Phase] = []
         model.phaseEnded = { ended.append($0) }
+        XCTAssertFalse(model.offersSounds)
+        model.start()
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertTrue(model.offersSounds)
+        model.playForThisRound()
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertFalse(model.offersSounds)
+        model.pause()
         XCTAssertFalse(model.isPlaying)
         model.start()
-        XCTAssertTrue(model.isPlaying)
-        XCTAssertTrue(model.playsWithTimer)
+        XCTAssertTrue(model.isPlaying, "they go on with the round")
 
         let first = UUID()
         var rounds: [UUID] = []
@@ -50,9 +57,13 @@ final class FocusModelTests: XCTestCase {
         model.start(for: todo)
         XCTAssertEqual(model.todo, todo)
         XCTAssertEqual(model.timer.phase, .focus)
-        XCTAssertTrue(model.isPlaying)
+        XCTAssertFalse(model.isPlaying, "every round begins in silence")
+        XCTAssertTrue(model.offersSounds)
+        model.dismissOffer()
         model.pause()
-        XCTAssertFalse(model.isPlaying)
+        model.start()
+        XCTAssertFalse(model.offersSounds, "a round that goes on does not ask again")
+        model.pause()
     }
 
     func testSoundsStartedByHandAreStoppedByHand() {
@@ -62,6 +73,7 @@ final class FocusModelTests: XCTestCase {
         XCTAssertTrue(model.isPlaying)
         XCTAssertFalse(model.timer.isRunning)
         model.start()
+        XCTAssertFalse(model.offersSounds, "there is something to be heard already")
         now += 1500
         model.tick()
         XCTAssertEqual(model.timer.phase, .shortBreak)
@@ -70,18 +82,10 @@ final class FocusModelTests: XCTestCase {
         XCTAssertFalse(model.isPlaying)
         model.skip()
         model.start()
-        XCTAssertTrue(model.isPlaying, "stopping them outside of the work does not silence the next round")
-        model.stop()
         XCTAssertFalse(model.isPlaying)
-        model.pause()
-        model.start()
-        XCTAssertFalse(model.isPlaying, "stopping them during the work does")
-        model.pause()
-        model.play()
-        model.stop()
-        model.start()
-        XCTAssertTrue(model.isPlaying, "until they are played again")
-        model.pause()
+        XCTAssertTrue(model.offersSounds)
+        model.skip()
+        XCTAssertFalse(model.offersSounds, "the round it was for is over")
     }
 
     func testTurningASoundUpPlaysIt() {

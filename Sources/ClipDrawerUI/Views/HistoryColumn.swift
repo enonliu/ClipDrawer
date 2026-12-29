@@ -8,6 +8,7 @@ struct HistoryColumn: View {
     @State private var query = ""
     @State private var isSearching = false
     @State private var category: ClipCategory?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var items: [ClipItem] { model.history(matching: query, in: category) }
 
@@ -37,18 +38,19 @@ struct HistoryColumn: View {
             }
             .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
             if !isWide {
-                CategoryBar(category: $category).padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
+                CategoryBar(category: $category).padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.s)
             }
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(items) { HistoryRow(model: model, item: $0, now: now).separated(isLast: $0.id == items.last?.id, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) }
+                        SeparatedRows(items: items, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) { HistoryRow(model: model, item: $0, now: now) }
                         if items.isEmpty {
                             EmptyHint(text: model.history.isEmpty ? L("复制过的内容会出现在这里", "What you copy shows up here")
                                 : query.isEmpty ? L("还没有这一类内容", "Nothing of this kind yet") : L("没有找到", "Nothing found"))
                         }
                     }
-                    .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
+                    .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
+                    .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: category)
                 }
                 .scrollIndicators(.never)
                 .fadesOut()
@@ -73,13 +75,13 @@ private struct CategoryBar: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             chips
-            ScrollView(.horizontal) { chips }.scrollIndicators(.never)
+            ScrollView(.horizontal) { chips }.scrollIndicators(.never).fadesOutSideways()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var chips: some View {
-        HStack(spacing: 1) {
+        ChoiceRow(chosen: category) {
             chip(L("全部", "All"), L("显示全部", "Show everything"), isOn: category == nil) { category = nil }
             ForEach(ClipCategory.allCases, id: \.self) { kind in
                 // A second click shows everything again.
@@ -140,7 +142,7 @@ private struct HistoryRow: View {
                 preview
                 VStack(alignment: .leading, spacing: DS.Space.line) {
                     Text(title).font(DS.Typeface.entry).lineLimit(2)
-                    Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1)
+                    Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if model.isFavorite(item) {
@@ -151,25 +153,20 @@ private struct HistoryRow: View {
                 }
             }
             .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
-            .overlay(alignment: .trailing) {
-                if hovering {
-                    ActionCluster {
-                        if item.kind == .text {
-                            IconButton("pencil", help: L("编辑", "Edit")) { model.edit(item) }
-                            IconButton("checkmark.circle", help: L("转为待办", "Make a To-Do")) { animate { model.addTodo(from: item) } }
-                        }
-                        if model.imageURL(item) != nil {
-                            IconButton("pencil.tip.crop.circle", help: L("标注", "Annotate")) { model.annotate(item) }
-                        }
-                        IconButton("trash", help: L("删除", "Delete")) { animate { model.delete(item) } }
-                        if model.canFavorite(item) {
-                            let isStarred = model.isFavorite(item)
-                            IconButton(isStarred ? "star.fill" : "star",
-                                       help: isStarred ? L("取消收藏", "Remove from Favorites") : L("收藏", "Add to Favorites"),
-                                       tint: DS.Palette.amber) { toggleFavorite() }
-                        }
-                    }
-                    .padding(.trailing, DS.Space.s)
+            .rowActions(isShown: hovering, trailing: DS.Space.rowInset) {
+                if item.kind == .text {
+                    IconButton("pencil", help: L("编辑", "Edit")) { model.edit(item) }
+                    IconButton("checkmark.circle", help: L("转为待办", "Make a To-Do")) { animate { model.addTodo(from: item) } }
+                }
+                if model.imageURL(item) != nil {
+                    IconButton("pencil.tip.crop.circle", help: L("标注", "Annotate")) { model.annotate(item) }
+                }
+                IconButton("trash", help: L("删除", "Delete")) { animate { model.delete(item) } }
+                if model.canFavorite(item) {
+                    let isStarred = model.isFavorite(item)
+                    IconButton(isStarred ? "star.fill" : "star",
+                               help: isStarred ? L("取消收藏", "Remove from Favorites") : L("收藏", "Add to Favorites"),
+                               tint: DS.Palette.amber) { toggleFavorite() }
                 }
             }
         }
@@ -191,7 +188,7 @@ private struct HistoryRow: View {
     }
 
     private func animate(_ action: () -> Void) {
-        withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), action)
+        withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), action)
     }
 
     private func toggleFavorite() { animate { model.toggleFavorite(item) } }
@@ -199,7 +196,7 @@ private struct HistoryRow: View {
     /// What the entry looks like, where words do not tell.
     @ViewBuilder private var preview: some View {
         if let picture = model.imageURL(item) {
-            let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
             Thumbnail(url: picture, size: DS.Size.picture)
                 .frame(width: DS.Size.picture.width, height: DS.Size.picture.height)
                 .background(DS.Palette.field).clipShape(shape).overlay(shape.strokeBorder(DS.Palette.line))

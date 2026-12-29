@@ -201,6 +201,18 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(model.focus.timer.phase, .focus)
     }
 
+    func testSoundsAreOfferedWhenARoundBegins() throws {
+        let offer = "播放右边选好的声音，这一轮结束时停"
+        XCTAssertFalse(hasButton(offer))
+        click(try button("开始计时"))
+        XCTAssertFalse(model.focus.isPlaying)
+        wait(0.3)
+        click(try button(offer))
+        XCTAssertTrue(model.focus.isPlaying)
+        wait(0.4)
+        XCTAssertFalse(hasButton(offer))
+    }
+
     func testTheControlsStandInTheMiddleOfTheDrawer() throws {
         let less = try button("减 5 分钟"), skip = try button("跳到休息")
         XCTAssertEqual((less.x + skip.x) / 2, size.width / 2, accuracy: 1)
@@ -209,7 +221,7 @@ final class PageTests: XCTestCase {
     func testASoundIsSwitchedByAClickAndTurnedByADrag() throws {
         // The upper left tile of the pane on the right.
         let side = (size.width - 2 * DS.Space.margin - 2 * DS.Space.gap - (size.width - 2 * DS.Space.margin) * 0.29) / 2
-        let left = size.width - DS.Space.margin - side + DS.Space.l, width = (side - 2 * DS.Space.l - 20) / 3
+        let left = size.width - DS.Space.margin - side + DS.Space.l, width = (side - 2 * DS.Space.l - 16) / 3
         let y = DS.Space.margin + DS.Size.header + 28 + DS.Space.m + 40
         XCTAssertEqual(model.focus.sounds.level(.rain), 0.35)
         click(CGPoint(x: left + 30, y: y))
@@ -229,7 +241,6 @@ final class PageTests: XCTestCase {
         XCTAssertFalse(model.focus.timer.isRunning)
         click(try button("停止声音"))
         XCTAssertFalse(model.focus.isPlaying)
-        XCTAssertTrue(model.focus.sounds.followsTimer)
 
         model.focus.set(.fire, to: 0.5)
         wait(0.3)
