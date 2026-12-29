@@ -5,7 +5,7 @@
 
 ![The open drawer with clipboard history, favorites, to-dos and notes from left to right](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/drawer-en.webp)
 
-Scroll down at the top edge of the screen, or click the menu bar icon, to open the drawer. Click anywhere else to close it. On a MacBook with a notch or Dynamic Island, resting the pointer there opens it too.
+Scroll down at the top edge of the screen, or click the menu bar icon, to open the drawer. Click anywhere else, press Esc or swipe up to close it. On a MacBook with a notch or Dynamic Island, resting the pointer there opens it too.
 
 Requires a Mac with Apple silicon and macOS 15 or later. Available in English and Simplified Chinese.
 

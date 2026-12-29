@@ -166,6 +166,58 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual([cancelled, closed], [1, 1])
     }
 
+    /// With the canvas or the settings in front, the drawer opens over a window of the same app.
+    func testTheDrawerClosesOverTheCanvas() throws {
+        let model = try makeModel(), captures = CaptureController(model: model), controller = DrawerController(model: model)
+        captures.start()
+        captures.openCanvas()
+        defer { controller.close(); captures.closeBoard() }
+        let canvas = try XCTUnwrap(NSApp.windows.first { $0 is BoardWindow && $0.isVisible }), screen = try XCTUnwrap(NSScreen.main)
+        func press(_ type: NSEvent.EventType, in window: NSWindow) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: 300, y: 100), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        controller.open(on: screen)
+        XCTAssertFalse(controller.takes(press(.leftMouseDown, in: controller.panel)))
+        XCTAssertFalse(controller.takes(key("a", code: 0, in: canvas)))
+        XCTAssertTrue(controller.state.isOpen)
+        XCTAssertTrue(controller.takes(key("\u{1b}", code: 53, in: canvas)))
+        XCTAssertFalse(controller.state.isOpen)
+        XCTAssertFalse(controller.takes(key("\u{1b}", code: 53, in: canvas)), "Escape belongs to the canvas again")
+        controller.open(on: screen)
+        XCTAssertTrue(controller.takes(press(.leftMouseDown, in: canvas)))
+        XCTAssertFalse(controller.state.isOpen)
+        controller.open(on: screen)
+        controller.panel.sendEvent(key("\u{1b}", code: 53, in: controller.panel))
+        XCTAssertFalse(controller.state.isOpen)
+        XCTAssertTrue(canvas.isVisible)
+        XCTAssertNotNil(captures.openedBoard)
+        if NSApp.isActive { XCTAssertTrue(canvas.isKeyWindow, "it goes on where it was") }
+    }
+
+    func testEscapeOnlyEndsTypingInItsOwnWindow() {
+        let id = UUID()
+        var cancelled = 0
+        InlineEditing.begin(id) { cancelled += 1 }
+        XCTAssertFalse(InlineEditing.cancel(onCanvas: true))
+        XCTAssertEqual(cancelled, 0)
+        XCTAssertTrue(InlineEditing.cancel())
+        XCTAssertEqual(cancelled, 1)
+    }
+
+    func testASwipeUpClosesOnlyWhenItGoesFarEnough() {
+        var swipe = UpwardSwipe()
+        XCTAssertFalse(swipe.take(up: 25, sideways: 2, began: true, isWheel: false))
+        XCTAssertTrue(swipe.take(up: 25, sideways: 2, began: false, isWheel: false))
+        XCTAssertFalse(swipe.take(up: 25, sideways: 0, began: true, isWheel: false))
+        XCTAssertFalse(swipe.take(up: 25, sideways: 0, began: true, isWheel: false), "a new one starts from nothing")
+        XCTAssertFalse(swipe.take(up: -5, sideways: 0, began: false, isWheel: false))
+        XCTAssertFalse(swipe.take(up: 25, sideways: 0, began: false, isWheel: false), "it had turned back")
+        XCTAssertFalse(swipe.take(up: 50, sideways: 80, began: true, isWheel: false), "turns the page")
+        XCTAssertTrue(swipe.take(up: 1, sideways: 0, began: false, isWheel: true))
+        XCTAssertFalse(swipe.take(up: -1, sideways: 0, began: false, isWheel: true))
+    }
+
     private func textView(in view: NSView) -> NSTextView? {
         (view as? NSTextView) ?? view.subviews.lazy.compactMap { self.textView(in: $0) }.first
     }

@@ -81,7 +81,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         guard event.type == .keyDown, (firstResponder as? NSTextInputClient)?.hasMarkedText() != true else { return super.sendEvent(event) }
         let key = Int(event.keyCode), flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         if key == kVK_Escape {
-            if !InlineEditing.cancel() { _ = board.letGo() }
+            if !InlineEditing.cancel(onCanvas: true) { _ = board.letGo() }
             return
         }
         if board.annotation.typing == nil, flags.isSubset(of: .shift) {

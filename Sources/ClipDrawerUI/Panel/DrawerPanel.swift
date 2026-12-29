@@ -4,18 +4,20 @@ import AppKit
 @MainActor
 enum InlineEditing {
     /// The last one to begin is the first one to end.
-    private static var open: [(id: UUID, cancel: () -> Void)] = []
+    private static var open: [(id: UUID, isOnCanvas: Bool, cancel: () -> Void)] = []
 
     static func begin(_ id: UUID, cancel: @escaping () -> Void) {
         end(id)
-        open.append((id, cancel))
+        open.append((id, NSApp.keyWindow is BoardWindow, cancel))
     }
 
     /// `id` keeps a field that closes late from ending the edit of the next one.
     static func end(_ id: UUID) { open.removeAll { $0.id == id } }
 
-    static func cancel() -> Bool {
-        guard let edit = open.popLast() else { return false }
+    /// Escape in the drawer leaves a text on the canvas alone, and the other way round.
+    static func cancel(onCanvas: Bool = false) -> Bool {
+        guard let index = open.lastIndex(where: { $0.isOnCanvas == onCanvas }) else { return false }
+        let edit = open.remove(at: index)
         edit.cancel()
         return true
     }
@@ -53,6 +55,28 @@ struct SidewaysSwipe {
         guard abs(moved.width) > Self.distance, abs(moved.width) > 2 * abs(moved.height) else { return nil }
         hasTurned = true
         return moved.width < 0 ? 1 : -1
+    }
+}
+
+/// Tells a swipe up, which closes the drawer, from scrolling a list.
+struct UpwardSwipe {
+    static let distance: CGFloat = 40
+
+    private var moved: CGFloat = 0
+
+    mutating func reset() { moved = 0 }
+
+    /// `up` is how far the fingers moved up, whichever way "natural scrolling" is set. Returns true once it is far enough.
+    mutating func take(up: CGFloat, sideways: CGFloat, began: Bool, isWheel: Bool) -> Bool {
+        if began { moved = 0 }
+        guard abs(up) > abs(sideways) else { return false }
+        if up <= 0 { moved = 0; return false }
+        // A wheel turns in single steps.
+        if isWheel { return true }
+        moved += up
+        guard moved >= Self.distance else { return false }
+        moved = 0
+        return true
     }
 }
 
@@ -138,6 +162,14 @@ class DrawerPanel: NSPanel {
     }
 
     private func isField(at point: NSPoint) -> Bool { views(at: point).contains { $0 is NSTextField || $0 is NSText } }
+
+    /// Whether a list there has more to show than fits.
+    func scrollsUpAndDown(at point: NSPoint) -> Bool {
+        views(at: point).contains { view in
+            guard let scroll = view as? NSScrollView, let content = scroll.documentView else { return false }
+            return content.frame.height > scroll.contentView.bounds.height + 1
+        }
+    }
 
     private func scrollsSideways(at point: NSPoint) -> Bool {
         views(at: point).contains { view in

@@ -5,7 +5,7 @@
 
 ![打开的 ClipDrawer 面板，从左到右是剪贴板历史、收藏、待办和笔记](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/drawer.webp)
 
-在屏幕顶端向下滚动，或点菜单栏图标，即可打开面板，点面板以外的地方就会收起。在带刘海或灵动岛的 MacBook 上，把鼠标停在那里也能打开。
+在屏幕顶端向下滚动，或点菜单栏图标，即可打开面板，点面板以外的地方、按 Esc 或向上滑动就会收起。在带刘海或灵动岛的 MacBook 上，把鼠标停在那里也能打开。
 
 需要 Apple 芯片的 Mac 和 macOS 15 或更新版本，支持简体中文和英文。
 
