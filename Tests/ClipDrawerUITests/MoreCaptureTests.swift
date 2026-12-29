@@ -152,6 +152,8 @@ final class MoreCaptureTests: XCTestCase {
         XCTAssertEqual(model.recentPictures.map(\.kind), [.image])
         controller.openCanvas()
         XCTAssertEqual(controller.openedBoard?.pieces.count, 0)
+        XCTAssertEqual(NSApp.activationPolicy(), .regular, "in the Dock, so that it can be found again")
+        XCTAssertTrue(controller.mayLoseCanvas(), "nothing on it yet")
         var closed = 0
         model.closeDrawer = { closed += 1 }
         model.combine(model.recentPictures[0])

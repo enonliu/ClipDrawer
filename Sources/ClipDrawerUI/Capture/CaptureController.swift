@@ -288,6 +288,18 @@ final class CaptureController {
         addToBoard(png, scale: earlier.scale, marks: earlier.marks)
     }
 
+    /// Before the app quits. Returns false to stay.
+    func mayLoseCanvas() -> Bool {
+        guard let board, board.isUnsaved else { return true }
+        board.show()
+        let alert = NSAlert()
+        alert.messageText = L("退出并丢掉这张拼图？", "Quit and lose this canvas?")
+        alert.informativeText = L("它还没有复制或保存，退出后就找不回来了。", "It has not been copied or saved, and cannot be brought back.")
+        alert.addButton(withTitle: L("继续编辑", "Keep Editing"))
+        alert.addButton(withTitle: L("退出", "Quit"))
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     /// The canvas on screen, if there is one.
     var openedBoard: Board? { board?.board }
     /// Without asking, for tests.

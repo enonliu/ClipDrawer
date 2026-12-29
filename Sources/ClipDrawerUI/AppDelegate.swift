@@ -65,8 +65,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     /// Opening the app again is the way in when the menu bar icon is hidden.
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // With a canvas there is an icon in the Dock, which leads to it.
+        if capture?.openedBoard != nil { capture.openCanvas(); return false }
         showSettings()
         return false
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        capture?.mayLoseCanvas() == false ? .terminateCancel : .terminateNow
     }
 
     public func applicationWillTerminate(_ notification: Notification) { model?.drawerWillClose() }
@@ -131,7 +137,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             shot.keyEquivalentModifierMask = shortcut.flags
         }
         menu.addItem(withTitle: L("3 秒后截图", "Take Screenshot in 3 Seconds"), action: #selector(takeScreenshotLater), keyEquivalent: "").target = self
-        menu.addItem(withTitle: L("拼图", "Canvas"), action: #selector(openCanvas), keyEquivalent: "").target = self
+        menu.addItem(withTitle: capture.openedBoard == nil ? L("拼图", "Canvas") : L("回到拼图", "Back to the Canvas"), action: #selector(openCanvas), keyEquivalent: "").target = self
         if capture.canReopen {
             menu.addItem(withTitle: L("继续修改上一张截图", "Edit the Last Screenshot"), action: #selector(reopenScreenshot), keyEquivalent: "").target = self
         }

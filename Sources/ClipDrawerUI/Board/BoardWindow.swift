@@ -9,6 +9,8 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     private let model: AppModel
     private let savePicture: (Data) -> Bool
     private let closed: () -> Void
+    /// ClipDrawer is not in the Dock, so a window behind others could only be found by chance. While there is a canvas, it is.
+    private let usualPolicy = NSApp.activationPolicy()
 
     init(model: AppModel, capture: @escaping () -> Void, save: @escaping (Data) -> Bool, closed: @escaping () -> Void) {
         self.model = model
@@ -29,10 +31,17 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
             capture: capture, paste: { [weak self] in self?.paste() }, save: { [weak self] in self?.save() }, finish: { [weak self] in self?.finish() })))
         host.sizingOptions = []
         contentView = host
+        // To where it is asked for, not away to where it was.
+        collectionBehavior.insert(.moveToActiveSpace)
         center()
     }
 
+    /// Something that was neither copied nor saved.
+    var isUnsaved: Bool { board.hasChanges && !board.pieces.isEmpty }
+
     func show() {
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        if isMiniaturized { deminiaturize(nil) }
         NSApp.activate()
         makeKeyAndOrderFront(nil)
     }
@@ -96,7 +105,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard board.hasChanges, !board.pieces.isEmpty else { return true }
+        guard isUnsaved else { return true }
         let alert = NSAlert()
         alert.messageText = L("关闭这张拼图？", "Close this canvas?")
         alert.informativeText = L("它还没有复制或保存，关闭后就找不回来了。", "It has not been copied or saved, and cannot be brought back.")
@@ -111,6 +120,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         DispatchQueue.main.async { [self] in
             contentView = nil
             closed()
+            NSApp.setActivationPolicy(usualPolicy)
             Task { await Thumbnails.shared.clear() }
             FreedMemory.returnSoon()
         }
