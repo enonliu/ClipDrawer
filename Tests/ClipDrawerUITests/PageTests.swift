@@ -71,6 +71,9 @@ final class PageTests: XCTestCase {
         return CGPoint(x: frame.midX, y: size.height - frame.midY)
     }
 
+    /// For what should be gone: `button` itself reports a failure then.
+    private func hasButton(_ name: String) -> Bool { anchors(in: panel.contentView!).contains { $0.text == name } }
+
     /// Every pane has to take its own clicks, whatever lies beside it.
     func testEveryPaneOfTheClipboardPageTakesClicks() throws {
         model.record(ClipPayload(text: "one"))
@@ -118,7 +121,7 @@ final class PageTests: XCTestCase {
                 click(try button("搜索历史"))
                 let editor = try XCTUnwrap(fieldEditor, "the field takes the keyboard")
                 if !typed.isEmpty { editor.insertText(typed, replacementRange: editor.selectedRange()); wait(0.3) }
-                XCTAssertThrowsError(try button("搜索历史"))
+                XCTAssertFalse(hasButton("搜索历史"))
                 click(aside)
                 XCTAssertNoThrow(try button("搜索历史"), "\(aside) \(typed)")
                 XCTAssertNil(fieldEditor)
@@ -129,7 +132,7 @@ final class PageTests: XCTestCase {
         let search = try button("搜索历史")
         click(search)
         click(CGPoint(x: search.x - 60, y: search.y))
-        XCTAssertThrowsError(try button("搜索历史"))
+        XCTAssertFalse(hasButton("搜索历史"))
         press(53, "\u{1b}")
         XCTAssertNoThrow(try button("搜索历史"))
         XCTAssertEqual(closed, 0, "the drawer stays open")
