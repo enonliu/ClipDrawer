@@ -93,8 +93,10 @@ final class RegressionTests: XCTestCase {
     func testDraggingFavoritesAndTodosDown() throws {
         let model = try makeModel()
         for text in ["c", "b", "a"] { model.record(ClipPayload(text: text)) }
-        for item in model.history { model.toggleFavorite(item) }
+        // The newest favorite comes first.
+        for item in model.history.reversed() { model.toggleFavorite(item) }
         XCTAssertEqual(model.favorites.map(\.text), ["a", "b", "c"])
+        XCTAssertEqual(try makeModel().favorites.map(\.text), ["a", "b", "c"])
         model.moveFavorite(model.favorites[0].id, onto: model.favorites[2].id)
         XCTAssertEqual(model.favorites.map(\.text), ["b", "c", "a"])
 

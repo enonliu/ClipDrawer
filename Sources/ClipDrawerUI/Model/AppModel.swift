@@ -397,7 +397,8 @@ public final class AppModel: ObservableObject {
             return
         }
         attempt(L("收藏", "add it to Favorites")) {
-            let order = Ordering.position(before: nil, in: favorites, moving: nil)
+            // The newest comes first, as in the history.
+            let order = Ordering.position(before: favorites.first?.id, in: favorites, moving: nil)
             var blobs: [String: Data] = [:]
             var favorite = Favorite(kind: .text, text: historyStore.text(of: item), order: order, fingerprint: item.fingerprint)
             if let url = imageURL(item) {
@@ -414,7 +415,7 @@ public final class AppModel: ObservableObject {
                 blobs["html"] = historyStore.data(item.id, ext: "html")
             }
             try folder.favorites.write(favorite, blobs: blobs)
-            changed { favorites.append(favorite) }
+            changed { favorites.insert(favorite, at: 0) }
             offerUndo(L("已收藏", "Added to Favorites")) { [weak self] in self?.remove(favorite) }
         }
     }

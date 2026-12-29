@@ -4,7 +4,10 @@ import SwiftUI
 /// Narrows the favorites, texts and images alike, down to those with one tag.
 struct TagBar: View {
     @ObservedObject var model: AppModel
-    @Binding var selection: UUID?
+    /// What the numbers count.
+    let listed: [Favorite]
+    let tags: [UUID: [FavoriteTag]]
+    @Binding var selection: TagFilter
     @State private var managing: FavoriteTag?
 
     var body: some View {
@@ -18,25 +21,46 @@ struct TagBar: View {
 
     private var chips: some View {
         HStack(spacing: 1) {
-            chip(L("全部", "All"), L("显示全部收藏", "Show all favorites"),
-                 isOn: !model.tags.contains { $0.id == selection }) { selection = nil }
+            FilterChip(title: L("全部标签", "All Tags"), label: L("不按标签筛选", "Do not filter by tag"), isOn: selection == .all) { selection = .all }
             ForEach(model.tags) { tag in
                 // A second click shows everything again.
-                chip(tag.name, L("只看标签“\(tag.name)”", "Show only the tag “\(tag.name)”"),
-                     isOn: selection == tag.id) { selection = selection == tag.id ? nil : tag.id }
+                FilterChip(title: tag.name, count: listed.filter { favorite in tags[favorite.id]?.contains { $0.id == tag.id } == true }.count,
+                           label: L("只看标签“\(tag.name)”", "Show only the tag “\(tag.name)”"), isOn: selection == .tag(tag.id)) { toggle(.tag(tag.id)) }
                     .contextMenu {
                         Button(L("重命名标签…", "Rename Tag…")) { managing = tag }
                         Button(L("删除标签", "Delete Tag"), role: .destructive) { model.delete(tag) }
                     }
             }
+            if untagged > 0 || selection == .untagged {
+                FilterChip(title: L("未加标签", "Untagged"), count: untagged, label: L("只看未加标签的", "Show only those without tags"),
+                           isOn: selection == .untagged) { toggle(.untagged) }
+            }
         }
         .fixedSize()
     }
 
-    private func chip(_ title: String, _ label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { PillLabel(isSelected: isOn) { Text(title) } }
-            .buttonStyle(.plain).focusable(false)
-            .accessibilityLabel(label).accessibilityAddTraits(isOn ? .isSelected : [])
+    private var untagged: Int { listed.filter { tags[$0.id] == nil }.count }
+
+    private func toggle(_ filter: TagFilter) { selection = selection == filter ? .all : filter }
+}
+
+/// One choice of what to list, with the number of entries it leaves.
+struct FilterChip: View {
+    let title: String
+    var count: Int?
+    let label: String
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            PillLabel(isSelected: isOn) {
+                Text(title)
+                if let count { Text(count, format: .number).font(DS.Typeface.caption.monospacedDigit()).opacity(0.7) }
+            }
+        }
+        .buttonStyle(.plain).focusable(false)
+        .accessibilityLabel(count.map { "\(label), \($0)" } ?? label).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -66,9 +90,9 @@ struct TagLine: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).font(.system(size: 11, weight: .medium)).lineLimit(1)
+        Text(text).font(DS.Typeface.caption).lineLimit(1)
             .foregroundStyle(DS.Palette.secondaryText)
-            .padding(.horizontal, 7).frame(height: 18)
+            .padding(.horizontal, DS.Space.s).frame(height: 20)
             .background(DS.Palette.field, in: Capsule())
     }
 }

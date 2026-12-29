@@ -13,14 +13,15 @@ struct EmptyHint: View {
 /// Loads a small version of an image file in the background.
 struct Thumbnail: View {
     let url: URL
-    /// The largest size it is shown at, in points. The picture is cropped to fill it.
+    /// The largest size it is shown at, in points. The picture is cropped to fill it, unless it `showsAll`.
     let size: CGSize
+    var showsAll = false
     @State private var image: CGImage?
 
     var body: some View {
         ZStack {
             if let image {
-                Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: .fill)
+                Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: showsAll ? .fit : .fill)
             } else {
                 Image(systemName: "photo").foregroundStyle(.tertiary)
             }

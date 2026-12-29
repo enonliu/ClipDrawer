@@ -5,8 +5,8 @@ import ClipDrawerUI
 import SwiftUI
 
 @MainActor
-func samplePNG(_ color: NSColor, _ label: String) -> Data {
-    let image = NSImage(size: NSSize(width: 320, height: 200), flipped: false) { rect in
+func samplePNG(_ color: NSColor, _ label: String, size: NSSize = NSSize(width: 320, height: 200)) -> Data {
+    let image = NSImage(size: size, flipped: false) { rect in
         NSGradient(starting: color, ending: .white)!.draw(in: rect, angle: 60)
         label.draw(at: NSPoint(x: 24, y: 80), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 34)])
         return true
@@ -146,7 +146,7 @@ func renderAll(in language: Language, to output: URL) throws {
     add(ClipPayload(text: L("会议改到周三下午三点，地点不变。\n请提前十分钟到场。", "The meeting is now on Wednesday at 3 pm, same place.\nPlease come ten minutes early.")), from: "com.apple.Notes", L("备忘录", "Notes"))
     if let reply = model.favorites.first(where: { $0.text?.hasPrefix(L("您好", "Hello")) == true }) { model.rename(reply, to: L("常用回复", "Usual reply")) }
     if let logo = model.favorites.first(where: { $0.kind == .image }) { model.rename(logo, to: L("店铺图", "Shop image")) }
-    for (name, places) in [(L("客服回复", "Support"), [0]), (L("开发资料", "Development"), [1]), (L("网店素材", "Shop"), [2, 3]), (L("常用", "Often used"), [0, 3])] {
+    for (name, places) in [(L("客服回复", "Support"), [3]), (L("开发资料", "Development"), [2]), (L("网店素材", "Shop"), [0, 1]), (L("常用", "Often used"), [3, 0])] {
         for place in places where model.favorites.indices.contains(place) { model.addTag(name, to: model.favorites[place]) }
     }
 
@@ -206,7 +206,8 @@ func renderAll(in language: Language, to output: URL) throws {
         try render((name == "todo" ? focusRoot : root).environment(\.showsHover, true), size: NSSize(width: 1512, height: 540), theme: .dark, tip: tip,
                    to: output.appendingPathComponent("tip-\(name).png"))
     }
-    for (name, favorite) in [("tags", model.favorites.first), ("tags-all", nil)] {
+    try renderManyFavorites(in: language, settings: settings, to: output)
+    for (name, favorite) in [("tags", model.favorites.last), ("tags-all", nil)] {
         try render(TagPreview.view(model, favorite: favorite), size: NSSize(width: 250, height: 190), theme: .dark,
                    to: output.appendingPathComponent("\(name).png"))
     }
@@ -262,6 +263,32 @@ func renderAll(in language: Language, to output: URL) throws {
     }
     try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 640), theme: .dark,
                to: output.appendingPathComponent("settings.png"))
+}
+
+/// Enough favorites to have to look for one, in a drawer as wide as a large screen and in a narrow one.
+@MainActor
+func renderManyFavorites(in language: Language, settings: AppSettings, to output: URL) throws {
+    let support = FileManager.default.temporaryDirectory.appendingPathComponent("snapshots-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: support) }
+    let model = try AppModel(settings: settings, supportDirectory: support, pasteboard: NSPasteboard(name: .init("clipdrawer.snapshots")))
+    let tags = [L("客服回复", "Support"), L("开发资料", "Development"), L("网店素材", "Shop")]
+    for number in 1...24 {
+        if number % 2 == 0 {
+            let wide = number % 4 == 0
+            model.record(ClipPayload(png: samplePNG([.systemTeal, .systemOrange, .systemPurple][number / 2 % 3], "\(number)",
+                                                   size: wide ? NSSize(width: 640, height: 200) : NSSize(width: 240, height: 320)),
+                                     width: wide ? 640 : 240, height: wide ? 200 : 320))
+        } else {
+            model.record(ClipPayload(text: L("第 \(number) 条：您好，资料已收到，我会在两个工作日内回复，如有急事请直接来电。", "No. \(number): Hello, thank you for the documents. I will reply within two working days.")))
+        }
+        model.toggleFavorite(model.history[0])
+        if number % 5 != 0 { model.addTag(tags[number % 3], to: model.favorites[0]) }
+    }
+    if let step = model.undoable { model.dismissUndo(step.id) }
+    let root = RootView(model: model, settings: settings, drawer: DrawerState(open: true))
+    for (name, width) in [("wide", 2240.0), ("narrow", 1280)] {
+        try render(root, size: NSSize(width: width, height: 540), theme: .dark, to: output.appendingPathComponent("favorites-\(name).png"))
+    }
 }
 
 @MainActor

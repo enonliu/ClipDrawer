@@ -72,9 +72,11 @@ extension View {
 
 extension View {
     /// Lets a list run out softly at its lower end instead of cutting an entry in two.
-    func fadesOut() -> some View {
+    /// `top` softens the upper end too, for a list that starts with as much room.
+    func fadesOut(top: CGFloat = 0) -> some View {
         mask {
             VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: top)
                 Color.black
                 LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 24)
             }

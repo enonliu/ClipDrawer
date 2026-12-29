@@ -79,7 +79,7 @@ public struct RootView: View {
     @ViewBuilder private func content(_ column: Column, width: CGFloat) -> some View {
         switch column {
         case .history: HistoryColumn(model: model, drawer: drawer, width: width)
-        case .favorites: FavoritesColumn(model: model, drawer: drawer)
+        case .favorites: FavoritesColumn(model: model, drawer: drawer, width: width)
         case .notes: NotesColumn(model: model, drawer: drawer)
         }
     }

@@ -1,68 +1,153 @@
 import ClipDrawerCore
 import SwiftUI
 
+/// Which favorites are listed, by their tags.
+enum TagFilter: Hashable {
+    case all, untagged
+    case tag(UUID)
+}
+
 struct FavoritesColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var drawer: DrawerState
+    let width: CGFloat
     @State private var query = ""
+    @State private var isSearching = false
+    /// Nil shows texts and images next to each other.
+    @State private var kind: Favorite.Kind?
+    @State private var chosenFilter = TagFilter.all
     @State private var renaming: UUID?
     /// The favorite whose tags are being chosen.
     @State private var tagging: UUID?
-    @State private var selectedTag: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Nil shows everything, also once the chosen tag has been deleted.
-    private var filter: FavoriteTag? { model.tags.first { $0.id == selectedTag } }
+    /// The choice of texts or images stands next to the title where there is room, and below it otherwise.
+    private var isWide: Bool { width >= 500 }
+    /// Texts and images each get the full height where both fit side by side.
+    private var isSideBySide: Bool { width >= 600 }
 
-    private func items(_ tags: [UUID: [FavoriteTag]]) -> [Favorite] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines), filter = filter
-        return model.favorites.filter { favorite in
-            if let filter, !filter.favorites.contains(favorite.id) { return false }
-            return q.isEmpty || favorite.name.localizedCaseInsensitiveContains(q)
-                || (favorite.text ?? "").localizedCaseInsensitiveContains(q)
-                || (tags[favorite.id] ?? []).contains { $0.name.localizedCaseInsensitiveContains(q) }
+    /// Shows everything once the chosen tag has been deleted, or everything has a tag.
+    private func filter(_ tags: [UUID: [FavoriteTag]]) -> TagFilter {
+        switch chosenFilter {
+        case .all: return .all
+        case .untagged: return !model.tags.isEmpty && model.favorites.contains { tags[$0.id] == nil } ? .untagged : .all
+        case .tag(let id): return model.tags.contains { $0.id == id } ? chosenFilter : .all
+        }
+    }
+
+    private func matches(_ favorite: Favorite, _ query: String, _ tags: [FavoriteTag]) -> Bool {
+        query.isEmpty || favorite.name.localizedCaseInsensitiveContains(query)
+            || (favorite.text ?? "").localizedCaseInsensitiveContains(query)
+            || tags.contains { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    private func matches(_ filter: TagFilter, _ tags: [FavoriteTag]) -> Bool {
+        switch filter {
+        case .all: return true
+        case .untagged: return tags.isEmpty
+        case .tag(let id): return tags.contains { $0.id == id }
         }
     }
 
     var body: some View {
-        let tags = model.tagsByFavorite, items = items(tags)
+        let tags = model.tagsByFavorite, filter = filter(tags)
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let items = model.favorites.filter { matches(filter, tags[$0.id] ?? []) && matches($0, q, tags[$0.id] ?? []) }
         let texts = items.filter { $0.kind == .text }, images = items.filter { $0.kind == .image }
         VStack(spacing: 0) {
-            ColumnHeader(title: L("收藏", "Favorites"), count: model.favorites.count) {
-                ExpandingSearch(prompt: L("搜索收藏", "Search favorites"), text: $query)
+            ColumnHeader(title: L("收藏", "Favorites"), count: isWide ? nil : model.favorites.count) {
+                if isWide, !isSearching { kindBar.fixedSize() }
+                ExpandingSearch(prompt: L("搜索收藏", "Search favorites"), text: $query, isOpen: $isSearching)
                 TagManagerButton(model: model)
             }
             .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
+            if !isWide { kindBar.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, DS.Space.m) }
             if !model.tags.isEmpty {
-                TagBar(model: model, selection: $selectedTag).padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
+                TagBar(model: model, listed: model.favorites.filter { kind == nil || $0.kind == kind }, tags: tags,
+                       selection: Binding { filter } set: { chosenFilter = $0 })
+                    .padding(.horizontal, DS.Space.m)
             }
-            GeometryReader { geometry in
-                VStack(spacing: 0) {
-                    ScrollView {
-                        LazyVStack(spacing: 0) { ForEach(texts) { row($0, tags[$0.id] ?? []).separated(isLast: $0.id == texts.last?.id) } }
-                            .padding(.horizontal, DS.Space.m)
-                        if texts.isEmpty { hint(L("文字", "texts")) }
-                    }
-                    .fadesOut()
-                    .frame(height: geometry.size.height * 0.5)
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: DS.Space.m, alignment: .top)], spacing: DS.Space.m) {
-                            ForEach(images) { tile($0, tags[$0.id] ?? []) }
-                        }
-                        .padding(.horizontal, DS.Space.pane).padding(.vertical, DS.Space.m)
-                        if images.isEmpty { hint(L("图片", "images")) }
-                    }
-                    .fadesOut()
-                }
+            lists(texts, images, tags, filter)
                 .scrollIndicators(.never)
-            }
+                .padding(.top, model.tags.isEmpty && isWide ? 0 : DS.Space.xs)
         }
-        .onChange(of: drawer.openings) { query = ""; renaming = nil; tagging = nil; selectedTag = nil }
+        .onChange(of: drawer.openings) {
+            query = ""
+            isSearching = false
+            kind = nil
+            chosenFilter = .all
+            renaming = nil
+            tagging = nil
+        }
     }
 
-    private func hint(_ kind: String) -> some View {
-        EmptyHint(text: query.isEmpty && filter != nil ? L("这个标签下还没有\(kind)", "No \(kind) with this tag yet")
-            : query.isEmpty ? L("在历史里点星标，\(kind)会放到这里", "Star \(kind) in the history to keep them here") : L("没有找到", "Nothing found"))
+    private var kindBar: some View {
+        HStack(spacing: 1) {
+            kindChip(L("全部", "All"), L("显示文字和图片", "Show texts and images"), nil)
+            kindChip(L("文字", "Text"), L("只看文字", "Show only text"), .text)
+            kindChip(L("图片", "Images"), L("只看图片", "Show only images"), .image)
+        }
+    }
+
+    private func kindChip(_ title: String, _ label: String, _ value: Favorite.Kind?) -> some View {
+        let count = model.favorites.filter { value == nil || $0.kind == value }.count
+        // A second click shows both again.
+        return FilterChip(title: title, count: count, label: label, isOn: kind == value) { kind = kind == value ? nil : value }
+    }
+
+    /// What there is none of takes no room.
+    @ViewBuilder private func lists(_ texts: [Favorite], _ images: [Favorite], _ tags: [UUID: [FavoriteTag]], _ filter: TagFilter) -> some View {
+        let showsTexts = kind != .image && !texts.isEmpty, showsImages = kind != .text && !images.isEmpty
+        if showsTexts && showsImages {
+            if isSideBySide {
+                HStack(alignment: .top, spacing: 0) {
+                    textList(texts, tags, filter)
+                    imageGrid(images, tags, filter)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    textList(texts, tags, filter)
+                    imageGrid(images, tags, filter)
+                }
+            }
+        } else if showsTexts {
+            textList(texts, tags, filter)
+        } else if showsImages {
+            imageGrid(images, tags, filter)
+        } else {
+            EmptyHint(text: emptyText(filter)).frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    private func emptyText(_ filter: TagFilter) -> String {
+        if !query.isEmpty { return L("没有找到", "Nothing found") }
+        if filter != .all { return L("这里还没有收藏", "No favorites here yet") }
+        return L("在历史里点星标，文字和图片会放到这里", "Star texts and images in the history to keep them here")
+    }
+
+    /// The tag that everything in the list has says nothing more on every entry.
+    private func shown(_ tags: [FavoriteTag]?, _ filter: TagFilter) -> [FavoriteTag] {
+        (tags ?? []).filter { filter != .tag($0.id) }
+    }
+
+    private func textList(_ texts: [Favorite], _ tags: [UUID: [FavoriteTag]], _ filter: TagFilter) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(texts) { row($0, shown(tags[$0.id], filter)).separated(isLast: $0.id == texts.last?.id) }
+            }
+            .padding(.horizontal, DS.Space.m).padding(.top, DS.Space.s).padding(.bottom, DS.Space.l)
+        }
+        .fadesOut(top: DS.Space.s)
+    }
+
+    private func imageGrid(_ images: [Favorite], _ tags: [UUID: [FavoriteTag]], _ filter: TagFilter) -> some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: DS.Space.m, alignment: .top)], spacing: DS.Space.l) {
+                ForEach(images) { tile($0, shown(tags[$0.id], filter)) }
+            }
+            .padding(.horizontal, DS.Space.pane).padding(.top, DS.Space.m).padding(.bottom, DS.Space.l)
+        }
+        .fadesOut(top: DS.Space.s)
     }
 
     private func actions(_ favorite: Favorite) -> some View {
@@ -76,11 +161,11 @@ struct FavoritesColumn: View {
 
     private func row(_ favorite: Favorite, _ tags: [FavoriteTag]) -> some View {
         HoverRow(minHeight: DS.Size.favoriteRow) { hovering in
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text((favorite.text ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").prefix(400))
-                    .font(DS.Typeface.entry).lineLimit(1)
+                    .font(DS.Typeface.entry).lineLimit(2)
                 if renaming == favorite.id {
-                    nameField(favorite).frame(maxWidth: 200)
+                    nameField(favorite).frame(maxWidth: 200).padding(.top, DS.Space.line)
                 } else if !favorite.name.isEmpty || !tags.isEmpty {
                     HStack(spacing: DS.Space.s) {
                         if !favorite.name.isEmpty {
@@ -88,9 +173,10 @@ struct FavoritesColumn: View {
                         }
                         if !tags.isEmpty { TagLine(tags: tags) }
                     }
+                    .padding(.top, tags.isEmpty ? DS.Space.line : DS.Space.tags)
                 }
             }
-            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.s)
+            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .trailing) {
                 if hovering && renaming != favorite.id { actions(favorite).padding(.trailing, 6) }
@@ -103,26 +189,40 @@ struct FavoritesColumn: View {
     private func tile(_ favorite: Favorite, _ tags: [FavoriteTag]) -> some View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.picture, style: .continuous)
         return HoverRow(minHeight: 0, radius: DS.Radius.picture) { hovering in
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 0) {
                 Color.clear
                     .aspectRatio(4 / 3, contentMode: .fit)
-                    .overlay { Thumbnail(url: model.imageURL(favorite), size: CGSize(width: 176, height: 132)) }
+                    .overlay { picture(favorite) }
                     .background(DS.Palette.field)
                     .clipShape(shape)
-                    .overlay(shape.strokeBorder(DS.Palette.line))
                     .overlay(alignment: .topTrailing) {
                         if hovering && renaming != favorite.id { actions(favorite).padding(5) }
                     }
                 if renaming == favorite.id {
-                    nameField(favorite)
+                    nameField(favorite).padding(.top, DS.Space.line)
                 } else if !favorite.name.isEmpty {
-                    Text(favorite.name).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1).padding(.bottom, tags.isEmpty ? 3 : 0)
+                    Text(favorite.name).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1)
+                        .padding(.top, DS.Space.line)
                 }
-                if !tags.isEmpty { TagLine(tags: tags).padding(.bottom, 3) }
+                if !tags.isEmpty { TagLine(tags: tags).padding(.top, DS.Space.tags) }
             }
+            .padding(.bottom, favorite.name.isEmpty && tags.isEmpty && renaming != favorite.id ? 0 : DS.Space.xs)
         }
         .transition(.scale(scale: 0.97).combined(with: .opacity))
         .modifier(FavoriteActions(model: model, tags: model.tags, favorite: favorite, renaming: $renaming, tagging: $tagging))
+    }
+
+    /// All of it, because the middle of a screenshot alone is hard to recognize.
+    @ViewBuilder private func picture(_ favorite: Favorite) -> some View {
+        let most = CGSize(width: 240, height: 180)
+        if let width = favorite.width, let height = favorite.height, width > 0, height > 0 {
+            let scale = min(most.width / CGFloat(width), most.height / CGFloat(height), 1)
+            let size = CGSize(width: CGFloat(width) * scale, height: CGFloat(height) * scale)
+            Thumbnail(url: model.imageURL(favorite), size: size, showsAll: true)
+                .frame(maxWidth: size.width, maxHeight: size.height)
+        } else {
+            Thumbnail(url: model.imageURL(favorite), size: most)
+        }
     }
 
     private func nameField(_ favorite: Favorite) -> some View {
