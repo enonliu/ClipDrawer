@@ -68,6 +68,8 @@ final class CanvasStore: ObservableObject {
     /// On disk, all together.
     private(set) var bytes = 0
     private var isRead = false
+    /// When each deleted one goes for good.
+    private var ends: [UUID: Task<Void, Never>] = [:]
     private let directory: URL
 
     init(directory: URL) { self.directory = directory }
@@ -166,10 +168,10 @@ final class CanvasStore: ObservableObject {
         canvases.removeAll { $0.id == id }
         removed.append(canvas)
         measure()
-        Task { [weak self] in
+        ends[id]?.cancel()
+        ends[id] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.undoTime))
-            // Not one that was brought back and deleted again since.
-            if let self, removed.contains(where: { $0.id == id && $0.savedAt == canvas.savedAt }) { forget(id) }
+            if !Task.isCancelled { self?.forget(id) }
         }
         return true
     }
@@ -179,6 +181,7 @@ final class CanvasStore: ObservableObject {
     func restore(_ id: UUID? = nil) -> SavedCanvas? {
         guard let canvas = id == nil ? removed.last : removed.first(where: { $0.id == id }), (try? FileManager.default.moveItem(at: bin(canvas.id), to: folder(canvas.id))) != nil else { return nil }
         removed.removeAll { $0.id == canvas.id }
+        ends.removeValue(forKey: canvas.id)?.cancel()
         canvases = (canvases + [canvas]).sorted { $0.beganAt > $1.beganAt }
         measure()
         return canvas
@@ -192,7 +195,10 @@ final class CanvasStore: ObservableObject {
 
     /// All of them, unless it says which.
     func forget(_ id: UUID? = nil) {
-        for canvas in removed where id == nil || canvas.id == id { try? FileManager.default.removeItem(at: bin(canvas.id)) }
+        for canvas in removed where id == nil || canvas.id == id {
+            try? FileManager.default.removeItem(at: bin(canvas.id))
+            ends.removeValue(forKey: canvas.id)?.cancel()
+        }
         removed.removeAll { id == nil || $0.id == id }
     }
 }

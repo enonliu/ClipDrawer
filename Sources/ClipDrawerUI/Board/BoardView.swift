@@ -96,7 +96,7 @@ private struct BoardToolbar: View {
                 .disabled(board.pieces.count < 2)
                 CaptureButton(symbol: "square.3.layers.3d.top.filled", help: L("移到最上层", "Bring to Front")) { board.bringForward() }
                     .disabled(!board.canBringForward)
-                CaptureButton(symbol: "trash", help: L("删除选中的（Delete）", "Remove the Selection (Delete)")) { board.remove() }
+                CaptureButton(symbol: "delete.left", help: L("删除选中的（Delete）", "Remove the Selection (Delete)")) { board.remove() }
                     .disabled(board.selected == nil && annotation.selected == nil)
                 CaptureButton(symbol: board.isWhite ? "square.fill" : "square.dashed",
                               help: board.isWhite ? L("白色背景，点一下改为透明", "White background. Click for a transparent one")

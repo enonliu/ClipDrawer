@@ -29,7 +29,7 @@ struct Thumbnail: View {
             }
         }
         .task(id: url) {
-            image = await Thumbnails.shared.load(url, filling: CGSize(width: size.width * 2, height: size.height * 2))
+            image = await Thumbnails.shared.load(url, filling: CGSize(width: size.width * 2, height: size.height * 2), showsAll: showsAll)
         }
         // A lazy list keeps the rows it has scrolled past.
         .onDisappear { image = nil }

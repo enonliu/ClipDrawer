@@ -13,11 +13,11 @@ actor Thumbnails {
     }()
 
     /// One picture at a time: while it is made smaller, a 4K picture takes over 30 MB.
-    func load(_ url: URL, filling size: CGSize) -> CGImage? {
-        let key = "\(Int(size.width))x\(Int(size.height)) \(url.path)" as NSString
+    func load(_ url: URL, filling size: CGSize, showsAll: Bool = false) -> CGImage? {
+        let key = "\(Int(size.width))x\(Int(size.height))\(showsAll ? " all" : "") \(url.path)" as NSString
         if let image = cache.object(forKey: key) { return image }
         // Scrolled past in the meantime.
-        guard !Task.isCancelled, let image = Images.thumbnail(url, filling: size) else { return nil }
+        guard !Task.isCancelled, let image = Images.thumbnail(url, filling: size, showsAll: showsAll) else { return nil }
         cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
     }

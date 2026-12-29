@@ -57,11 +57,13 @@ struct BoardShelf: View {
 
     var body: some View {
         let entries = entries
+        // Begun, but not on disk yet.
+        let isNew = !board.pieces.isEmpty && !canvases.canvases.contains { $0.id == board.id }
         GeometryReader { room in
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 NewCanvasButton(isEmpty: board.pieces.isEmpty) { actions.open(nil) }
                     .padding(.horizontal, DS.Space.m)
-                title(L("草稿", "Drafts"), count: entries.count { if case .removed = $0 { false } else { true } })
+                title(L("草稿", "Drafts"), count: canvases.canvases.count + (isNew ? 1 : 0))
                 drafts(entries)
                     .frame(height: min(CGFloat(entries.count) * (Self.row + DS.Space.xs) + 40, max(room.size.height * 0.38, 2 * (Self.row + DS.Space.xs))))
                 Rectangle().fill(DS.Palette.divider).frame(height: 1).padding(.horizontal, DS.Space.m)
@@ -243,7 +245,7 @@ private struct RemovedDraft: View {
             Text(L("已删除", "Deleted")).font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
             Spacer(minLength: 0)
             Button(action: restore) {
-                Label(L("撤销", "Undo"), systemImage: "arrow.uturn.backward").font(DS.Typeface.bodyStrong)
+                Label(L("撤销", "Undo"), systemImage: "arrow.uturn.backward").font(DS.Typeface.bodyStrong).lineLimit(1).fixedSize()
                     .padding(.horizontal, DS.Space.m).frame(height: 28)
                     .background(hovering ? DS.Palette.strongHover : DS.Palette.chip, in: Capsule()).contentShape(Capsule())
             }

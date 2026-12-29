@@ -288,6 +288,7 @@ final class MoreCaptureTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = try AppModel(settings: AppSettings(defaults: defaults), supportDirectory: support, pasteboard: NSPasteboard(name: .init(suite)))
         let png = try XCTUnwrap(Images.payload(from: try image(), dpi: 144)?.png)
+        model.settings.language = .chinese
         let window = BoardWindow(model: model, capture: {}, save: { _ in true }, closed: {}), board = window.board
         defer { window.close() }
         board.add(png)

@@ -162,13 +162,14 @@ enum Images {
         }
     }
 
-    /// The middle of a picture, just large enough to fill `size`, in pixels.
-    static func thumbnail(_ url: URL, filling size: CGSize) -> CGImage? {
+    /// The middle of a picture, just large enough to fill `size`, in pixels. Or all of it, to fit in there.
+    static func thumbnail(_ url: URL, filling size: CGSize, showsAll: Bool = false) -> CGImage? {
         autoreleasepool {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, options), let info = info(source) else { return nil }
             let turned = info.orientation > 4
             let width = CGFloat(turned ? info.height : info.width), height = CGFloat(turned ? info.width : info.height)
-            let scale = min(max(size.width / width, size.height / height), 1)
+            let across = size.width / width, down = size.height / height
+            let scale = min(showsAll ? min(across, down) : max(across, down), 1)
             guard let small = upright(source, maxPixels: Int((max(width, height) * scale).rounded(.up))) else { return nil }
             // What is cropped away, most of a long screenshot, is not kept.
             let shown = CGSize(width: min(size.width, CGFloat(small.width)), height: min(size.height, CGFloat(small.height)))

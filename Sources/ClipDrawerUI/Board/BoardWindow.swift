@@ -58,11 +58,15 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         let alert = NSAlert()
         alert.messageText = L("删除这张拼图？", "Delete this canvas?")
         alert.informativeText = BoardWindow.whatGoes(saved, isOnScreen: id == board.id, hasOthers: model.canvases.canvases.count > 1)
-        if let picture = NSImage(contentsOf: model.canvases.preview(saved)) { alert.icon = picture }
-        let delete = alert.addButton(withTitle: L("删除", "Delete"))
-        delete.hasDestructiveAction = true
-        // Not with Return, which people press without reading.
-        delete.keyEquivalent = ""
+        if let picture = NSImage(contentsOf: model.canvases.preview(saved)) {
+            let part = min(230 / picture.size.width, 130 / picture.size.height, 1)
+            let view = NSImageView(frame: NSRect(x: 0, y: 0, width: (picture.size.width * part).rounded(), height: (picture.size.height * part).rounded()))
+            view.imageScaling = .scaleProportionallyUpOrDown
+            view.image = picture
+            alert.accessoryView = view
+        }
+        // Not red, which cannot be read where the sheet lies on a colorful canvas, and not with Return, which people press without reading.
+        alert.addButton(withTitle: L("删除", "Delete")).keyEquivalent = ""
         alert.addButton(withTitle: L("取消", "Cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: self) { [weak self] answer in
             if answer == .alertFirstButtonReturn { DispatchQueue.main.async { self?.delete(id) } }
@@ -73,8 +77,8 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         let age = DateLabel.ago(saved.editedAt, now: Date())
         var lines = [L("上面有 \(DraftText.count(saved.pieces.count))，\(age)修改。", "It has \(DraftText.count(saved.pieces.count)) and was changed \(age).")]
         if isOnScreen {
-            lines.append(hasOthers ? L("它正在右边编辑，删除后右边会打开旁边的草稿。", "You are editing it. After that, the draft next to it opens.")
-                : L("它正在右边编辑，删除后右边会变成空白拼图。", "You are editing it. After that, you get an empty canvas."))
+            lines.append(hasOthers ? L("它正在右边编辑，删除后右边会打开旁边的草稿。", "You are editing it. Once it is deleted, the draft next to it opens.")
+                : L("它正在右边编辑，删除后右边会变成空白拼图。", "You are editing it. Once it is deleted, you get an empty canvas."))
         }
         lines.append(L("删除后 \(CanvasStore.undoTime) 秒内可以撤销。", "You can undo this for \(CanvasStore.undoTime) seconds."))
         return lines.joined(separator: "\n")
