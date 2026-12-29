@@ -32,7 +32,7 @@ public enum TextReader {
         }.value
     }
 
-    private static func run(_ helper: URL, _ png: Data, limit: TimeInterval = 30) -> Found? {
+    private static func run(_ helper: URL, _ png: Data, limit: TimeInterval = 60) -> Found? {
         guard let input = try? PixelFile(), let output = try? PixelFile() else { return nil }
         let process = Process(), ended = DispatchSemaphore(value: 0)
         do {

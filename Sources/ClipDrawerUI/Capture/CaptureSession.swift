@@ -479,7 +479,12 @@ final class CaptureSession: ObservableObject {
 
     func startReading() {
         isReading = true
-        message = L("正在识别文字…", "Looking for text…")
+        let first = L("正在识别文字…", "Looking for text…")
+        message = first
+        // macOS loads what it needs the first time, which took 14 seconds on an iMac.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            if self?.message == first { self?.message = L("正在识别文字…第一次使用可能要十几秒", "Looking for text… The first time can take a while") }
+        }
     }
 
     /// `problem` is why there is nothing to copy.

@@ -286,6 +286,8 @@ func renderAll(in language: Language, to output: URL) throws {
     }
     try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 640), theme: .dark,
                to: output.appendingPathComponent("settings.png"))
+    try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 1500), theme: .dark,
+               to: output.appendingPathComponent("settings-all.png"))
 }
 
 /// Enough favorites to have to look for one, in a drawer as wide as a large screen and in a narrow one.

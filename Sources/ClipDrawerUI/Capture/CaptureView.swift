@@ -300,7 +300,7 @@ private struct CaptureHint: View {
             Text(L("点一下选中窗口，拖动选择区域，按 Esc 取消", "Click to select a window, drag to select an area, press Esc to cancel"))
                 .font(DS.Typeface.bodyStrong).foregroundStyle(.white)
             Text(L("WASD 或方向键微移 · 按住 ⌘ 减速 · 按住 Z 放大 · L 放大镜 · C 复制颜色", "WASD or arrows to nudge · Hold ⌘ to slow down · Hold Z to zoom · L for a loupe · C to copy the color")
-                 + "\n" + L("3 延时 3 秒", "3 to wait 3 seconds")
+                 + "\n" + L("按 3 延时 3 秒再截", "Press 3 to wait 3 seconds")
                  + (session.lastArea == nil ? "" : L(" · R 上次区域", " · R for the last area"))
                  + (session.canReopen ? L(" · E 继续改上一张", " · E to edit the last one") : ""))
                 .font(DS.Typeface.caption).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
