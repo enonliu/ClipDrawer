@@ -19,7 +19,6 @@ final class PageTests: XCTestCase {
         suite = "clipdrawer.tests.\(UUID().uuidString)"
         let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
         settings.language = .chinese
-        settings.panelHeight = size.height
         model = try AppModel(settings: settings, supportDirectory: support, pasteboard: NSPasteboard(name: .init(suite)))
         model.focus.toggleMute()
         model.addTodo("a")
