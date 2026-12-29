@@ -136,7 +136,7 @@ let englishNames = [
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
     "文字": "Text", "完成": "Done", "打勾清单": "Checklist", "置顶": "Pin to Top", "取消置顶": "Unpin",
-    "序号": "Number", "只看链接": "Show only links", "显示全部": "Show everything", "荧光笔": "Highlighter",
+    "更多": "More", "序号": "Number", "只看链接": "Show only links", "显示全部": "Show everything", "荧光笔": "Highlighter",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
 
@@ -652,16 +652,29 @@ for round in 1...8 {
     NSRunningApplication(processIdentifier: pid)?.terminate()
     let old = pid
     wait { kill(old, 0) != 0 }
+    // Otherwise the to-dos of earlier rounds push the next group out of sight.
+    let todos = support.appendingPathComponent("Data/Todos")
+    for file in (try? FileManager.default.contentsOfDirectory(at: todos, includingPropertiesForKeys: nil)) ?? []
+    where (try? String(contentsOf: file, encoding: .utf8))?.contains("\"round ") == true { try? FileManager.default.removeItem(at: file) }
     launch()
     pause(Double(round) * 0.3)
     open()
     let row = find("bulk 11")
     shoot("launch-\(round)")
     let image = (try? Data(contentsOf: shots.appendingPathComponent("e2e-launch-\(round).png"))).flatMap(NSBitmapImageRep.init(data:))
-    let color = image?.colorAt(x: image!.pixelsWide / 50, y: image!.pixelsHigh / 2)
-    // The desktop on CI is black, the dark drawer is a visible gray.
-    check("launch \(round) shows the drawer", (color?.greenComponent ?? 0) > 0.05, "\(String(describing: color)) row \(String(describing: row))")
+    // The desktop on CI is black and the dark drawer nearly so, but the text of a row is bright.
+    var brightest = 0.0
+    if let image, let row {
+        let scale = CGFloat(image.pixelsWide) / screen.width
+        for x in stride(from: row.minX * scale, to: row.maxX * scale, by: 1) {
+            for y in stride(from: row.minY * scale, to: row.maxY * scale, by: 1) {
+                brightest = max(brightest, image.colorAt(x: Int(x), y: Int(y))?.greenComponent ?? 0)
+            }
+        }
+    }
+    check("launch \(round) shows the drawer", brightest > 0.5, "\(brightest) row \(String(describing: row))")
     // SwiftUI animations have to run too: the group below moves down when a to-do is added.
+    clickOn("Focus")
     let before = find("今天")?.minY ?? 0
     clickOn("记一件事，按回车")
     type("round \(round)")
