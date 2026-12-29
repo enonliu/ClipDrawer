@@ -52,7 +52,9 @@ private struct FocusDial: View {
                 .animation(reduceMotion ? nil : .linear(duration: 1), value: focus.secondsLeft)
             VStack(spacing: size * 0.034) {
                 if size > 200 { Text(status).foregroundStyle(DS.Palette.secondaryText) }
-                time.font(.system(size: size * 0.247, weight: .thin, design: .rounded).monospacedDigit())
+                RollingTime(seconds: focus.secondsLeft, stepsBackColon: true)
+                    .font(.system(size: size * 0.27, weight: .thin).monospacedDigit())
+                    .minimumScaleFactor(0.6).frame(maxWidth: size * 0.82)
                 if size > 150 { rounds.tip(roundsHelp) }
                 if size > 200 {
                     VStack(spacing: DS.Space.line) {
@@ -66,17 +68,11 @@ private struct FocusDial: View {
             .lineLimit(1)
         }
         .frame(width: size, height: size)
-        .background(Glass(radius: size / 2))
+        .background { Circle().fill(DS.Palette.disc).allowsHitTesting(false) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(status)
         .accessibilityValue(FocusModel.clock(focus.secondsLeft) + L("，\(roundsLabel)", ", \(roundsLabel)"))
         .accessibilityHint(roundsHelp)
-    }
-
-    /// The colon steps back behind the digits.
-    private var time: Text {
-        let parts = FocusModel.clock(focus.secondsLeft).split(separator: ":")
-        return Text("\(Text(parts[0]))\(Text(":").foregroundStyle(DS.Palette.faintText))\(Text(parts[1]))")
     }
 
     /// In words, as dots look like pages to turn.
@@ -103,11 +99,11 @@ private struct FocusDial: View {
         HStack(spacing: inset) {
             step("−5", L("减 5 分钟", "5 minutes less")) { focus.add(minutes: -5) }
             Button { focus.timer.isRunning ? focus.pause() : focus.start() } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: DS.Space.s) {
                     Image(systemName: focus.timer.isRunning ? "pause.fill" : "play.fill")
                     Text(focus.timer.isRunning ? startLabel : focus.timer.isUntouched ? L("开始", "Start") : startLabel)
                 }
-                .font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                .font(DS.Typeface.entryStrong).lineLimit(1)
                 .foregroundStyle(DS.Palette.onAccent)
                 .frame(maxWidth: .infinity).frame(height: button)
                 .background(DS.Palette.accent, in: Capsule())
@@ -122,7 +118,6 @@ private struct FocusDial: View {
         }
         .padding(inset)
         .frame(width: DS.Size.tabs.width)
-        .background(Glass(radius: button / 2 + inset))
     }
 
     private func step(_ title: String, _ help: String, action: @escaping () -> Void) -> some View {
@@ -166,7 +161,7 @@ private struct StepButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 13.5).monospacedDigit())
+            Text(title).font(DS.Typeface.entry.monospacedDigit())
                 .frame(width: size, height: size)
                 .background(hovering ? DS.Palette.strongHover : .clear, in: Circle())
                 .contentShape(Circle())
@@ -175,6 +170,21 @@ private struct StepButton: View {
         .onHover { hovering = $0 }
         .tip(help)
         .accessibilityLabel(help)
+    }
+}
+
+/// Only the digits that change roll on.
+struct RollingTime: View {
+    let seconds: Int
+    var stepsBackColon = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let parts = FocusModel.clock(seconds).split(separator: ":")
+        let colon = stepsBackColon ? Text(":").foregroundStyle(DS.Palette.faintText) : Text(":")
+        Text("\(Text(parts[0]))\(colon)\(Text(parts[1]))")
+            .contentTransition(.numericText(countsDown: true))
+            .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: seconds)
     }
 }
 
@@ -257,7 +267,7 @@ private struct SoundMixer: View {
                     .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
                 }
                 HStack(spacing: DS.Space.xs) {
-                    HStack(spacing: 2) { choices }
+                    ChoiceRow(chosen: focus.sounds.choice) { choices }
                     Spacer(minLength: 0)
                     actions(showsTitles: !isNarrow && !isLow)
                     if isLow {
@@ -266,7 +276,7 @@ private struct SoundMixer: View {
                     }
                 }
                 .frame(height: isLow ? DS.Size.toolbar : 28)
-                .padding(.horizontal, DS.Space.m).padding(.bottom, isLow ? 0 : DS.Space.m)
+                .padding(.leading, DS.Space.list).padding(.trailing, DS.Space.l).padding(.bottom, isLow ? 0 : DS.Space.m)
                 tiles
             }
         }
@@ -365,7 +375,7 @@ private struct SoundMixer: View {
     }
 
     private var tiles: some View {
-        Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+        Grid(horizontalSpacing: DS.Space.s, verticalSpacing: DS.Space.s) {
             ForEach(0..<3, id: \.self) { row in
                 GridRow {
                     ForEach(Sound.allCases[row * 3..<row * 3 + 3], id: \.self) { sound in
@@ -398,7 +408,7 @@ private struct MixButton: View {
             }
             .lineLimit(1)
             .foregroundStyle(isProminent || hovering ? DS.Palette.text : DS.Palette.secondaryText)
-            .padding(.horizontal, showsTitle ? 11 : 0)
+            .padding(.horizontal, showsTitle ? DS.Space.m : 0)
             .frame(minWidth: 28).frame(height: 28)
             .background(hovering ? DS.Palette.strongHover : isProminent ? DS.Palette.chip : .clear, in: Capsule())
             .contentShape(Capsule())
@@ -421,23 +431,27 @@ private struct SoundTile: View {
     let set: (Double) -> Void
     let toggle: () -> Void
     @State private var isDragging = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
         GeometryReader { geometry in
-            let shape = RoundedRectangle(cornerRadius: min(20, geometry.size.height / 3), style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
             ZStack(alignment: .leading) {
                 DS.Palette.field
-                sound.tint.opacity(0.58).frame(width: geometry.size.width * level)
+                sound.tint.opacity(colorScheme == .dark ? 0.72 : 0.58).frame(width: geometry.size.width * level)
+                    .animation(isDragging ? nil : DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: level)
                 // A low drawer leaves room for one line only.
                 if geometry.size.height < 66 {
                     HStack(spacing: 6) {
-                        icon.font(.system(size: 13))
+                        // The warning takes the place of the icon, as there is no room for both and the name.
+                        if isMissing { value } else { icon.font(.system(size: 13)) }
                         name
                         Spacer(minLength: 0)
-                        value
+                        if !isMissing { value }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, DS.Space.s)
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .top) {
@@ -448,7 +462,7 @@ private struct SoundTile: View {
                         Spacer(minLength: 0)
                         name
                     }
-                    .padding(geometry.size.width < 120 ? 11 : 15)
+                    .padding(geometry.size.width < 120 ? DS.Space.s : DS.Space.m)
                 }
             }
             .foregroundStyle(level > 0 ? DS.Palette.text : DS.Palette.secondaryText)

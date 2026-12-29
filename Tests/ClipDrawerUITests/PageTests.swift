@@ -209,7 +209,7 @@ final class PageTests: XCTestCase {
     func testASoundIsSwitchedByAClickAndTurnedByADrag() throws {
         // The upper left tile of the pane on the right.
         let side = (size.width - 2 * DS.Space.margin - 2 * DS.Space.gap - (size.width - 2 * DS.Space.margin) * 0.29) / 2
-        let left = size.width - DS.Space.margin - side + DS.Space.l, width = (side - 2 * DS.Space.l - 20) / 3
+        let left = size.width - DS.Space.margin - side + DS.Space.l, width = (side - 2 * DS.Space.l - 16) / 3
         let y = DS.Space.margin + DS.Size.header + 28 + DS.Space.m + 40
         XCTAssertEqual(model.focus.sounds.level(.rain), 0.35)
         click(CGPoint(x: left + 30, y: y))

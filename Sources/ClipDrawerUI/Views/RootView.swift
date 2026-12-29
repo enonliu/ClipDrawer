@@ -43,13 +43,14 @@ public struct RootView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), value: model.undoable?.id)
+            .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: model.undoable?.id)
             .font(DS.Typeface.body)
             .foregroundStyle(DS.Palette.text)
             .environment(\.dismissals, drawer.openings + drawer.clicksAside)
             .contentShape(Rectangle())
             .onTapGesture { drawer.clickAside() }
-            .drawerSurface(painter.backdrop(geometry.size, isDark: colorScheme == .dark))
+            .drawerSurface(painter.backdrop(geometry.size, isDark: colorScheme == .dark), drawer: drawer, focus: model.focus,
+                           isAnnotating: model.annotation != nil)
         }
         .clipped()
         .ignoresSafeArea()
@@ -59,7 +60,7 @@ public struct RootView: View {
     }
 
     /// A page comes in from its own side and leaves to it.
-    private func turning(from side: CGFloat) -> AnyTransition { .offset(x: side * 56).combined(with: .opacity) }
+    private func turning(from side: CGFloat) -> AnyTransition { .offset(x: side * DS.Space.l).combined(with: .intoFocus(scale: 1)) }
 
     private func columns(width: CGFloat) -> some View {
         let visible = settings.visibleColumns
@@ -113,10 +114,12 @@ public struct RootView: View {
                     .padding(.trailing, DS.Space.margin)
             }
         }
+        // Keeps clear of the handle at the lower edge.
+        .padding(.bottom, model.annotation == nil ? 6 : 0)
         .frame(height: barHeight)
         .overlay(alignment: .bottom) {
-            Capsule().fill(.white.opacity(0.4)).frame(width: 40, height: 3)
-                .padding(.bottom, model.annotation == nil ? 3 : 11).allowsHitTesting(false)
+            Capsule().fill(DS.Palette.onDunes.opacity(0.35)).frame(width: 40, height: 3)
+                .padding(.bottom, model.annotation == nil ? 2 : 11).allowsHitTesting(false)
         }
         .contentShape(Rectangle())
         .pointerStyle(.rowResize)
@@ -138,8 +141,8 @@ public struct RootView: View {
             Spacer()
             IconButton("xmark", help: L("关闭提示", "Dismiss")) { model.errorMessage = nil }
         }
-        .padding(.horizontal, DS.Space.m).padding(.vertical, 6)
-        .background(Glass(radius: 20))
+        .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.s).padding(.vertical, DS.Space.xs)
+        .background(DS.Palette.panel, in: Capsule())
         .padding([.horizontal, .top], DS.Space.margin)
     }
 }

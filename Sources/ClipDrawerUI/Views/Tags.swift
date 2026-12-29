@@ -20,7 +20,7 @@ struct TagBar: View {
     }
 
     private var chips: some View {
-        HStack(spacing: 1) {
+        ChoiceRow(chosen: selection) {
             FilterChip(title: L("全部标签", "All Tags"), label: L("不按标签筛选", "Do not filter by tag"), isOn: selection == .all) { selection = .all }
             ForEach(model.tags) { tag in
                 // A second click shows everything again.
