@@ -42,8 +42,10 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     func show() {
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         if isMiniaturized { deminiaturize(nil) }
-        NSApp.activate()
+        // The polite way may be refused while another app is in front, and the window would open behind that one.
+        NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
+        orderFrontRegardless()
     }
 
     override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
