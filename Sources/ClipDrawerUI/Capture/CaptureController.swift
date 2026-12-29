@@ -283,11 +283,11 @@ final class CaptureController {
         }
     }
 
-    private static func saveFile(_ png: Data, name: String = fileName()) -> Bool {
+    private static func saveFile(_ png: Data, name: String? = nil) -> Bool {
         let previous = NSWorkspace.shared.frontmostApplication
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = name
+        panel.nameFieldStringValue = name ?? fileName()
         if let folder = TestBuild.folder { panel.directoryURL = folder }
         NSApp.activate()
         defer { if previous != .current { previous?.activate() } }
