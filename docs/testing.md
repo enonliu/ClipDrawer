@@ -49,3 +49,7 @@ MallocLargeCache=0 "$(swift build -c release --show-bin-path)/CaptureMemory" day
 更新功能用 `scripts/update-e2e.sh <截图文件夹>` 测：它用临时的钥匙打出两个测试版，从旧版更新到新版，再确认被改动过或用别的钥匙签名的更新会被拒绝。它需要“控制其他应用”的权限。
 
 GitHub Actions 会在每个 PR 和 `main` 的每次推送上运行以上测试。
+
+## A 键贴合得准不准
+
+`scripts/fit.swift` 在一张截图里的每个轮廓周围模拟 36 次随手框选，统计贴合后每条边误差不超过 1 像素的比例。用法和输入格式写在文件开头。截图常有私人内容，不要提交到仓库。

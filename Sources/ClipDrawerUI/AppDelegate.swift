@@ -131,6 +131,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             shot.keyEquivalentModifierMask = shortcut.flags
         }
         menu.addItem(withTitle: L("3 秒后截图", "Take Screenshot in 3 Seconds"), action: #selector(takeScreenshotLater), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("拼图", "Canvas"), action: #selector(openCanvas), keyEquivalent: "").target = self
         if capture.canReopen {
             menu.addItem(withTitle: L("继续修改上一张截图", "Edit the Last Screenshot"), action: #selector(reopenScreenshot), keyEquivalent: "").target = self
         }
@@ -148,6 +149,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     @objc private func takeScreenshot() { capture.begin() }
 
     @objc private func takeScreenshotLater() { capture.beginLater() }
+
+    @objc private func openCanvas() { capture.openCanvas() }
 
     @objc private func reopenScreenshot() { capture.reopen() }
 

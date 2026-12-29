@@ -23,6 +23,8 @@ public final class AppModel: ObservableObject {
     public let focus: FocusModel
     public var closeDrawer: () -> Void = {}
     public var openSettings: () -> Void = {}
+    /// Puts a picture on the canvas. Returns false when it is none.
+    var addToCanvas: (Data) -> Bool = { _ in false }
     /// What was last dragged from the drawer, to find it again when it is dropped inside.
     var dragged: UUID?
     var dragBegan: () -> Void = {}
@@ -348,6 +350,19 @@ public final class AppModel: ObservableObject {
     private func store(_ content: RichText.Content, for id: UUID) {
         attempt(L("保存编辑", "save the edit")) { try historyStore.edit(id, text: content.text, rtf: content.rtf, html: content.html) }
         history = historyStore.items
+    }
+
+    /// The newest entries with a picture, to choose from.
+    var recentPictures: [ClipItem] { Array(history.lazy.filter { self.imageURL($0) != nil }.prefix(60)) }
+
+    func picture(_ item: ClipItem) -> Data? { imageURL(item).flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) } }
+
+    func combine(_ item: ClipItem) {
+        guard let data = picture(item), addToCanvas(data) else {
+            errorMessage = L("打不开这张图片。", "Couldn’t open this image.")
+            return
+        }
+        closeDrawer()
     }
 
     public func annotate(_ item: ClipItem) {

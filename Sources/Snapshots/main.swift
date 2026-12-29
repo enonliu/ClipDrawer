@@ -263,10 +263,10 @@ func renderAll(in language: Language, to output: URL) throws {
         (samplePNG(.systemOrange, L("第二张", "Second"), size: NSSize(width: 640, height: 400)), 1),
     ]
     for (theme, name) in [(Theme.dark, "board"), (.light, "board-light")] {
-        try render(BoardPreview.view(pictures, drawing: theme == .dark), size: NSSize(width: 1100, height: 740), theme: theme, onScreen: true,
+        try render(BoardPreview.view(pictures, drawing: theme == .dark, model: model), size: NSSize(width: 1100, height: 740), theme: theme, onScreen: true,
                    to: output.appendingPathComponent("\(name).png"))
     }
-    try render(BoardPreview.empty, size: NSSize(width: 800, height: 460), theme: .dark, onScreen: true, to: output.appendingPathComponent("board-empty.png"))
+    try render(BoardPreview.empty(model), size: NSSize(width: 840, height: 460), theme: .dark, onScreen: true, to: output.appendingPathComponent("board-empty.png"))
     if let note = model.notes.first {
         model.open(note)
         let text = L("周报要点\n• 完成第一阶段\n• 运行 git status --short\n☑ 整理示例图片\n☐ 约下周的会议", "Weekly report\n• Finish the first stage\n• Run git status --short\n☑ Sort the sample images\n☐ Arrange next week’s meeting"), source = text as NSString

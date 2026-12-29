@@ -160,6 +160,7 @@ private struct HistoryRow: View {
                 }
                 if model.imageURL(item) != nil {
                     IconButton("pencil.tip.crop.circle", help: L("标注", "Annotate")) { model.annotate(item) }
+                    IconButton("rectangle.3.group", help: L("放进拼图", "Add to Canvas")) { model.combine(item) }
                 }
                 IconButton("trash", help: L("删除", "Delete")) { animate { model.delete(item) } }
                 if model.canFavorite(item) {
@@ -180,7 +181,10 @@ private struct HistoryRow: View {
                 Button(model.isFavorite(item) ? L("取消收藏", "Remove from Favorites") : L("收藏", "Add to Favorites")) { toggleFavorite() }
             }
             if item.kind == .text { Button(L("编辑", "Edit")) { model.edit(item) } }
-            if model.imageURL(item) != nil { Button(L("标注", "Annotate")) { model.annotate(item) } }
+            if model.imageURL(item) != nil {
+                Button(L("标注", "Annotate")) { model.annotate(item) }
+                Button(L("放进拼图", "Add to Canvas")) { model.combine(item) }
+            }
             if item.kind == .text { Button(L("转为待办", "Make a To-Do")) { animate { model.addTodo(from: item) } } }
             Divider()
             Button(L("删除", "Delete"), role: .destructive) { animate { model.delete(item) } }

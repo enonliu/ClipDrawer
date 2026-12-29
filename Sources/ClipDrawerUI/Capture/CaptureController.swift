@@ -75,6 +75,7 @@ final class CaptureController {
     init(model: AppModel) { self.model = model }
 
     func start() {
+        model.addToCanvas = { [weak self] in self?.addToBoard($0, scale: nil) ?? false }
         let settings = model.settings
         settings.$captureShortcut.combineLatest(settings.$isRecordingShortcut).sink { [weak self] in
             self?.listen(for: $1 ? nil : $0, \.hotKey, \.captureShortcutProblem) { self?.begin() }
@@ -248,11 +249,22 @@ final class CaptureController {
     }
 
     /// Puts a picture on the canvas, and opens one if there is none.
-    private func addToBoard(_ png: Data, scale: CGFloat, marks: [Mark] = []) {
-        let board = self.board ?? openBoard()
-        board.board.add(png, scale: scale, marks: marks)
+    @discardableResult
+    private func addToBoard(_ png: Data, scale: CGFloat?, marks: [Mark] = []) -> Bool {
+        let isNew = self.board == nil, board = self.board ?? openBoard()
+        guard board.board.add(png, scale: scale, marks: marks) else {
+            if isNew { board.close() }
+            return false
+        }
         board.show()
         FreedMemory.returnSoon()
+        return true
+    }
+
+    /// The canvas as it is, or an empty one, on which recent pictures can be put.
+    func openCanvas() {
+        guard covers.isEmpty else { return }
+        (board ?? openBoard()).show()
     }
 
     /// The part of the screen as it was, and the marks on it, measured from its corner.

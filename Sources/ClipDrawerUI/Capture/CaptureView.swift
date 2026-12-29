@@ -18,6 +18,10 @@ struct CaptureView: View {
                                      margin: Selection.reach)
                         .allowsHitTesting(session.tool != nil)
                 }
+                if session.isReading || session.message != nil {
+                    ReadingView(isReading: session.isReading, message: session.saysInSelection ? session.message : nil, size: selection.size)
+                        .offset(x: selection.minX, y: selection.minY)
+                }
                 frame(selection)
                 if !session.isScrolling && !session.isDragging { toolbar(selection) }
             } else if !session.isScrolling {
@@ -26,13 +30,6 @@ struct CaptureView: View {
                         .frame(width: window.width, height: window.height).offset(x: window.minX, y: window.minY)
                         .allowsHitTesting(false)
                 }
-            }
-            if let message = session.message {
-                Text(message).font(DS.Typeface.bodyStrong).foregroundStyle(.white).fixedSize()
-                    .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
-                    .background(.black.opacity(0.75), in: Capsule())
-                    .position(x: session.bounds.width / 2, y: 96)
-                    .allowsHitTesting(false)
             }
             PointerOverlay(pointer: session.pointer, selection: session.selection, isActive: session.isAiming || session.tool == .ruler,
                            showsLines: session.isAiming)
@@ -100,16 +97,20 @@ struct CaptureView: View {
         .allowsHitTesting(false)
     }
 
+    /// The toolbar and the hints below it.
     private func toolbarFrame(_ selection: CGRect) -> CGRect {
-        let size = CGSize(width: CaptureToolbar.width(session), height: CaptureToolbar.height(options: session.tool != nil))
+        let size = CGSize(width: CaptureToolbar.width(session), height: CaptureToolbar.height(session) + CaptureToolbar.gap + KeyHints.height)
         return CGRect(origin: Selection.toolbarOrigin(for: selection, size: size, in: session.bounds), size: size)
     }
 
     private func toolbar(_ selection: CGRect) -> some View {
         let frame = toolbarFrame(selection)
         // Above the selection the options go on top, so that the buttons stay where they were.
-        return CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: frame.minY < selection.minY)
-            .frame(width: frame.width, height: frame.height)
+        return VStack(alignment: .trailing, spacing: CaptureToolbar.gap) {
+            CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: frame.minY < selection.minY)
+            KeyHints(session: session, annotation: session.annotation, isOnPicture: frame.intersects(selection))
+        }
+            .frame(width: frame.width, height: frame.height, alignment: .bottomTrailing)
             .offset(x: frame.minX, y: frame.minY)
     }
 }
@@ -120,18 +121,19 @@ struct CaptureToolbar: View {
     let optionsOnTop: Bool
 
     private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text, .spotlight, .magnifier, .ruler]
-    private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38, gap: CGFloat = 6
+    private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38
+    static let gap: CGFloat = 6
     /// The switch to single scale only makes sense on a Retina screen.
     @MainActor static func width(_ session: CaptureSession) -> CGFloat {
         CGFloat(22 + (session.scale > 1 ? 1 : 0) + (session.isForBoard ? 0 : 1)) * button + 2 * 13 + 20
     }
-    static func height(options shown: Bool) -> CGFloat { shown ? bar + gap + options : bar }
+    @MainActor static func height(_ session: CaptureSession) -> CGFloat { MarkOptions.areNeeded(for: session.tool) ? bar + gap + options : bar }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Self.gap) {
-            if session.tool != nil && optionsOnTop { options }
+            if MarkOptions.areNeeded(for: session.tool) && optionsOnTop { options }
             buttons
-            if session.tool != nil && !optionsOnTop { options }
+            if MarkOptions.areNeeded(for: session.tool) && !optionsOnTop { options }
         }
     }
 
@@ -143,7 +145,7 @@ struct CaptureToolbar: View {
                 CaptureButton(symbol: tool.symbol, help: tool.title, isOn: session.tool == tool) { session.choose(tool) }
             }
             divider
-            CaptureButton(symbol: "crop", help: L("贴合内容边缘（A）。点一下边框只贴合那一边", "Fit to the content (A). Click an edge to fit only that one")) { session.fit() }
+            CaptureButton(symbol: "crop", help: L("贴合最近的边框或内容（A）。点一下边框只贴合那一边", "Fit to the nearest outline or content (A). Click an edge to fit only that one")) { session.fit() }
             CaptureButton(symbol: "arrow.up.and.down.square", help: L("长截图：滚动页面，拼成一张", "Scrolling screenshot: scroll the page to make one long image")) { session.perform(.scroll) }
             CaptureButton(symbol: "text.viewfinder", help: L("识别文字并复制（T）", "Copy the Text in It (T)")) { session.perform(.read) }
                 .disabled(session.isReading)
@@ -153,7 +155,7 @@ struct CaptureToolbar: View {
                 }
             }
             if !session.isForBoard {
-                CaptureButton(symbol: "rectangle.3.group", help: L("放进拼图：和其他截图自由摆放", "Add to a canvas, to arrange with other screenshots")) { session.perform(.combine) }
+                CaptureButton(symbol: "rectangle.3.group", help: L("放进拼图（G）：和其他截图自由摆放", "Add to a canvas (G), to arrange with other screenshots")) { session.perform(.combine) }
             }
             divider
             CaptureButton(symbol: "arrow.uturn.backward", help: L("撤销一步", "Undo Last Step")) { session.undo() }
@@ -179,7 +181,7 @@ struct CaptureToolbar: View {
     }
 
     private var options: some View {
-        MarkOptions(annotation: annotation, tool: session.tool).frame(height: Self.options).captureSurface()
+        MarkOptions(annotation: annotation, tool: session.tool, showsHints: false).frame(height: Self.options).captureSurface()
     }
 }
 
@@ -187,6 +189,10 @@ struct CaptureToolbar: View {
 struct MarkOptions: View {
     @ObservedObject var annotation: AnnotationSession
     let tool: Mark.Tool?
+    /// Otherwise they are below the toolbar.
+    var showsHints = true
+
+    static func areNeeded(for tool: Mark.Tool?) -> Bool { tool != nil && tool != .spotlight && tool != .mosaic }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -224,7 +230,7 @@ struct MarkOptions: View {
                     Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)
                     TextFillButton(session: annotation)
                 }
-                if tool == .ruler || tool == .magnifier {
+                if showsHints, tool == .ruler || tool == .magnifier {
                     Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)
                     hint(tool == .ruler ? L("←→ 量横向，↑↓ 量纵向。点一下留在图上，拖动可自己量", "←→ across, ↑↓ up and down. Click to keep it, or drag to measure by hand")
                          : L("框住要放大的地方，再用选择工具把放大图移开", "Drag over what to enlarge, then move the enlarged part with the select tool"))
@@ -334,7 +340,7 @@ public enum CapturePreview {
     }
 
     /// The loupe, the enlarged screen, the ruler and a mark that is chosen.
-    public enum Close: String, CaseIterable, Sendable { case loupe, zoom, ruler, picked, spotlight }
+    public enum Close: String, CaseIterable, Sendable { case loupe, zoom, ruler, picked, spotlight, reading }
 
     @MainActor
     public static func view(screen: CGImage, size: CGSize, showing: Close, at point: CGPoint, selection: CGRect) -> some View {
@@ -354,6 +360,9 @@ public enum CapturePreview {
             session.annotation.release(scale: session.scale)
             session.point(at: point)
             _ = session.handle(key: 125)
+        case .reading:
+            session.select(CGRect(x: 200, y: 90, width: 700, height: 380))
+            session.startReading()
         case .picked:
             session.select(selection)
             session.choose(.rect)

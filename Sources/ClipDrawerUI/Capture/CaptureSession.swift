@@ -149,8 +149,9 @@ final class CaptureSession: ObservableObject {
     }
     /// The text in the selection is being looked for.
     @Published private(set) var isReading = false
-    /// Said over the screen.
+    /// Said in the selection, or below the toolbar when that is too small.
     @Published private(set) var message: String?
+    var saysInSelection: Bool { selection.map { $0.width >= 220 && $0.height >= 56 } ?? false }
     /// There is an earlier screenshot whose marks can still be changed.
     var canReopen = false
     /// The next picture goes on the canvas that is open, and not to the clipboard.
@@ -438,6 +439,9 @@ final class CaptureSession: ObservableObject {
         case kVK_ANSI_T:
             guard selection != nil, !isReading else { return false }
             perform(.read)
+        case kVK_ANSI_G:
+            guard selection != nil, !isForBoard else { return false }
+            perform(.combine)
         case kVK_ANSI_3, kVK_ANSI_Keypad3:
             guard selection == nil, anchor == nil else { return false }
             perform(.later)

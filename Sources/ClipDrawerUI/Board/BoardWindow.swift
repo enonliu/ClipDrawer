@@ -25,7 +25,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         backgroundColor = NSColor(DS.Palette.base)
         contentMinSize = BoardView.smallest
         delegate = self
-        let host = NSHostingView(rootView: BoardView(board: board, actions: .init(
+        let host = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(
             capture: capture, paste: { [weak self] in self?.paste() }, save: { [weak self] in self?.save() }, finish: { [weak self] in self?.finish() })))
         host.sizingOptions = []
         contentView = host
@@ -111,6 +111,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         DispatchQueue.main.async { [self] in
             contentView = nil
             closed()
+            Task { await Thumbnails.shared.clear() }
             FreedMemory.returnSoon()
         }
     }

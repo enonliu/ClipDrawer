@@ -3,7 +3,10 @@ import SwiftUI
 
 struct BoardView: View {
     @ObservedObject var board: Board
+    /// Whose recent pictures are offered.
+    var model: AppModel?
     let actions: Actions
+    @State private var showsShelf = true
 
     struct Actions {
         var capture: () -> Void = {}
@@ -12,14 +15,19 @@ struct BoardView: View {
         var finish: () -> Void = {}
     }
 
+    /// The width of the recent pictures.
+    static let shelf: CGFloat = 164
     /// The toolbar has to fit.
-    static let smallest = CGSize(width: 800, height: 460)
+    static let smallest = CGSize(width: 840, height: 460)
 
     var body: some View {
         VStack(spacing: 0) {
-            BoardToolbar(board: board, annotation: board.annotation, actions: actions)
-            GeometryReader { BoardCanvas(board: board, annotation: board.annotation, available: $0.size) }
-                .clipped()
+            BoardToolbar(board: board, annotation: board.annotation, showsShelf: model == nil ? nil : $showsShelf, actions: actions)
+            HStack(spacing: 0) {
+                if let model, showsShelf { BoardShelf(model: model, board: board).transition(.move(edge: .leading)) }
+                GeometryReader { BoardCanvas(board: board, annotation: board.annotation, hasShelf: model != nil && showsShelf, available: $0.size) }
+            }
+            .clipped()
             footer
         }
         .frame(minWidth: Self.smallest.width, minHeight: Self.smallest.height)
@@ -43,6 +51,7 @@ struct BoardView: View {
 private struct BoardToolbar: View {
     @ObservedObject var board: Board
     @ObservedObject var annotation: AnnotationSession
+    let showsShelf: Binding<Bool>?
     let actions: BoardView.Actions
 
     /// The ruler counts pixels of a screen, and pictures here may have another size.
@@ -57,6 +66,11 @@ private struct BoardToolbar: View {
         let isEmpty = board.pieces.isEmpty
         VStack(spacing: DS.Space.xs) {
             HStack(spacing: 0) {
+                if let showsShelf {
+                    CaptureButton(symbol: "sidebar.left", help: L("最近的图片", "Recent Pictures"), isOn: showsShelf.wrappedValue) {
+                        withAnimation(DS.Motion.move) { showsShelf.wrappedValue.toggle() }
+                    }
+                }
                 CaptureButton(symbol: "cursorarrow", help: L("选择和移动", "Select and Move"), isOn: board.tool == nil) { board.putAwayTool() }
                 ForEach(Self.tools) { tool in
                     CaptureButton(symbol: tool.symbol, help: tool.title, isOn: board.tool == tool) { board.choose(tool) }
@@ -107,9 +121,85 @@ private struct BoardToolbar: View {
     }
 }
 
+/// The pictures of the clipboard history. Every click puts one on the canvas.
+private struct BoardShelf: View {
+    @ObservedObject var model: AppModel
+    let board: Board
+    /// How often each one was added here.
+    @State private var added: [UUID: Int] = [:]
+
+    private static let picture = CGSize(width: 140, height: 90)
+
+    var body: some View {
+        let items = model.recentPictures
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            Text(L("最近的图片", "Recent Pictures")).font(DS.Typeface.section).foregroundStyle(DS.Palette.secondaryText)
+                .padding(.horizontal, DS.Space.m).padding(.top, DS.Space.s)
+            if items.isEmpty {
+                Text(L("复制过的图片和截图会出现在这里", "Pictures you copy and screenshots show up here"))
+                    .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText).padding(.horizontal, DS.Space.m)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: DS.Space.s) { ForEach(items) { row($0) } }
+                        .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.m)
+                }
+            }
+        }
+        .frame(width: BoardView.shelf, alignment: .leading)
+        .overlay(alignment: .trailing) { Rectangle().fill(DS.Palette.line).frame(width: 1) }
+    }
+
+    private func row(_ item: ClipItem) -> some View {
+        ShelfPicture(url: model.imageURL(item), size: Self.picture, count: added[item.id] ?? 0,
+                     label: L("放进拼图：", "Add to the canvas: ") + DateLabel.ago(item.copiedAt, now: Date())) {
+            guard let data = model.picture(item), board.add(data) else { NSSound.beep(); return }
+            added[item.id, default: 0] += 1
+            FreedMemory.returnSoon()
+        }
+    }
+}
+
+private struct ShelfPicture: View {
+    let url: URL?
+    let size: CGSize
+    let count: Int
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
+        Button(action: action) {
+            ZStack {
+                if let url { Thumbnail(url: url, size: size, showsAll: true).padding(DS.Space.xs) }
+            }
+            .frame(width: size.width, height: size.height)
+            .background(hovering ? DS.Palette.strongHover : DS.Palette.field, in: shape)
+            .clipShape(shape)
+            .overlay(alignment: .topTrailing) {
+                if count > 0 || hovering {
+                    Group {
+                        if count > 0, !hovering { Text(verbatim: count > 1 ? "\(count)" : "✓") } else { Image(systemName: "plus") }
+                    }
+                    .font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                    .frame(width: 20, height: 20).background(CaptureView.frameColor, in: Circle()).padding(DS.Space.xs)
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(DS.Motion.hover, value: hovering)
+        .tip(label)
+        .accessibilityLabel(label)
+    }
+}
+
 private struct BoardCanvas: View {
     @ObservedObject var board: Board
     @ObservedObject var annotation: AnnotationSession
+    let hasShelf: Bool
     let available: CGSize
     /// The part of the canvas that was shown when a drag began. It stays until the end, or the picture would run from the mouse.
     @State private var held: CGRect?
@@ -133,7 +223,8 @@ private struct BoardCanvas: View {
         } else {
             VStack(spacing: DS.Space.s) {
                 Image(systemName: "rectangle.3.group").font(.system(size: 30, weight: .light)).foregroundStyle(DS.Palette.faintText)
-                Text(L("截一张图，或按 ⌘V 粘贴图片", "Take a screenshot, or press ⌘V to paste a picture"))
+                Text(hasShelf ? L("点左边的图片放进来，也可以再截一张，或按 ⌘V 粘贴", "Click pictures on the left, take a screenshot, or press ⌘V to paste one")
+                     : L("截一张图，或按 ⌘V 粘贴图片", "Take a screenshot, or press ⌘V to paste a picture"))
                     .font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -257,14 +348,14 @@ private final class PieceLayerView: NSView {
 /// The canvas with some pictures on it, for the interface snapshots.
 public enum BoardPreview {
     @MainActor
-    public static func view(_ pictures: [(png: Data, scale: CGFloat)], drawing: Bool) -> some View {
+    public static func view(_ pictures: [(png: Data, scale: CGFloat)], drawing: Bool, model: AppModel? = nil) -> some View {
         let board = Board()
         for picture in pictures { board.add(picture.png, scale: picture.scale) }
         board.arrangeSample(drawing: drawing)
-        return BoardView(board: board, actions: .init())
+        return BoardView(board: board, model: model, actions: .init())
     }
 
-    @MainActor public static var empty: some View { BoardView(board: Board(), actions: .init()) }
+    @MainActor public static func empty(_ model: AppModel) -> some View { BoardView(board: Board(), model: model, actions: .init()) }
 }
 
 extension Board {

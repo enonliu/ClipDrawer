@@ -111,7 +111,57 @@ final class MoreCaptureTests: XCTestCase {
         session.select(CGRect(x: 10, y: 10, width: 100, height: 100))
         XCTAssertFalse(session.handle(key: kVK_ANSI_3, flags: []))
         XCTAssertTrue(session.handle(key: kVK_ANSI_T, flags: []))
-        XCTAssertEqual(actions, [.reopen, .later, .read])
+        XCTAssertTrue(session.handle(key: kVK_ANSI_G, flags: []))
+        XCTAssertEqual(actions, [.reopen, .later, .read, .combine])
+    }
+
+    func testHintsFollowWhatIsBeingDone() throws {
+        let session = try session()
+        func keys() -> [String] { session.hints.compactMap(\.key) }
+        session.select(CGRect(x: 10, y: 10, width: 300, height: 200))
+        XCTAssertEqual(keys(), ["↑↓←→", "⌘ ↑↓←→", "A", "T", "G", "↩", "Esc"])
+        session.choose(.rect)
+        XCTAssertEqual(keys(), ["V", "↩"])
+        draw(session, .oval, CGRect(x: 50, y: 50, width: 60, height: 60))
+        XCTAssertEqual(keys(), ["⌘Z", "V", "↩"])
+        session.choose(.ruler)
+        XCTAssertEqual(keys(), ["←→", "↑↓", "C", "V"])
+        session.putAwayTool()
+        session.annotation.select(0)
+        XCTAssertEqual(keys(), ["↑↓←→", "Delete", "⌘Z", "↩"])
+        session.annotation.select(nil)
+        XCTAssertFalse(keys().contains("A"), "marks first")
+        session.startReading()
+        XCTAssertEqual(keys(), ["Esc"])
+        XCTAssertTrue(session.saysInSelection)
+        session.endReading("")
+        session.select(CGRect(x: 10, y: 10, width: 60, height: 20))
+        XCTAssertFalse(session.saysInSelection, "too small for a sentence")
+    }
+
+    func testPicturesOfTheHistoryGoOnTheCanvas() throws {
+        let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: support) }
+        let suite = "clipdrawer.tests.\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = try AppModel(settings: AppSettings(defaults: defaults), supportDirectory: support, pasteboard: NSPasteboard(name: .init(suite)))
+        let controller = CaptureController(model: model)
+        controller.start()
+        model.addScreenshot(try XCTUnwrap(Images.payload(from: try image(), dpi: 144)))
+        model.addText("a")
+        XCTAssertEqual(model.recentPictures.map(\.kind), [.image])
+        controller.openCanvas()
+        XCTAssertEqual(controller.openedBoard?.pieces.count, 0)
+        var closed = 0
+        model.closeDrawer = { closed += 1 }
+        model.combine(model.recentPictures[0])
+        model.combine(model.recentPictures[0])
+        XCTAssertEqual(controller.openedBoard?.pieces.count, 2)
+        XCTAssertEqual(closed, 2)
+        model.combine(model.history[0])
+        XCTAssertNotNil(model.errorMessage, "text is no picture")
+        XCTAssertEqual(closed, 2)
+        controller.closeBoard()
     }
 
     func testReadsTextAndCodes() async throws {
