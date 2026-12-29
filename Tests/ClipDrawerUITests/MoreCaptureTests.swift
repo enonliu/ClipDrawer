@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import ClipDrawerCore
 import CoreImage
+import Vision
 import XCTest
 @testable import ClipDrawerUI
 
@@ -128,6 +129,13 @@ final class MoreCaptureTests: XCTestCase {
         context.draw(picture, in: CGRect(x: 600, y: 40, width: code.extent.width, height: code.extent.height))
         let png = try XCTUnwrap(Images.payload(from: try XCTUnwrap(context.makeImage()), dpi: 144)?.png)
         let found = await TextReader.read(png, helper: nil)
+        // GitHub's virtual machines have nothing that Vision can recognize text with ("unknownError"). Then nothing may be made up.
+        let plain = VNRecognizeTextRequest()
+        do { try VNImageRequestHandler(data: png).perform([plain]) } catch {
+            print("Vision cannot recognize text on this Mac: \(error)")
+            XCTAssertEqual(found?.lines ?? [], [])
+            return
+        }
         let text = try XCTUnwrap(found?.text)
         XCTAssertTrue(text.contains("Hello ClipDrawer"), text)
         XCTAssertTrue(text.contains("截图"), text)

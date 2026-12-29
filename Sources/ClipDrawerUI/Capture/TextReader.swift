@@ -1,6 +1,5 @@
 import AppKit
 import ClipDrawerCore
-import CoreML
 import Vision
 
 /// Finds the text and the QR codes in a picture, with what macOS has built in. Nothing leaves this Mac.
@@ -82,12 +81,13 @@ public enum TextReader {
             readings.append(found.count == 2 ? TextLines.surer(found[0], found[1]) : found.first ?? [])
         }
         if let problem { NSLog("Reading text failed%@: %@", worked ? " in part" : "", "\(problem)") }
-        guard worked else { return nil }
         let codes = VNDetectBarcodesRequest()
         codes.symbologies = [.qr]
         // Text is still worth something without them.
         try? VNImageRequestHandler(cgImage: image).perform([codes])
-        return Found(lines: TextLines.merged(readings[0], readings[1]), codes: (codes.results ?? []).compactMap(\.payloadStringValue))
+        let texts = (codes.results ?? []).compactMap(\.payloadStringValue)
+        guard worked || !texts.isEmpty else { return nil }
+        return Found(lines: TextLines.merged(readings[0], readings[1]), codes: texts)
     }
 }
 
@@ -112,14 +112,7 @@ extension TextReader {
                 request.recognitionLevel = .accurate
                 request.recognitionLanguages = languages
                 request.usesLanguageCorrection = true
-                do { try handler.perform([request]) } catch {
-                    // A virtual machine may have neither a Neural Engine nor a graphics chip that Vision can use.
-                    for (stage, devices) in try request.supportedComputeStageDevices {
-                        let processor = devices.first { if case .cpu = $0 { true } else { false } }
-                        if let processor { request.setComputeDevice(processor, for: stage) }
-                    }
-                    try handler.perform([request])
-                }
+                try handler.perform([request])
                 return (tile: tile, lines: (request.results ?? []).compactMap { result -> TextLine? in
                     guard let best = result.topCandidates(1).first else { return nil }
                     let box = result.boundingBox
