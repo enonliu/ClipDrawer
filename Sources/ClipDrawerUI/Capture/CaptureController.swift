@@ -335,7 +335,8 @@ final class CaptureController {
                 if isForBoard, action != .pin {
                     guard let parts = parts(session) else { return explainNoPicture() }
                     // Its marks can still be changed there.
-                    return addToBoard(parts.png, scale: session.scale, marks: parts.marks)
+                    addToBoard(parts.png, scale: session.scale, marks: parts.marks)
+                    return
                 }
                 guard let payload = picture(session) else { return explainNoPicture() }
                 keepForLater(session)
