@@ -351,7 +351,9 @@ private struct BoardCanvas: View {
     /// As large as the whole canvas, of which only the marks are drawn.
     private func marks(_ shown: CGRect, _ fit: CGFloat) -> some View {
         let all = CGSize(width: Board.size.width * fit, height: Board.size.height * fit)
-        return AnnotationCanvas(session: annotation, fit: fit, area: CGRect(origin: .zero, size: all),
+        // Only the part in view takes clicks. Clipping alone does not see to that: the rest would lie over the toolbar and the shelf.
+        let area = CGRect(x: shown.minX * fit, y: shown.minY * fit, width: available.width, height: available.height).intersection(CGRect(origin: .zero, size: all))
+        return AnnotationCanvas(session: annotation, fit: fit, area: area,
                                 shaded: board.content?.applying(CGAffineTransform(scaleX: fit, y: fit)))
             .frame(width: all.width, height: all.height, alignment: .topLeading)
             .offset(x: -shown.minX * fit, y: -shown.minY * fit)

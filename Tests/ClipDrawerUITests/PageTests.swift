@@ -74,6 +74,42 @@ final class PageTests: XCTestCase {
     /// For what should be gone: `button` itself reports a failure then.
     private func hasButton(_ name: String) -> Bool { anchors(in: panel.contentView!).contains { $0.text == name } }
 
+    /// With a tool in hand the canvas must not take the clicks meant for what is around it.
+    func testEveryPartOfTheCanvasWindowTakesClicksWithAnyTool() throws {
+        let context = try XCTUnwrap(Images.context(width: 600, height: 400))
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        let payload = try XCTUnwrap(Images.payload(from: XCTUnwrap(context.makeImage()), dpi: 144)), png = try XCTUnwrap(payload.png)
+        model.record(payload)
+        let board = Board()
+        board.add(png, scale: 2)
+        var opened = 0
+        panel.contentView = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(open: { _ in opened += 1 }))
+            .environment(\.showsHover, true).frame(width: size.width, height: size.height))
+        wait(0.5)
+        let middle = CGPoint(x: BoardView.shelf + (size.width - BoardView.shelf) / 2, y: 300)
+        for tool in [Mark.Tool.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text, .spotlight, .magnifier] {
+            click(try button(tool.title))
+            XCTAssertEqual(board.tool, tool)
+            click(middle, CGPoint(x: middle.x + 40, y: middle.y + 30))
+            if tool == .text { XCTAssertNotNil(board.annotation.typing) } else { XCTAssertEqual(board.annotation.marks.count, 1, "\(tool)") }
+            click(try button("撤销一步"))
+            XCTAssertEqual(board.annotation.marks.count, 0, "\(tool)")
+            XCTAssertNil(board.annotation.typing)
+            let wasWhite = board.isWhite
+            click(try button(wasWhite ? "白色背景，点一下改为透明" : "透明背景，点一下改为白色"))
+            XCTAssertNotEqual(board.isWhite, wasWhite, "\(tool)")
+            let before = opened
+            // New canvas, on the shelf.
+            click(try button("现在这张会留在“最近的拼图”里"))
+            XCTAssertEqual(opened, before + 1, "\(tool)")
+            XCTAssertEqual(board.annotation.marks.count, 0, "\(tool)")
+        }
+        click(try button("选择和移动"))
+        XCTAssertNil(board.tool)
+        XCTAssertEqual(board.pieces.count, 1)
+    }
+
     /// Every pane has to take its own clicks, whatever lies beside it.
     func testEveryPaneOfTheClipboardPageTakesClicks() throws {
         model.record(ClipPayload(text: "one"))
