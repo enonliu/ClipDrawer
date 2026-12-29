@@ -60,6 +60,7 @@ final class FocusModelTests: XCTestCase {
         XCTAssertFalse(model.isPlaying, "every round begins in silence")
         XCTAssertTrue(model.offersSounds)
         model.dismissOffer()
+        now += 60
         model.pause()
         model.start()
         XCTAssertFalse(model.offersSounds, "a round that goes on does not ask again")
