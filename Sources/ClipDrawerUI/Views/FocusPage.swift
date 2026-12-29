@@ -328,7 +328,7 @@ private struct SoundMixer: View {
                 }
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .frame(maxWidth: 130).fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: 130, alignment: .leading)
         }
     }
 
