@@ -136,7 +136,7 @@ struct ShortcutPicker: View {
             HStack(spacing: 6) {
                 let current = settings[keyPath: shortcut]
                 Button { monitor != nil ? stop() : record() } label: {
-                    Text(monitor != nil ? L("请按下新的组合键…", "Press the new keys…") : current?.title ?? L("未设置", "None"))
+                    Text(monitor != nil ? L("请按下新的组合键…", "Press the new keys…") : current?.title ?? L("未设置", "Not set"))
                         .frame(minWidth: 120)
                 }
                 .help(L("点一下，再按下新的组合键。按 Esc 取消", "Click, then press the new keys. Press Esc to cancel"))
