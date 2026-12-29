@@ -1,3 +1,5 @@
+import Foundation
+
 /// Moves a selection that was drawn roughly onto what was meant: the outline of a card, a button or a picture, or text.
 ///
 /// An outline is four straight edges that belong together. An edge is where neighboring pixels differ clearly along most of
@@ -124,7 +126,7 @@ extension PixelGrid {
             }
         }
         let border = max(reach / 12, 2)
-        if edges == .all, let pill = pill(near: box, tops, bottoms, across, down, border: border), pill.score > best?.score ?? -1 { return pill.box }
+        if edges == .all, let round = round(near: box, tops, bottoms, reach), round.score > best?.score ?? -1 { return round.box }
         guard var found = best?.box, let chosen = best?.lines else { return nil }
         // A border is part of it, and so is a column that is only partly covered.
         func outer(_ all: [Line], _ line: Line, _ sign: Int, _ from: Int, _ to: Int) -> Int {
@@ -137,50 +139,148 @@ extension PixelGrid {
         return found
     }
 
-    /// The straight part of a line around `middle`, over specks.
-    private func run(of line: Line, around middle: Int) -> Range<Int>? {
-        let end = line.start + line.counts.count - 1, speck = 3
-        func isOn(_ place: Int) -> Bool { line.counts[place - line.start + 1] > line.counts[place - line.start] }
-        guard middle >= line.start, middle < end else { return nil }
-        var from = middle, to = middle, off = 0, place = middle
-        while place >= line.start, off <= speck { if isOn(place) { from = place; off = 0 } else { off += 1 }; place -= 1 }
-        place = middle
-        off = 0
-        while place < end, off <= speck { if isOn(place) { to = place + 1; off = 0 } else { off += 1 }; place += 1 }
-        return to - from > 2 ? from..<to : nil
+    // MARK: Round things
+
+    /// A point on a circle of size 1, starting at the right and going around downward.
+    private static let directions: [(x: Double, y: Double)] = (0..<32).map {
+        let angle = Double($0) * .pi / 16
+        return (cos(angle), sin(angle))
+    }
+    /// Without the points that lie on the straight sides.
+    private static let rightward = directions.filter { $0.x > 0.05 }
+    // Not in one declaration with the other: Swift 6 then takes the first closure for both.
+    private static let leftward = directions.filter { $0.x < -0.05 }
+
+    private func change(_ x: Double, _ y: Double, _ otherX: Double, _ otherY: Double) -> Int? {
+        let column = Int(x.rounded(.down)), row = Int(y.rounded(.down)), otherColumn = Int(otherX.rounded(.down)), otherRow = Int(otherY.rounded(.down))
+        guard column >= 0, row >= 0, column < width, row < height, otherColumn >= 0, otherRow >= 0, otherColumn < width, otherRow < height else { return nil }
+        let one = color(column, row), other = color(otherColumn, otherRow)
+        return abs(one.0 - other.0) + abs(one.1 - other.1) + abs(one.2 - other.2)
     }
 
-    /// The first change along a row, or the outer one of a border.
-    private func outermost(_ places: some Sequence<Int>, _ row: Int, _ border: Int) -> Int? {
-        var found: Int?
-        for place in places {
-            if let found, abs(place - found) > border { return found }
-            if differs(place - 1, row, place, row) { found = place }
+    /// The part of an arc where something ends: a change right at it, and next to none outside of it. A photo changes everywhere.
+    private func arc(_ directions: [(x: Double, y: Double)], x: Double, y: Double, radius: Double, atLeast least: Double) -> Double {
+        var missing = Int(Double(directions.count) * (1 - least)), found = 0
+        for way in directions {
+            func edge(_ inner: Double, _ outer: Double) -> Int? {
+                change(x + way.x * (radius + inner), y + way.y * (radius + inner), x + way.x * (radius + outer), y + way.y * (radius + outer))
+            }
+            if let here = edge(-1, 1), here >= Self.step, let outside = edge(1.5, 3.5), outside * 2 < here { found += 1; continue }
+            missing -= 1
+            if missing < 0 { return 0 }
         }
-        return found
+        return Double(found) / Double(directions.count)
     }
 
-    /// Two level lines of the same length with an arc at each end, whose sides are too short to be found as lines.
-    private func pill(near box: Box, _ tops: [Line], _ bottoms: [Line], _ across: Int, _ down: Int, border: Int) -> (box: Box, score: Double)? {
-        let middle = (box.left + box.right) / 2
-        let above = tops.compactMap { line in run(of: line, around: middle).map { (line.place, $0) } }
-        let below = bottoms.compactMap { line in run(of: line, around: middle).map { (line.place, $0) } }
+    /// How much changes along a circle in all, counting only where something ends.
+    private func strength(x: Double, y: Double, radius: Double) -> Int {
+        Self.directions.reduce(0) { sum, way in
+            func edge(_ inner: Double, _ outer: Double) -> Int {
+                change(x + way.x * (radius + inner), y + way.y * (radius + inner), x + way.x * (radius + outer), y + way.y * (radius + outer)) ?? 0
+            }
+            let here = min(edge(-0.7, 0.7), 40)
+            return here >= Self.step && edge(1.5, 3.5) * 2 < here ? sum + here : sum
+        }
+    }
+
+    private static func worth(_ share: Double) -> Double { 1 - 0.3 * (1 - share) }
+
+    /// Coming from outside, where most of the rows or columns around the middle meet the first change.
+    private func start(_ places: some Sequence<Int>, upright: Bool, around middle: Int, sign: Int) -> Int? {
+        var votes: [Int: Int] = [:]
+        for other in middle - 1...middle + 1 {
+            let changes = places.map { place in
+                (place, change: upright ? change(Double(place - 1), Double(other), Double(place), Double(other)) ?? 0
+                    : change(Double(other), Double(place - 1), Double(other), Double(place)) ?? 0)
+            }
+            let most = changes.map(\.change).max() ?? 0
+            // A shadow outside of it changes less.
+            guard most >= Self.step, let first = changes.first(where: { $0.change * 5 >= min(most, 60) * 2 && $0.change >= Self.step }) else { continue }
+            votes[first.0, default: 0] += 1
+        }
+        return votes.max { ($0.value, $0.key * sign) < ($1.value, $1.key * sign) }?.key
+    }
+
+    /// Something with half circles for ends, or a circle.
+    private func round(near box: Box, _ tops: [Line], _ bottoms: [Line], _ reach: Int) -> (box: Box, score: Double)? {
+        let size = (across: box.right - box.left, down: box.bottom - box.top)
+        let across = Double(min(reach, size.across / 2 - 1)), down = Double(min(reach, size.down / 2 - 1))
         var best: (box: Box, score: Double)?
-        for (top, upper) in above {
-            for (bottom, lower) in below where bottom - top > 7 && abs(upper.lowerBound - lower.lowerBound) <= 4 && abs(upper.upperBound - lower.upperBound) <= 4 {
-                let row = (top + bottom) / 2, round = (bottom - top) / 2 + 3
-                let from = min(upper.lowerBound, lower.lowerBound), to = max(upper.upperBound, lower.upperBound)
-                // The outermost points of the arcs are halfway down.
-                guard let left = outermost((max(from - round, 1)...max(from, 1)).reversed(), row, border),
-                      let right = outermost(min(to, width - 1)...min(to + round, width - 1), row, border),
-                      from - left >= round / 3, abs((from - left) - (right - to)) <= 4,
-                      abs(left - box.left) <= across, abs(right - box.right) <= across else { continue }
-                let far = Double(abs(left - box.left) + abs(right - box.right)) / Double(across) + Double(abs(top - box.top) + abs(bottom - box.bottom)) / Double(down)
-                let score = 1 - 0.35 * far / 4
-                if score > best?.score ?? -1 { best = (Box(left: left, top: top, right: right, bottom: bottom), score) }
+        func far(_ left: Double, _ top: Double, _ right: Double, _ bottom: Double) -> Double {
+            let sides = abs(left - Double(box.left)) + abs(right - Double(box.right)), ends = abs(top - Double(box.top)) + abs(bottom - Double(box.bottom))
+            return 0.35 * (sides / across + ends / down) / 4
+        }
+        // With straight sides above and below, those say how large the arcs are.
+        for top in tops {
+            for bottom in bottoms where bottom.place - top.place > 7 && bottom.place - top.place < size.across + 2 * reach {
+                guard 1 - far(Double(box.left), Double(top.place), Double(box.right), Double(bottom.place)) > best?.score ?? 0 else { continue }
+                let radius = Double(bottom.place - top.place) / 2, y = Double(top.place) + radius
+                func end(_ place: Int, _ directions: [(x: Double, y: Double)], _ sign: Double) -> (place: Double, share: Double)? {
+                    var best: (place: Double, share: Double, score: Double)?
+                    for offset in stride(from: -across, through: across, by: 1) {
+                        let side = Double(place) + offset
+                        let share = arc(directions, x: side - sign * radius, y: y, radius: radius, atLeast: 0.7)
+                        guard share > 0 else { continue }
+                        let score = share - 0.35 * abs(offset) / across
+                        if score > best?.score ?? -1 { best = (side, share, score) }
+                    }
+                    return best.map { ($0.place, $0.share) }
+                }
+                guard let left = end(box.left, Self.leftward, -1), let right = end(box.right, Self.rightward, 1), right.place - left.place > 2 * radius + 1 else { continue }
+                let from = Int(left.place + radius), to = Int(right.place - radius)
+                guard to > from, from >= top.start, to < top.start + top.counts.count, from >= bottom.start, to < bottom.start + bottom.counts.count else { continue }
+                let straight = min(top.covered(from, to), bottom.covered(from, to))
+                guard straight >= 0.8 || to - from < 6 else { continue }
+                let score = Self.worth((left.share + right.share) / 2) - far(left.place, Double(top.place), right.place, Double(bottom.place))
+                if score > best?.score ?? -1 {
+                    best = (Box(left: Int(left.place), top: top.place, right: Int(right.place), bottom: bottom.place), score)
+                }
             }
         }
-        return best
+        var isCircle = false
+        // Every circle about there. Large ones would take too long, and are rare.
+        let most = max(size.across, size.down), least = min(size.across, size.down)
+        if most <= 12 * reach, most - least <= 2 * Int(min(across, down)) {
+            var circle: (x: Double, y: Double, radius: Double, score: Double)?
+            func attempt(_ x: Double, _ y: Double, _ radius: Double) {
+                let edges = (x - radius, y - radius, x + radius, y + radius)
+                guard abs(edges.0 - Double(box.left)) <= across, abs(edges.2 - Double(box.right)) <= across,
+                      abs(edges.1 - Double(box.top)) <= down, abs(edges.3 - Double(box.bottom)) <= down else { return }
+                let cost = far(edges.0, edges.1, edges.2, edges.3), score = max(circle?.score ?? 0, best?.score ?? 0)
+                guard 1 - cost > score else { return }
+                let share = arc(Self.directions, x: x, y: y, radius: radius, atLeast: 0.7)
+                if share > 0, Self.worth(share) - cost > score { circle = (x, y, radius, Self.worth(share) - cost) }
+            }
+            let x = Double(box.left + box.right) / 2, y = Double(box.top + box.bottom) / 2, radius = Double(most + least) / 4
+            for size in stride(from: max(radius - min(across, down), 4), through: radius + min(across, down), by: 1) {
+                for sideways in stride(from: -across, through: across, by: 1.5) {
+                    for ahead in stride(from: -down, through: down, by: 1.5) { attempt(x + sideways, y + ahead, size) }
+                }
+            }
+            if let rough = circle {
+                // In a shadow, or on the inside of a border, the change is weaker than at the edge itself.
+                var strongest = 0
+                for size in stride(from: -4, through: 3, by: 0.5) { for sideways in stride(from: -2.0, through: 2, by: 0.5) { for ahead in stride(from: -2.0, through: 2, by: 0.5) {
+                    let strength = strength(x: rough.x + sideways, y: rough.y + ahead, radius: rough.radius + size)
+                    if strength > strongest { strongest = strength; circle = (rough.x + sideways, rough.y + ahead, rough.radius + size, rough.score) }
+                } } }
+            }
+            if let circle, circle.score > best?.score ?? 0 {
+                isCircle = true
+                best = (Box(left: Int((circle.x - circle.radius).rounded()), top: Int((circle.y - circle.radius).rounded()),
+                            right: Int((circle.x + circle.radius).rounded()), bottom: Int((circle.y + circle.radius).rounded())), circle.score)
+            }
+        }
+        guard var found = best else { return nil }
+        // To the pixel, from outside.
+        let row = (found.box.top + found.box.bottom) / 2, column = (found.box.left + found.box.right) / 2, near = isCircle ? 1 : 3
+        guard row > 0, row < height - 1, column > 0, column < width - 1 else { return found }
+        func rising(_ place: Int, _ end: Int) -> ClosedRange<Int> { min(max(place - near, 1), end - 1)...min(max(place + near, 1), end - 1) }
+        if let left = start(rising(found.box.left, width), upright: true, around: row, sign: -1) { found.box.left = left }
+        if let right = start(rising(found.box.right, width).reversed(), upright: true, around: row, sign: 1) { found.box.right = right }
+        if let top = start(rising(found.box.top, height), upright: false, around: column, sign: -1) { found.box.top = top }
+        if let bottom = start(rising(found.box.bottom, height).reversed(), upright: false, around: column, sign: 1) { found.box.bottom = bottom }
+        return found
     }
 
     // MARK: Content

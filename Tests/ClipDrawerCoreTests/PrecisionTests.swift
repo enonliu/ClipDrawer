@@ -27,14 +27,15 @@ final class PrecisionTests: XCTestCase {
     }
 
     /// 200 x 160, a gradient. On it a white card at (40, 30) of 100 x 80 with round corners, a soft shadow and a line of text.
-    /// Right next to it a picture at (146, 30) of 40 x 80, and below a round button at (40, 124) of 70 x 21.
+    /// Right next to it a picture at (146, 30) of 40 x 80, and below a round button at (40, 124) of 70 x 21
+    /// and a round photo with a ring at (145, 120) of 37 x 37.
     private func page<Result>(_ body: (PixelGrid) -> Result) -> Result {
         let width = 200, height = 160
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         func isInside(_ x: Int, _ y: Int, _ left: Int, _ top: Int, _ wide: Int, _ high: Int, round: Int) -> Bool {
             guard x >= left, x < left + wide, y >= top, y < top + high else { return false }
             let across = max(left + round - x, x - (left + wide - 1 - round), 0), down = max(top + round - y, y - (top + high - 1 - round), 0)
-            return across * across + down * down <= round * round
+            return across * across + down * down <= round * (round + 1)
         }
         for y in 0..<height { for x in 0..<width {
             var color = [200 - x / 4, 210 - y / 4, 230]
@@ -44,6 +45,8 @@ final class PrecisionTests: XCTestCase {
             if (60..<110).contains(x), (60..<68).contains(y), x % 5 != 0 { color = [30, 30, 30] }
             if isInside(x, y, 146, 30, 40, 80, round: 0) { color = [180, 60 + x % 7, 40 + y % 5] }
             if isInside(x, y, 40, 124, 70, 21, round: 10) { color = [20, 90, 220] }
+            if isInside(x, y, 145, 120, 37, 37, round: 18) { color = [90, 90, 90] }
+            if isInside(x, y, 147, 122, 33, 33, round: 16) { color = [x * 37 % 200, y * 53 % 200, (x + y) * 29 % 200] }
             for part in 0..<3 { pixels[(y * width + x) * 4 + part] = UInt8(color[part]) }
         } }
         return pixels.withUnsafeBytes { body(PixelGrid(base: $0.baseAddress!, width: width, height: height, bytesPerRow: width * 4)) }
@@ -51,7 +54,7 @@ final class PrecisionTests: XCTestCase {
 
     func testFittingFindsWhatWasMeant() {
         let card = PixelGrid.Box(left: 40, top: 30, right: 140, bottom: 110), picture = PixelGrid.Box(left: 146, top: 30, right: 186, bottom: 110)
-        let button = PixelGrid.Box(left: 40, top: 124, right: 110, bottom: 145)
+        let button = PixelGrid.Box(left: 40, top: 124, right: 110, bottom: 145), photo = PixelGrid.Box(left: 145, top: 120, right: 182, bottom: 157)
         page { grid in
             for (one, two, three, four) in [(0, 0, 0, 0), (-5, 6, 4, -3), (6, -5, -6, 7), (9, 9, 9, 9), (-8, -8, -8, -8)] {
                 func near(_ box: PixelGrid.Box) -> PixelGrid.Box {
@@ -60,6 +63,7 @@ final class PrecisionTests: XCTestCase {
                 XCTAssertEqual(grid.fitted(near(card), reach: 14), card, "neither the shadow nor the text nor the picture beside it")
                 XCTAssertEqual(grid.fitted(near(picture), reach: 14), picture)
                 if one > -8 { XCTAssertEqual(grid.fitted(near(button), reach: 14), button, "round ends") }
+                if abs(one) < 8 { XCTAssertEqual(grid.fitted(near(photo), reach: 14), photo, "round, with the ring") }
             }
             XCTAssertEqual(grid.fitted(.init(left: 58, top: 57, right: 113, bottom: 70), reach: 14), PixelGrid.Box(left: 61, top: 60, right: 110, bottom: 68), "text")
             XCTAssertEqual(grid.fitted(.init(left: 44, top: 20, right: 120, bottom: 100), edges: .left, reach: 14).left, 40)
