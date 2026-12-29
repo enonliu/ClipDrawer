@@ -75,8 +75,8 @@ struct ActionCluster<Content: View>: View {
 struct SearchField: View {
     let prompt: String
     @Binding var text: String
-    var takesFocus = false
-    var onFocusLost: () -> Void = {}
+    /// For a field that only shows while it is used: it takes the keyboard at once and has a button to leave.
+    var close: (() -> Void)?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -89,15 +89,16 @@ struct SearchField: View {
                 .textFieldStyle(.plain)
                 .font(DS.Typeface.body)
                 .focused($focused)
-                .onAppear { if takesFocus { DispatchQueue.main.async { focused = true } } }
-                .onChange(of: focused) { if !focused { onFocusLost() } }
-            if !text.isEmpty {
-                Button { text = "" } label: {
+                .onAppear { if close != nil { DispatchQueue.main.async { focused = true } } }
+                // What was found stays until the search is left on purpose.
+                .onChange(of: focused) { if !focused, text.isEmpty { close?() } }
+            if !text.isEmpty || close != nil {
+                Button { if let close { close() } else { text = "" } } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(DS.Palette.secondaryText)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(L("清除搜索", "Clear search"))
+                .accessibilityLabel(close == nil ? L("清除搜索", "Clear search") : L("结束搜索", "End search"))
             }
         }
         .padding(.horizontal, 10)
@@ -106,13 +107,28 @@ struct SearchField: View {
     }
 }
 
+private struct DismissalsKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
+extension EnvironmentValues {
+    /// Grows with every click on an empty part of the drawer and with every opening. What is only open for a moment closes then.
+    var dismissals: Int {
+        get { self[DismissalsKey.self] }
+        set { self[DismissalsKey.self] = newValue }
+    }
+}
+
 /// A search button that opens into a field, for columns that are searched less often.
+/// Escape, the button in the field and a click elsewhere end the search.
 struct ExpandingSearch: View {
     let prompt: String
     @Binding var text: String
     /// For a column that makes room for the open field.
     var isOpen: Binding<Bool>?
     @State private var opened = false
+    @State private var id = UUID()
+    @Environment(\.dismissals) private var dismissals
 
     private var isExpanded: Bool { isOpen?.wrappedValue ?? opened }
 
@@ -120,51 +136,21 @@ struct ExpandingSearch: View {
         if let isOpen { isOpen.wrappedValue = value } else { opened = value }
     }
 
+    private func close() {
+        text = ""
+        expand(false)
+    }
+
     var body: some View {
         if isExpanded || !text.isEmpty {
-            SearchField(prompt: prompt, text: $text, takesFocus: true) { if text.isEmpty { expand(false) } }
+            SearchField(prompt: prompt, text: $text, close: close)
                 .frame(maxWidth: 180)
+                .onAppear { InlineEditing.begin(id, cancel: close) }
+                .onDisappear { InlineEditing.end(id) }
+                .onChange(of: dismissals) { close() }
         } else {
             IconButton("magnifyingglass", help: prompt) { expand(true) }
         }
-    }
-}
-
-/// The tile in front of an entry, which turns into the favorite star while its row is hovered.
-struct LeadTile<Content: View>: View {
-    let isStarred: Bool
-    let isRowHovered: Bool
-    /// A picture stays visible behind the star.
-    var isPicture = false
-    /// Nil for what cannot be a favorite.
-    let toggle: (() -> Void)?
-    @ViewBuilder let content: Content
-
-    private var label: String { isStarred ? L("取消收藏", "Remove from Favorites") : L("收藏", "Add to Favorites") }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
-        ZStack {
-            content.opacity(isRowHovered && !isPicture && toggle != nil ? 0 : 1)
-            if let toggle {
-                Button(action: toggle) {
-                    Image(systemName: isStarred ? "star.fill" : "star")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(isPicture ? Color(red: 1, green: 0.78, blue: 0.34) : DS.Palette.amber)
-                        .frame(width: DS.Size.lead.width, height: DS.Size.lead.height)
-                        .background(.black.opacity(isPicture ? 0.45 : 0))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .opacity(isRowHovered ? 1 : 0)
-                .tip(label)
-                .accessibilityLabel(label)
-            }
-        }
-        .frame(width: DS.Size.lead.width, height: DS.Size.lead.height)
-        .background(DS.Palette.chip)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(DS.Palette.separator))
     }
 }
 

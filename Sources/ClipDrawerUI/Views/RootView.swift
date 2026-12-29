@@ -27,10 +27,13 @@ public struct RootView: View {
                     AnnotationView(model: model, session: annotation).id(ObjectIdentifier(annotation))
                         .pane().padding([.horizontal, .top], DS.Space.margin)
                 } else {
-                    switch drawer.page {
-                    case .clipboard: columns(width: geometry.size.width)
-                    case .focus: FocusPage(model: model, focus: model.focus, drawer: drawer)
+                    ZStack {
+                        switch drawer.page {
+                        case .clipboard: columns(width: geometry.size.width).transition(turning(from: -1))
+                        case .focus: FocusPage(model: model, focus: model.focus, drawer: drawer).transition(turning(from: 1))
+                        }
                     }
+                    .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: drawer.page)
                 }
                 bottomBar(panelHeight: geometry.size.height)
             }
@@ -43,6 +46,9 @@ public struct RootView: View {
             .animation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), value: model.undoable?.id)
             .font(DS.Typeface.body)
             .foregroundStyle(DS.Palette.text)
+            .environment(\.dismissals, drawer.openings + drawer.clicksAside)
+            .contentShape(Rectangle())
+            .onTapGesture { drawer.clickAside() }
             .drawerSurface(painter.backdrop(geometry.size, isDark: colorScheme == .dark))
         }
         .clipped()
@@ -51,6 +57,9 @@ public struct RootView: View {
         // The columns do not watch the settings, so they are made again.
         .id(Language.current)
     }
+
+    /// A page comes in from its own side and leaves to it.
+    private func turning(from side: CGFloat) -> AnyTransition { .offset(x: side * 56).combined(with: .opacity) }
 
     private func columns(width: CGFloat) -> some View {
         let visible = settings.visibleColumns

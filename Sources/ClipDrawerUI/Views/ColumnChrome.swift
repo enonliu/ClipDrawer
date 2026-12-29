@@ -33,6 +33,23 @@ struct Thumbnail: View {
     }
 }
 
+/// The icon of the app that something was copied from.
+struct AppIcon: View {
+    let bundleID: String?
+
+    var body: some View {
+        Group {
+            if let bundleID, let icon = AppIcons.icon(bundleID) {
+                Image(decorative: icon, scale: 2).resizable().scaledToFit()
+            } else {
+                Image(systemName: "app.dashed").resizable().scaledToFit().foregroundStyle(.tertiary)
+            }
+        }
+        .frame(width: DS.Size.appIcon, height: DS.Size.appIcon)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Dates in the interface language, whatever language macOS runs in.
 enum DateLabel {
     private static let relative = Dictionary(uniqueKeysWithValues: Language.allCases.map { language in

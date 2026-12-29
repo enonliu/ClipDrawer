@@ -19,6 +19,7 @@ final class PageTests: XCTestCase {
         suite = "clipdrawer.tests.\(UUID().uuidString)"
         let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
         settings.language = .chinese
+        settings.panelHeight = size.height
         model = try AppModel(settings: settings, supportDirectory: support, pasteboard: NSPasteboard(name: .init(suite)))
         model.focus.toggleMute()
         model.addTodo("a")
@@ -26,6 +27,7 @@ final class PageTests: XCTestCase {
         panel = DrawerPanel()
         panel.contentView = NSHostingView(rootView: RootView(model: model, settings: settings, drawer: drawer)
             .environment(\.showsHover, true).frame(width: size.width, height: size.height))
+        panel.onTurn = { [drawer] in drawer?.turn($0) }
         panel.setFrame(NSRect(origin: NSScreen.main?.frame.origin ?? .zero, size: size), display: true)
         panel.makeKeyAndOrderFront(nil)
         wait(0.5)
@@ -84,6 +86,91 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(model.history.map(\.text), ["one"])
         click(try button("新建笔记"))
         XCTAssertNotNil(model.editor)
+    }
+
+    private func press(_ code: UInt16, _ characters: String = "") {
+        panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                                         context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!)
+        wait(0.4)
+    }
+
+    private var fieldEditor: NSTextView? { (panel.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil } }
+
+    /// The buttons of an entry keep their places: what favorites it stands at the end of the row, not in front of it.
+    func testTheStarStandsWithTheOtherButtons() throws {
+        model.record(ClipPayload(text: "one"))
+        drawer.page = .clipboard
+        wait(0.5)
+        let star = try button("收藏"), delete = try button("删除"), edit = try button("编辑")
+        XCTAssertEqual(star.y, delete.y, accuracy: 1)
+        XCTAssertGreaterThan(star.x, delete.x)
+        XCTAssertGreaterThan(delete.x, edit.x)
+    }
+
+    func testASearchEndsWithAClickElsewhereOrEscape() throws {
+        model.record(ClipPayload(text: "one"))
+        var closed = 0
+        panel.onEscape = { closed += 1 }
+        drawer.page = .clipboard
+        wait(0.5)
+        // An empty part of the list, and the gap between two panes.
+        for aside in [CGPoint(x: 200, y: 400), CGPoint(x: size.width / 2, y: size.height - DS.Size.tabStrip - 2)] {
+            for typed in ["", "nothing like this"] {
+                click(try button("搜索历史"))
+                let editor = try XCTUnwrap(fieldEditor, "the field takes the keyboard")
+                if !typed.isEmpty { editor.insertText(typed, replacementRange: editor.selectedRange()); wait(0.3) }
+                XCTAssertThrowsError(try button("搜索历史"))
+                click(aside)
+                XCTAssertNoThrow(try button("搜索历史"), "\(aside) \(typed)")
+                XCTAssertNil(fieldEditor)
+                XCTAssertNoThrow(try button("编辑"), "everything is listed again")
+            }
+        }
+        // A click in the field itself changes nothing.
+        let search = try button("搜索历史")
+        click(search)
+        click(CGPoint(x: search.x - 60, y: search.y))
+        XCTAssertThrowsError(try button("搜索历史"))
+        press(53, "\u{1b}")
+        XCTAssertNoThrow(try button("搜索历史"))
+        XCTAssertEqual(closed, 0, "the drawer stays open")
+        press(53, "\u{1b}")
+        XCTAssertEqual(closed, 1)
+    }
+
+    func testTheArrowKeysSwitchThePageUnlessTextIsBeingTyped() throws {
+        panel.makeFirstResponder(nil)
+        press(124)
+        XCTAssertEqual(drawer.page, .focus, "there is nothing further to the right")
+        press(123)
+        XCTAssertEqual(drawer.page, .clipboard)
+        click(try button("搜索历史"))
+        let editor = try XCTUnwrap(fieldEditor)
+        editor.insertText("abc", replacementRange: editor.selectedRange())
+        press(124)
+        XCTAssertEqual(drawer.page, .clipboard)
+    }
+
+    func testASwipeSidewaysTurnsThePageOnce() {
+        var swipe = SidewaysSwipe()
+        func move(_ x: CGFloat, _ y: CGFloat, began: Bool = false, isWheel: Bool = false, isMomentum: Bool = false, at time: TimeInterval = 0) -> Int? {
+            swipe.take(x: x, y: y, began: began, isWheel: isWheel, isMomentum: isMomentum, at: time)
+        }
+        XCTAssertNil(move(-30, 2, began: true))
+        XCTAssertEqual(move(-30, 2), 1)
+        XCTAssertEqual(move(-90, 0), 0)
+        XCTAssertEqual(move(-90, 0, isMomentum: true), 0)
+        XCTAssertNil(move(30, 0, began: true))
+        XCTAssertEqual(move(30, 0), -1)
+        // Scrolling down a list that drifts a little.
+        XCTAssertNil(move(20, 40, began: true))
+        XCTAssertNil(move(60, 200))
+        XCTAssertNil(move(200, 0, isMomentum: true))
+        // A wheel.
+        XCTAssertNil(move(0, 3, isWheel: true, at: 10))
+        XCTAssertEqual(move(-3, 0, isWheel: true, at: 11), 1)
+        XCTAssertEqual(move(-3, 0, isWheel: true, at: 11.1), 0)
+        XCTAssertEqual(move(3, 0, isWheel: true, at: 12), -1)
     }
 
     func testTheTabsSwitchThePage() {

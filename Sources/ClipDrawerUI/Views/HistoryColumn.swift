@@ -42,7 +42,7 @@ struct HistoryColumn: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(items) { HistoryRow(model: model, item: $0, now: now).separated(isLast: $0.id == items.last?.id, leading: DS.Space.rowInset + DS.Size.lead.width + DS.Space.margin) }
+                        ForEach(items) { HistoryRow(model: model, item: $0, now: now).separated(isLast: $0.id == items.last?.id, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) }
                         if items.isEmpty {
                             EmptyHint(text: model.history.isEmpty ? L("复制过的内容会出现在这里", "What you copy shows up here")
                                 : query.isEmpty ? L("还没有这一类内容", "Nothing of this kind yet") : L("没有找到", "Nothing found"))
@@ -116,16 +116,6 @@ private extension ClipCategory {
         case .colors: return L("只看颜色", "Show only colors")
         }
     }
-
-    var symbol: String {
-        switch self {
-        case .text: return "text.alignleft"
-        case .links: return "link"
-        case .images: return "photo"
-        case .files: return "doc"
-        case .colors: return "paintpalette"
-        }
-    }
 }
 
 private struct DragOut: ViewModifier {
@@ -145,23 +135,22 @@ private struct HistoryRow: View {
 
     var body: some View {
         HoverRow(minHeight: DS.Size.historyRow) { hovering in
-            HStack(spacing: DS.Space.margin) {
-                lead(hovering: hovering)
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: DS.Space.m) {
+                AppIcon(bundleID: item.sourceBundleID)
+                preview
+                VStack(alignment: .leading, spacing: DS.Space.line) {
                     Text(title).font(DS.Typeface.entry).lineLimit(2)
-                    if !details.isEmpty { Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1) }
+                    Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                HStack(spacing: DS.Space.s) {
-                    Text(DateLabel.ago(item.copiedAt, now: now)).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
-                    if model.isFavorite(item) {
-                        Image(systemName: "star.fill").font(.system(size: 12)).foregroundStyle(DS.Palette.amber)
-                            .accessibilityLabel(L("已收藏", "In Favorites"))
-                    }
+                if model.isFavorite(item) {
+                    // Right where the button to change it appears.
+                    Image(systemName: "star.fill").font(.system(size: 13, weight: .medium)).foregroundStyle(DS.Palette.amber)
+                        .frame(width: DS.Size.iconButton).opacity(hovering ? 0 : 1)
+                        .accessibilityLabel(L("已收藏", "In Favorites"))
                 }
-                .fixedSize().opacity(hovering ? 0 : 1)
             }
-            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.s)
+            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
             .overlay(alignment: .trailing) {
                 if hovering {
                     ActionCluster {
@@ -173,6 +162,12 @@ private struct HistoryRow: View {
                             IconButton("pencil.tip.crop.circle", help: L("标注", "Annotate")) { model.annotate(item) }
                         }
                         IconButton("trash", help: L("删除", "Delete")) { animate { model.delete(item) } }
+                        if model.canFavorite(item) {
+                            let isStarred = model.isFavorite(item)
+                            IconButton(isStarred ? "star.fill" : "star",
+                                       help: isStarred ? L("取消收藏", "Remove from Favorites") : L("收藏", "Add to Favorites"),
+                                       tint: DS.Palette.amber) { toggleFavorite() }
+                        }
                     }
                     .padding(.trailing, DS.Space.s)
                 }
@@ -201,24 +196,29 @@ private struct HistoryRow: View {
 
     private func toggleFavorite() { animate { model.toggleFavorite(item) } }
 
-    @ViewBuilder private func lead(hovering: Bool) -> some View {
-        let picture = model.imageURL(item), isStarred = model.isFavorite(item)
-        LeadTile(isStarred: isStarred, isRowHovered: hovering, isPicture: picture != nil,
-                 toggle: model.canFavorite(item) ? toggleFavorite : nil) {
-            if let picture {
-                Thumbnail(url: picture, size: DS.Size.lead)
-            } else if let color = item.color {
-                Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha).accessibilityHidden(true)
-            } else {
-                Image(systemName: item.paths.count > 1 ? "doc.on.doc" : item.category.symbol)
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(DS.Palette.secondaryText).accessibilityHidden(true)
-            }
+    /// What the entry looks like, where words do not tell.
+    @ViewBuilder private var preview: some View {
+        if let picture = model.imageURL(item) {
+            let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
+            Thumbnail(url: picture, size: DS.Size.picture)
+                .frame(width: DS.Size.picture.width, height: DS.Size.picture.height)
+                .background(DS.Palette.field).clipShape(shape).overlay(shape.strokeBorder(DS.Palette.line))
+        } else if let color = item.color {
+            let shape = RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
+            shape.fill(Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha))
+                .overlay(shape.strokeBorder(DS.Palette.line)).frame(width: 32, height: 32).accessibilityHidden(true)
+        } else if item.kind == .files {
+            Image(systemName: item.paths.count > 1 ? "doc.on.doc" : "doc")
+                .font(.system(size: 17)).foregroundStyle(DS.Palette.secondaryText).accessibilityHidden(true)
         }
     }
 
     private var title: String {
         switch item.kind {
-        case .text: return String((item.text ?? "").drop(while: \.isWhitespace).prefix(400))
+        case .text:
+            // An empty line in between would take the place of a line that says something.
+            return (item.text ?? "").drop(while: \.isWhitespace).prefix(400).split(whereSeparator: \.isNewline)
+                .filter { !$0.allSatisfy(\.isWhitespace) }.joined(separator: "\n")
         case .image: return L("图片", "Image")
         case .files: return item.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: L("、", ", "))
         }
@@ -227,6 +227,7 @@ private struct HistoryRow: View {
     private var details: String {
         var parts = [item.sourceName].compactMap { $0 }
         if let width = item.width, let height = item.height { parts.append("\(width) × \(height)") }
+        parts.append(DateLabel.ago(item.copiedAt, now: now))
         return parts.joined(separator: " · ")
     }
 }

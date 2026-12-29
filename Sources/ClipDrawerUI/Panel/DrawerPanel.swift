@@ -1,20 +1,58 @@
 import AppKit
 
-/// While a value is edited in place, Escape cancels that edit and leaves the drawer open.
+/// While a value is edited in place or a list is searched, Escape ends that and leaves the drawer open.
 @MainActor
 enum InlineEditing {
-    private static var current: (id: UUID, cancel: () -> Void)?
+    /// The last one to begin is the first one to end.
+    private static var open: [(id: UUID, cancel: () -> Void)] = []
 
-    static func begin(_ id: UUID, cancel: @escaping () -> Void) { current = (id, cancel) }
+    static func begin(_ id: UUID, cancel: @escaping () -> Void) {
+        end(id)
+        open.append((id, cancel))
+    }
 
     /// `id` keeps a field that closes late from ending the edit of the next one.
-    static func end(_ id: UUID) { if current?.id == id { current = nil } }
+    static func end(_ id: UUID) { open.removeAll { $0.id == id } }
 
     static func cancel() -> Bool {
-        guard let edit = current else { return false }
-        current = nil
+        guard let edit = open.popLast() else { return false }
         edit.cancel()
         return true
+    }
+}
+
+/// Tells a swipe sideways from scrolling up and down, and counts it once.
+struct SidewaysSwipe {
+    static let distance: CGFloat = 50
+
+    private var moved = CGSize.zero
+    private var hasTurned = false
+    private var lastWheel: TimeInterval = 0
+
+    /// Whether this belongs to a swipe that has turned the page already, up to its last bit of momentum.
+    func isOver(_ event: NSEvent) -> Bool { hasTurned && event.phase != .began && !(event.phase == [] && event.momentumPhase == []) }
+
+    /// Nil leaves the event to the lists, 0 swallows it, and anything else turns the page.
+    mutating func take(_ event: NSEvent) -> Int? {
+        take(x: event.scrollingDeltaX, y: event.scrollingDeltaY, began: event.phase == .began,
+             isWheel: event.phase == [] && event.momentumPhase == [], isMomentum: event.momentumPhase != [], at: event.timestamp)
+    }
+
+    mutating func take(x: CGFloat, y: CGFloat, began: Bool, isWheel: Bool, isMomentum: Bool, at time: TimeInterval) -> Int? {
+        if isWheel {
+            // A wheel that tilts, or one turned with ⇧ held. It sends single steps without an end.
+            guard abs(x) > abs(y) else { return nil }
+            defer { lastWheel = time }
+            return time - lastWheel > 0.4 ? (x < 0 ? 1 : -1) : 0
+        }
+        if began { (moved, hasTurned) = (.zero, false) }
+        if hasTurned { return 0 }
+        guard !isMomentum else { return nil }
+        moved.width += x
+        moved.height += y
+        guard abs(moved.width) > Self.distance, abs(moved.width) > 2 * abs(moved.height) else { return nil }
+        hasTurned = true
+        return moved.width < 0 ? 1 : -1
     }
 }
 
@@ -22,6 +60,13 @@ enum InlineEditing {
 /// ⌘V goes to the app the user was in.
 class DrawerPanel: NSPanel {
     var onEscape: () -> Void = {}
+    /// An arrow key or a swipe sideways: 1 for the page on the right, -1 for the one on the left.
+    var onTurn: (Int) -> Void = { _ in }
+    /// Whether a click elsewhere takes the keyboard away from a text field.
+    var leavesFields: () -> Bool = { true }
+    private var swipe = SidewaysSwipe()
+    /// Whether the mouse was last pressed on something to type in.
+    private(set) static var pressedField = false
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -53,7 +98,49 @@ class DrawerPanel: NSPanel {
             if !InlineEditing.cancel() { onEscape() }
             return
         }
+        switch event.type {
+        case .keyDown:
+            if let step = [UInt16(123): -1, 124: 1][event.keyCode], !isTyping,
+               event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty {
+                onTurn(step)
+                return
+            }
+        case .scrollWheel:
+            if swipe.isOver(event) || !scrollsSideways(at: event.locationInWindow), let step = swipe.take(event) {
+                if step != 0 { onTurn(step) }
+                return
+            }
+        case .leftMouseDown:
+            Self.pressedField = isField(at: event.locationInWindow)
+            let field = (firstResponder as? NSText).flatMap { $0.isFieldEditor ? $0 : nil }
+            super.sendEvent(event)
+            // A click on a plain part of the drawer would otherwise leave the cursor blinking in the field.
+            if let field, !Self.pressedField, firstResponder === field, leavesFields() { makeFirstResponder(nil) }
+            return
+        default: break
+        }
         super.sendEvent(event)
+    }
+
+    /// The arrows belong to the text, unless there is none.
+    private var isTyping: Bool {
+        guard let text = firstResponder as? NSText else { return false }
+        return !text.isFieldEditor || !text.string.isEmpty || (text as? NSTextView)?.hasMarkedText() == true
+    }
+
+    /// What was hit, and everything around it.
+    private func views(at point: NSPoint) -> [NSView] {
+        guard let contentView, let hit = contentView.hitTest(contentView.superview?.convert(point, from: nil) ?? point) else { return [] }
+        return Array(sequence(first: hit, next: \.superview))
+    }
+
+    private func isField(at point: NSPoint) -> Bool { views(at: point).contains { $0 is NSTextField || $0 is NSText } }
+
+    private func scrollsSideways(at point: NSPoint) -> Bool {
+        views(at: point).contains { view in
+            guard let scroll = view as? NSScrollView, let content = scroll.documentView else { return false }
+            return content.frame.width > scroll.contentView.bounds.width + 1
+        }
     }
 
     /// The menu bar shows another app's menus, so the editing shortcuts are handled here.

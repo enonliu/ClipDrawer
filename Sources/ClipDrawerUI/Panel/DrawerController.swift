@@ -3,7 +3,7 @@ import Combine
 import QuartzCore
 import SwiftUI
 
-public enum DrawerPage { case clipboard, focus }
+public enum DrawerPage: Int, CaseIterable { case clipboard, focus }
 
 @MainActor
 public final class DrawerState: ObservableObject {
@@ -11,11 +11,23 @@ public final class DrawerState: ObservableObject {
     /// Grows by one at every opening, so views can reset a search or refresh the date.
     @Published var openings = 0
     @Published package var page: DrawerPage
+    /// Grows with every click on a part of the drawer that does nothing itself.
+    @Published private(set) var clicksAside = 0
     /// A to-do being typed. It outlives the views, which are released while the drawer is closed.
     var todoDraft = ""
     public init(open: Bool = false, page: DrawerPage = .clipboard) {
         self.page = page
         isOpen = open
+    }
+
+    /// Goes to the page beside this one, if there is one.
+    func turn(_ step: Int) {
+        if let next = DrawerPage(rawValue: page.rawValue + step) { page = next }
+    }
+
+    func clickAside() {
+        // Fields handle their clicks themselves, but SwiftUI may count them here too.
+        if !DrawerPanel.pressedField { clicksAside += 1 }
     }
 }
 
@@ -53,6 +65,9 @@ public final class DrawerController {
         frame.layer?.masksToBounds = true
         panel.contentView = frame
         panel.onEscape = { [weak self] in self?.close() }
+        panel.onTurn = { [weak self] step in if self?.model.annotation == nil { self?.state.turn(step) } }
+        // The buttons beside a picture change the text being put on it.
+        panel.leavesFields = { [weak self] in self?.model.annotation == nil }
         model.closeDrawer = { [weak self] in self?.close() }
         model.dragBegan = { [weak self] in self?.followDrag() }
         model.settings.$theme.sink { [weak self] in self?.panel.appearance = $0.appearance }.store(in: &subscriptions)

@@ -106,15 +106,17 @@ enum DS {
         /// The header while something is edited.
         static let toolbar: CGFloat = 44
         static let iconButton: CGFloat = 28
-        static let lead = CGSize(width: 52, height: 46)
-        static let historyRow: CGFloat = 72
+        static let appIcon: CGFloat = 28
+        /// A copied picture in the history.
+        static let picture = CGSize(width: 104, height: 60)
+        static let historyRow: CGFloat = 60
         static let favoriteRow: CGFloat = 52
         static let noteRow: CGFloat = 64
         static let todoRow: CGFloat = 58
-        /// The switch between the pages. What stands above it in the middle of a page is as wide.
+        /// The switch between the pages while the pointer is over it. What stands above it in the middle of a page is as wide.
         static let tabs = CGSize(width: 268, height: 28)
         /// The strip below the panes that holds the tabs.
-        static let tabStrip: CGFloat = 48
+        static let tabStrip: CGFloat = 38
     }
 
     enum Typeface {
@@ -139,6 +141,8 @@ enum DS {
 
         /// The marker that moves to the page being chosen.
         static let slide = Animation.spring(response: 0.38, dampingFraction: 0.78)
+        /// One page giving way to the other.
+        static let page = Animation.spring(response: 0.36, dampingFraction: 0.9)
 
         /// Returns `nil` when the person has asked the system to reduce motion.
         static func resolve(_ animation: Animation, reduceMotion: Bool) -> Animation? {

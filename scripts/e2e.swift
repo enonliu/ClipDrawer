@@ -382,8 +382,8 @@ if let point = start("second copy") {
     move(point)
     pause(0.4)
     shoot("hover")
-    // The app icon at the left end of the row turns into the star.
-    if let row = find("second copy") { click(CGPoint(x: row.minX - 26, y: row.midY + 8)) }
+    // The star is the last button of the row, a little to the left of the one that clears the history.
+    if let row = find("second copy"), let more = find("更多") { click(CGPoint(x: more.midX - 6, y: row.midY + 8)) }
     pause(0.8)
     check("the star adds a favorite", json("Data/Favorites").compactMap { $0["text"] as? String } == ["second copy"],
           "\(json("Data/Favorites"))")
