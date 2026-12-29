@@ -5,12 +5,13 @@ import SwiftUI
 extension View {
     /// Shows a picture large while the pointer rests on its small version. What is beside it, from `lead` points before it
     /// and `width` points wide, stays free: other rows and buttons are there.
-    func peek(_ url: URL?, lead: CGFloat, width: CGFloat) -> some View { modifier(Peek(url: url, lead: lead, width: width)) }
+    /// Without a width, all of the scrolling list it is in stays free.
+    func peek(_ url: URL?, lead: CGFloat = 0, width: CGFloat? = nil) -> some View { modifier(Peek(url: url, lead: lead, width: width)) }
 }
 
 private struct Peek: ViewModifier {
     let url: URL?
-    let lead: CGFloat, width: CGFloat
+    let lead: CGFloat, width: CGFloat?
     @State private var hasPointer = false
 
     func body(content: Content) -> some View {
@@ -25,7 +26,7 @@ private struct Peek: ViewModifier {
 
 private struct PeekAnchor: NSViewRepresentable {
     let url: URL
-    let lead: CGFloat, width: CGFloat
+    let lead: CGFloat, width: CGFloat?
 
     func makeNSView(context: Context) -> PeekAnchorView { PeekAnchorView(url: url, lead: lead, width: width) }
     func updateNSView(_ view: PeekAnchorView, context: Context) {}
@@ -35,9 +36,9 @@ private struct PeekAnchor: NSViewRepresentable {
 /// Lies behind a small picture and knows where it is on the screen.
 final class PeekAnchorView: NSView {
     let url: URL
-    let lead: CGFloat, width: CGFloat
+    let lead: CGFloat, width: CGFloat?
 
-    init(url: URL, lead: CGFloat, width: CGFloat) {
+    init(url: URL, lead: CGFloat, width: CGFloat?) {
         (self.url, self.lead, self.width) = (url, lead, width)
         super.init(frame: .zero)
     }
@@ -49,6 +50,15 @@ final class PeekAnchorView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil { PicturePeek.shared.pointerEntered(self) } else { PicturePeek.shared.hide(from: self) }
+    }
+
+    /// What the large picture must not cover, on the screen.
+    var free: CGRect? {
+        guard let window, let place else { return nil }
+        if let width { return CGRect(x: place.minX - lead, y: place.minY, width: width, height: place.height) }
+        guard let list = enclosingScrollView else { return place }
+        let area = window.convertToScreen(list.convert(list.bounds, to: nil))
+        return CGRect(x: min(area.minX, place.minX), y: place.minY, width: max(area.maxX, place.maxX) - min(area.minX, place.minX), height: place.height)
     }
 
     /// Of the small picture, on the screen.
@@ -125,8 +135,7 @@ final class PicturePeek {
         guard let anchor, let place = anchor.place, let parent = anchor.window, parent.isVisible, let screen = parent.screen ?? .main,
               // Rows also move under a pointer that rests.
               place.contains(NSEvent.mouseLocation) else { return }
-        let beside = CGRect(x: place.minX - anchor.lead, y: place.minY, width: anchor.width, height: place.height)
-        show(anchor.url, beside: beside, small: place, on: screen, above: parent)
+        show(anchor.url, beside: anchor.free ?? place, small: place, on: screen, above: parent)
         let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
             MainActor.assumeIsolated { PicturePeek.shared.check() }
         }

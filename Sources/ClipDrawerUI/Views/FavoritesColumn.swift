@@ -199,6 +199,7 @@ struct FavoritesColumn: View {
                     .overlay(alignment: .topTrailing) {
                         if hovering && renaming != favorite.id { ActionCluster(isOnPicture: true) { actions(favorite) }.padding(DS.Space.xs) }
                     }
+                    .peek(model.imageURL(favorite))
                 if renaming == favorite.id {
                     nameField(favorite).padding(.top, DS.Space.line)
                 } else if !favorite.name.isEmpty {
