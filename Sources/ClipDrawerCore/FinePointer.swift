@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Where the crosshair is. It follows the mouse, but can be slowed down or moved with keys, and then the two are apart.
 /// They stay apart until the mouse is moved on purpose, so that a click does not shift what was just lined up.

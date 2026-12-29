@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Where pictures go on a canvas: how they line up with each other while one is moved or resized.
 /// Measured from the top left corner.
