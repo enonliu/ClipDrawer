@@ -120,7 +120,7 @@ enum Selection {
 /// One screen while a screenshot is being made: its frozen picture, the selection and the marks.
 @MainActor
 final class CaptureSession: ObservableObject {
-    enum Action { case scroll, save, pin, share, cancel, done, combine }
+    enum Action { case scroll, save, pin, share, cancel, done, combine, read, later, reopen }
 
     private enum Dragging {
         case new(CGPoint), move(CGRect, CGPoint), resize(CGRect, Selection.Grip)
@@ -147,6 +147,12 @@ final class CaptureSession: ObservableObject {
         // Half a point would be half a pixel then.
         didSet { if isSingleScale, let selection { self.selection = Selection.aligned(selection) } }
     }
+    /// The text in the selection is being looked for.
+    @Published private(set) var isReading = false
+    /// Said over the screen.
+    @Published private(set) var message: String?
+    /// There is an earlier screenshot whose marks can still be changed.
+    var canReopen = false
     /// The next picture goes on the canvas that is open, and not to the clipboard.
     let isForBoard: Bool
     let pointer: CapturePointer
@@ -426,6 +432,15 @@ final class CaptureSession: ObservableObject {
         case kVK_ANSI_L: pointer.showsLoupe.toggle(); onLoupe(pointer.showsLoupe)
         case kVK_ANSI_C: copyColor()
         case kVK_ANSI_V: putAwayTool()
+        case kVK_ANSI_T:
+            guard selection != nil, !isReading else { return false }
+            perform(.read)
+        case kVK_ANSI_3, kVK_ANSI_Keypad3:
+            guard selection == nil, anchor == nil else { return false }
+            perform(.later)
+        case kVK_ANSI_E:
+            guard selection == nil, anchor == nil, canReopen else { return false }
+            perform(.reopen)
         case kVK_ANSI_R:
             guard selection == nil, lastArea != nil else { return false }
             repeatLastArea()
@@ -457,6 +472,18 @@ final class CaptureSession: ObservableObject {
         let note = L("已复制 \(color)", "Copied \(color)")
         pointer.note = note
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak pointer] in if pointer?.note == note { pointer?.note = nil } }
+    }
+
+    func startReading() {
+        isReading = true
+        message = L("正在识别文字…", "Looking for text…")
+    }
+
+    /// `problem` is why there is nothing to copy.
+    func endReading(_ problem: String) {
+        isReading = false
+        message = problem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in if self?.message == problem { self?.message = nil } }
     }
 
     /// Choosing the tool in use again goes back to dragging the selection.

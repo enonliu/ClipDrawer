@@ -109,6 +109,21 @@ func measureDay() async throws -> Bool {
     await pause(15)
     report("a long screenshot")
 
+    for _ in 0..<5 {
+        rehearsal.cover()
+        await pause(0.5)
+        rehearsal.select()
+        if await rehearsal.read() == nil { print("FAIL  no text was read"); passed = false }
+        await pause(2)
+    }
+    await pause(15)
+    report("text read 5 times")
+    rehearsal.combine(3)
+    await pause(1)
+    _ = rehearsal.finishCombining()
+    await pause(15)
+    report("3 screens put together")
+
     let focus = model.focus
     focus.setVolume(0.02)
     for sound in Sound.allCases { focus.set(sound, to: 0.5) }

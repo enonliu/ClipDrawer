@@ -1,7 +1,8 @@
 // Measures the memory that screenshots take, on the screens of this Mac, with made-up pictures.
-// Usage: swift run -c release CaptureMemory [drawer | day]
+// Usage: swift run -c release CaptureMemory [drawer | day | read]
 // With `drawer` it measures what the drawer leaves behind instead; see Drawer.swift.
 // With `day` it does everything once in one app; see Day.swift.
+// With `read` it measures how well text is recognized; see Reading.swift.
 // Needs no permission and leaves the clipboard and ClipDrawer's data alone, but covers the screens on and off for about
 // a minute and a half, and then takes another minute.
 import AppKit
@@ -147,6 +148,28 @@ func measure() async throws -> Bool {
         if size == .zero { print("FAIL  the canvas gave no picture"); passed = false }
     }
 
+    rehearsal.cover()
+    await pause(0.5)
+    rehearsal.select()
+    rehearsal.mark()
+    await pause(0.5)
+    rehearsal.finish()
+    await pause(1)
+    let marks = await rehearsal.reopen()
+    await pause(4)
+    report("reopened with \(marks) marks", isOver: true)
+    if marks < 5 { print("FAIL  the marks were not there any more"); passed = false }
+
+    for round in 1...3 {
+        rehearsal.cover()
+        await pause(0.5)
+        rehearsal.select()
+        let text = await rehearsal.read()
+        await pause(4)
+        report("text read, round \(round)", isOver: true)
+        if text?.contains("quick brown fox") != true { print("FAIL  read \(text ?? "nothing")"); passed = false }
+    }
+
     // Nothing may pile up over a day of screenshots.
     for round in 1...10 {
         rehearsal.cover()
@@ -164,10 +187,14 @@ func measure() async throws -> Bool {
     return passed
 }
 
+// Text is recognized in another process, which is this program again.
+if let status = TextReader.run(CommandLine.arguments) { exit(status) }
+TextReader.useThisProgram()
 NSApplication.shared.setActivationPolicy(.accessory)
 Task { @MainActor in
     do {
-        let passed = CommandLine.arguments.contains("day") ? try await measureDay()
+        let passed = CommandLine.arguments.contains("read") ? try await measureReading()
+            : CommandLine.arguments.contains("day") ? try await measureDay()
             : CommandLine.arguments.contains("drawer") ? try await measureDrawer() : try await measure()
         exit(passed ? 0 : 1)
     } catch { print("FAIL  \(error)"); exit(1) }

@@ -28,6 +28,13 @@ struct CaptureView: View {
                 }
                 hint
             }
+            if let message = session.message {
+                Text(message).font(DS.Typeface.bodyStrong).foregroundStyle(.white).fixedSize()
+                    .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
+                    .background(.black.opacity(0.75), in: Capsule())
+                    .position(x: session.bounds.width / 2, y: 96)
+                    .allowsHitTesting(false)
+            }
             PointerOverlay(pointer: session.pointer, selection: session.selection, isActive: session.isAiming || session.tool == .ruler,
                            showsLines: session.isAiming)
                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -42,8 +49,10 @@ struct CaptureView: View {
             Text(L("点一下选中窗口，拖动选择区域，按 Esc 取消", "Click to select a window, drag to select an area, press Esc to cancel"))
                 .font(DS.Typeface.bodyStrong).foregroundStyle(.white)
             Text(L("WASD 或方向键微移 · 按住 ⌘ 减速 · 按住 Z 放大 · L 放大镜 · C 复制颜色", "WASD or arrows to nudge · Hold ⌘ to slow down · Hold Z to zoom · L for a loupe · C to copy the color")
-                 + (session.lastArea == nil ? "" : L(" · R 上次区域", " · R for the last area")))
-                .font(DS.Typeface.caption).foregroundStyle(.white.opacity(0.8))
+                 + "\n" + L("3 延时 3 秒", "3 to wait 3 seconds")
+                 + (session.lastArea == nil ? "" : L(" · R 上次区域", " · R for the last area"))
+                 + (session.canReopen ? L(" · E 继续改上一张", " · E to edit the last one") : ""))
+                .font(DS.Typeface.caption).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
         }
         .fixedSize()
         .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
@@ -127,11 +136,11 @@ struct CaptureToolbar: View {
     @ObservedObject var annotation: AnnotationSession
     let optionsOnTop: Bool
 
-    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text, .ruler]
+    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text, .spotlight, .magnifier, .ruler]
     private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38, gap: CGFloat = 6
     /// The switch to single scale only makes sense on a Retina screen.
     @MainActor static func width(_ session: CaptureSession) -> CGFloat {
-        CGFloat(19 + (session.scale > 1 ? 1 : 0) + (session.isForBoard ? 0 : 1)) * button + 2 * 13 + 20
+        CGFloat(22 + (session.scale > 1 ? 1 : 0) + (session.isForBoard ? 0 : 1)) * button + 2 * 13 + 20
     }
     static func height(options shown: Bool) -> CGFloat { shown ? bar + gap + options : bar }
 
@@ -153,6 +162,8 @@ struct CaptureToolbar: View {
             divider
             CaptureButton(symbol: "crop", help: L("贴合内容边缘（A）。点一下边框只贴合那一边", "Fit to the content (A). Click an edge to fit only that one")) { session.fit() }
             CaptureButton(symbol: "arrow.up.and.down.square", help: L("长截图：滚动页面，拼成一张", "Scrolling screenshot: scroll the page to make one long image")) { session.perform(.scroll) }
+            CaptureButton(symbol: "text.viewfinder", help: L("识别文字并复制（T）", "Copy the Text in It (T)")) { session.perform(.read) }
+                .disabled(session.isReading)
             if session.scale > 1 {
                 CaptureButton(label: "1×", help: L("按 1 倍输出：图片尺寸减半，清晰度降低", "Save at 1×: half the size, less sharp"), isOn: session.isSingleScale) {
                     session.isSingleScale.toggle()
@@ -196,7 +207,9 @@ struct MarkOptions: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if tool != .mosaic {
+            if tool == .spotlight {
+                hint(L("拖动框住要突出的地方，其余变暗", "Drag over what should stand out. The rest is dimmed"))
+            } else if tool != .mosaic {
                 if tool != .text, tool != .ruler {
                     ForEach(AnnotationSession.widths.indices, id: \.self) { index in
                         let option = AnnotationSession.widths[index], on = annotation.widthIndex == index
@@ -228,16 +241,20 @@ struct MarkOptions: View {
                     Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)
                     TextFillButton(session: annotation)
                 }
-                if tool == .ruler {
+                if tool == .ruler || tool == .magnifier {
                     Rectangle().fill(DS.Palette.line).frame(width: 1, height: 18).padding(.horizontal, 4)
-                    Text(L("←→ 量横向，↑↓ 量纵向。点一下留在图上，拖动可自己量", "←→ across, ↑↓ up and down. Click to keep it, or drag to measure by hand"))
-                        .font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText).lineLimit(1).fixedSize()
+                    hint(tool == .ruler ? L("←→ 量横向，↑↓ 量纵向。点一下留在图上，拖动可自己量", "←→ across, ↑↓ up and down. Click to keep it, or drag to measure by hand")
+                         : L("框住要放大的地方，再用选择工具把放大图移开", "Drag over what to enlarge, then move the enlarged part with the select tool"))
                 }
             } else {
-                Text(L("拖动选择要遮住的地方", "Drag over what to hide")).font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
+                hint(L("拖动选择要遮住的地方", "Drag over what to hide"))
             }
         }
         .padding(.horizontal, 10)
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText).lineLimit(1).fixedSize()
     }
 }
 
@@ -302,7 +319,7 @@ public enum CapturePreview {
     }
 
     /// The loupe, the enlarged screen, the ruler and a mark that is chosen.
-    public enum Close: String, CaseIterable, Sendable { case loupe, zoom, ruler, picked }
+    public enum Close: String, CaseIterable, Sendable { case loupe, zoom, ruler, picked, spotlight }
 
     @MainActor
     public static func view(screen: CGImage, size: CGSize, showing: Close, at point: CGPoint, selection: CGRect) -> some View {
@@ -328,6 +345,21 @@ public enum CapturePreview {
             session.annotation.addSamples()
             session.putAwayTool()
             session.annotation.select(1)
+        case .spotlight:
+            session.select(selection)
+            func box(_ tool: Mark.Tool, _ area: CGRect) {
+                session.choose(tool)
+                session.annotation.press(at: CGPoint(x: area.minX * session.scale, y: area.minY * session.scale), scale: session.scale)
+                session.annotation.drag(to: CGPoint(x: area.maxX * session.scale, y: area.maxY * session.scale))
+                session.annotation.release(scale: session.scale)
+            }
+            box(.spotlight, CGRect(x: 120, y: 90, width: 420, height: 280))
+            box(.magnifier, CGRect(x: point.x, y: point.y, width: 130, height: 70))
+            session.putAwayTool()
+            session.annotation.startMoving(at: .zero)
+            session.annotation.move(to: CGPoint(x: 120 * session.scale, y: -200 * session.scale))
+            session.annotation.endMoving()
+            session.choose(.magnifier)
         }
         return over(screen, size, session)
     }

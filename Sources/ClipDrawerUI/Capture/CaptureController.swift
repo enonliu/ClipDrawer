@@ -58,6 +58,11 @@ final class CaptureController {
     private var repeatKey: HotKey?
     /// The canvas for several pictures, while there is one.
     private var board: BoardWindow?
+    let notice = Notice()
+    private var countdown: Timer?
+    /// The last screenshot with marks, to go on with them. The file has no name and is gone when the app is.
+    private var earlier: (picture: PixelFile, scale: CGFloat, marks: [Mark])?
+    var canReopen: Bool { earlier != nil }
     /// The canvas asked for the picture that is being taken.
     private var isForBoard = false
     private(set) var covers: [Cover] = []
@@ -100,6 +105,9 @@ final class CaptureController {
     /// `repeating` starts with the area of the last screenshot.
     func begin(repeating: Bool = false, forBoard: Bool = false) {
         guard covers.isEmpty, !isStarting else { return }
+        countdown?.invalidate()
+        countdown = nil
+        notice.hide()
         guard ScreenCapture.isAllowed else { askForPermission(); return }
         isStarting = true
         isForBoard = forBoard
@@ -128,6 +136,37 @@ final class CaptureController {
                 explain(L("截图失败", "Couldn’t take the screenshot"), error.localizedDescription)
             }
         }
+    }
+
+    /// Leaves time to open a menu, which a shortcut would close.
+    func beginLater(after seconds: Int = 3, forBoard: Bool = false) {
+        guard covers.isEmpty, !isStarting else { return }
+        countdown?.invalidate()
+        if forBoard { board?.orderOut(nil) }
+        var left = seconds
+        func tell() {
+            notice.show(.init(symbol: "timer", title: L("\(left) 秒后截图", "Screenshot in \(left)"), detail: L("现在可以打开菜单或移动鼠标", "Open a menu or move the mouse now"),
+                              action: (L("取消", "Cancel"), { [weak self] in
+                self?.countdown?.invalidate()
+                self?.countdown = nil
+                if forBoard { self?.board?.show() }
+            })))
+        }
+        tell()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                left -= 1
+                if left > 0 { return tell() }
+                timer.invalidate()
+                guard let self else { return }
+                notice.hide()
+                // Until the message is off the screen.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.begin(forBoard: forBoard) }
+            }
+        }
+        // Also while a menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        countdown = timer
     }
 
     private func repeatLastArea() {
@@ -165,11 +204,12 @@ final class CaptureController {
             panel.onKeyboard = { [weak self] in self?.active?.handle($0) ?? false }
             if let last, ScreenCapture.displayID(screen).map(Int.init) == last.display { session.lastArea = last.area }
             session.pointer.showsLoupe = model.settings.showsLoupe
+            session.canReopen = canReopen
             session.onLoupe = { [weak self] on in
                 self?.model.settings.showsLoupe = on
                 for cover in self?.covers ?? [] { cover.session.pointer.showsLoupe = on }
             }
-            session.onColor = { [weak self] in self?.model.addColor($0) }
+            session.onColor = { [weak self] in self?.model.addText($0) }
             session.onSelect = { [weak self, weak session] in
                 for cover in self?.covers ?? [] where cover.session !== session { cover.session.deselect() }
             }
@@ -208,17 +248,46 @@ final class CaptureController {
     }
 
     /// Puts a picture on the canvas, and opens one if there is none.
-    private func addToBoard(_ payload: ClipPayload, scale: CGFloat) {
-        guard let png = payload.png else { return }
+    private func addToBoard(_ png: Data, scale: CGFloat, marks: [Mark] = []) {
         let board = self.board ?? openBoard()
-        board.board.add(png, scale: scale)
+        board.board.add(png, scale: scale, marks: marks)
         board.show()
         FreedMemory.returnSoon()
     }
 
+    /// The part of the screen as it was, and the marks on it, measured from its corner.
+    private func parts(_ session: CaptureSession) -> (png: Data, marks: [Mark])? {
+        guard let area = session.selectionInPixels, let png = session.annotation.plainPicture(area)?.png else { return nil }
+        let whole = CGRect(origin: .zero, size: area.size)
+        // Marks elsewhere on the screen are not in the picture either.
+        return (png, session.annotation.marks.filter { session.annotation.extent(of: $0).intersects(area) }.map { $0.mapped(from: area, to: whole) })
+    }
+
+    /// A picture without marks is in the history as it is.
+    private func keepForLater(_ session: CaptureSession) {
+        guard !session.annotation.marks.isEmpty, let parts = parts(session), !parts.marks.isEmpty, let file = try? PixelFile(),
+              (try? file.handle.write(contentsOf: parts.png)) != nil else { return }
+        earlier = (file, session.scale, parts.marks)
+    }
+
+    /// Opens the last screenshot with marks on a canvas, where they can still be changed.
+    func reopen() {
+        guard covers.isEmpty, let earlier, let png = try? earlier.picture.mappedAsWritten() else { return }
+        addToBoard(png, scale: earlier.scale, marks: earlier.marks)
+    }
+
+    /// The canvas on screen, if there is one.
+    var openedBoard: Board? { board?.board }
+    /// Without asking, for tests.
+    func closeBoard() { board?.close() }
+
     private func openBoard() -> BoardWindow {
         let window = BoardWindow(model: model, capture: { [weak self] in self?.begin(forBoard: true) },
-                                 save: { Self.saveFile($0, name: Self.fileName(of: L("拼图", "Canvas"))) },
+                                 save: { [weak self] in
+                                     let kind = L("拼图", "Canvas")
+                                     if let url = self?.saveInFolder($0, kind) { self?.tellSaved(url); return true }
+                                     return Self.saveFile($0, name: Self.fileName(of: kind))
+                                 },
                                  closed: { [weak self] in self?.board = nil })
         board = window
         return window
@@ -228,11 +297,20 @@ final class CaptureController {
 
     private func perform(_ action: CaptureSession.Action, _ session: CaptureSession) {
         guard let cover = covers.first(where: { $0.session === session }) else { return }
-        if action != .cancel, let area = session.selection, let display = ScreenCapture.displayID(cover.screen) {
+        if ![.cancel, .read].contains(action), let area = session.selection, let display = ScreenCapture.displayID(cover.screen) {
             model.settings.lastArea = (Int(display), area)
         }
         switch action {
         case .cancel: end()
+        case .later:
+            let forBoard = isForBoard
+            isForBoard = false
+            end()
+            beginLater(forBoard: forBoard)
+        case .reopen:
+            end()
+            reopen()
+        case .read: read(cover)
         case .scroll: startScrolling(cover)
         case .done, .pin, .combine:
             session.annotation.commitText()
@@ -242,11 +320,14 @@ final class CaptureController {
             // After `end` has let go of the views, so that their copies of the screen are gone before this makes another.
             DispatchQueue.main.async { [self] in
                 CATransaction.flush()
-                guard let payload = picture(session) else { return explainNoPicture() }
-                if action != .pin {
-                    if isForBoard { addToBoard(payload, scale: session.scale / session.reduction) } else { model.addScreenshot(payload) }
-                    return
+                if isForBoard, action != .pin {
+                    guard let parts = parts(session) else { return explainNoPicture() }
+                    // Its marks can still be changed there.
+                    return addToBoard(parts.png, scale: session.scale, marks: parts.marks)
                 }
+                guard let payload = picture(session) else { return explainNoPicture() }
+                keepForLater(session)
+                if action == .done { model.addScreenshot(payload); return }
                 // On screen it stays as sharp as the original. Copied or saved it has the chosen size.
                 let sharp = session.reduction > 1 ? session.annotation.export(crop: session.selectionInPixels)?.png : nil
                 guard let shown = sharp ?? payload.png else { return }
@@ -260,7 +341,28 @@ final class CaptureController {
                 explainNoPicture()
                 return
             }
+            keepForLater(session)
             if action == .share { share(png, from: cover) } else { save(png) }
+        }
+    }
+
+    /// Copies the text in the selection. Marks do not count: they may cover it.
+    private func read(_ cover: Cover) {
+        let session = cover.session
+        guard !session.isReading, let area = session.selectionInPixels, let png = session.annotation.plainPicture(area)?.png else { return }
+        session.startReading()
+        Task {
+            let found = await TextReader.read(png, helper: PictureReader.helper)
+            // Cancelled meanwhile.
+            guard covers.contains(where: { $0.session === session }) else { return }
+            guard let text = found?.text, !text.isEmpty else {
+                session.endReading(found == nil ? L("识别失败，请再试一次", "That didn’t work. Try again") : L("没有找到文字", "No text found"))
+                return
+            }
+            end()
+            model.addText(text)
+            notice.show(.init(symbol: "text.viewfinder", title: L("已复制识别的文字", "Text copied"),
+                              detail: text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""), on: cover.screen)
         }
     }
 
@@ -274,6 +376,11 @@ final class CaptureController {
 
     /// Hides the covers while the file dialog is open, and brings them back if it is cancelled.
     private func save(_ png: Data) {
+        if let url = saveInFolder(png, L("截图", "Screenshot")) {
+            end()
+            tellSaved(url)
+            return
+        }
         for cover in covers { cover.panel.orderOut(nil) }
         if Self.saveFile(png) {
             end()
@@ -281,6 +388,23 @@ final class CaptureController {
             for cover in covers { cover.panel.orderFrontRegardless() }
             covers.first { $0.session.selection != nil }?.panel.makeKey()
         }
+    }
+
+    /// Without a question, if a folder has been chosen in Settings and can be written to.
+    private func saveInFolder(_ png: Data, _ kind: String) -> URL? {
+        guard let path = model.settings.saveFolder else { return nil }
+        let folder = URL(fileURLWithPath: path, isDirectory: true), name = Self.fileName(of: kind)
+        var file = folder.appendingPathComponent(name), number = 2
+        while FileManager.default.fileExists(atPath: file.path) {
+            file = folder.appendingPathComponent((name as NSString).deletingPathExtension + " \(number).png")
+            number += 1
+        }
+        return (try? png.write(to: file, options: .atomic)).map { file }
+    }
+
+    private func tellSaved(_ url: URL) {
+        notice.show(.init(symbol: "square.and.arrow.down", title: L("已保存", "Saved"), detail: url.lastPathComponent,
+                          action: (L("在访达中显示", "Show in Finder"), { NSWorkspace.shared.activateFileViewerSelecting([url]) })))
     }
 
     private static func saveFile(_ png: Data, name: String? = nil) -> Bool {
@@ -310,7 +434,10 @@ final class CaptureController {
 
     private func pin(_ payload: ClipPayload, _ shown: Data, at frame: NSRect) {
         PinnedImage.show(shown, frame: frame, copy: { [weak model] in model?.addScreenshot(payload) },
-                         save: { if let png = payload.png { _ = Self.saveFile(png) } })
+                         save: { [weak self] in
+            guard let self, let png = payload.png else { return }
+            if let url = saveInFolder(png, L("截图", "Screenshot")) { tellSaved(url) } else { _ = Self.saveFile(png) }
+        })
     }
 
     private func share(_ png: Data, from cover: Cover) {
@@ -379,8 +506,11 @@ final class CaptureController {
             end()
             guard let payload, let png = payload.png else { explainNoPicture(); return }
             // Too much work to lose to a cancelled dialog: the picture is also kept in the history.
-            if action == .save, Self.saveFile(png) { return }
-            if isForBoard, action == .done { addToBoard(payload, scale: scale) } else { model.addScreenshot(payload) }
+            if action == .save {
+                if let url = saveInFolder(png, L("截图", "Screenshot")) { return tellSaved(url) }
+                if Self.saveFile(png) { return }
+            }
+            if isForBoard, action == .done { addToBoard(png, scale: scale) } else { model.addScreenshot(payload) }
         }
     }
 

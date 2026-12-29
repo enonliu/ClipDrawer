@@ -192,10 +192,13 @@ public final class AppModel: ObservableObject {
         copyNewest(or: png)
     }
 
-    /// Keeps the color under the crosshair of a screenshot like any copied text, and copies it.
-    func addColor(_ hex: String) {
-        record(ClipPayload(text: hex))
-        PasteboardWriter.write(text: hex, rtf: nil, html: nil, to: pasteboard)
+    /// Keeps what was read from a screenshot like any copied text, and copies it.
+    func addText(_ text: String) {
+        var payload = ClipPayload(text: text)
+        payload.sourceBundleID = "com.enonliu.clipdrawer"
+        payload.sourceName = L("截图", "Screenshot")
+        record(payload)
+        PasteboardWriter.write(text: text, rtf: nil, html: nil, to: pasteboard)
     }
 
     /// A picture that was copied, or a file with one. nil when there is none.

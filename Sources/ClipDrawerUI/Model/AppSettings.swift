@@ -70,6 +70,8 @@ public final class AppSettings: ObservableObject {
     @Published public var repeatShortcut: Shortcut? {
         didSet { defaults.set(repeatShortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: "repeatShortcut") }
     }
+    /// Where pictures are saved without asking. nil asks every time.
+    @Published public var saveFolder: String? { didSet { defaults.set(saveFolder, forKey: "saveFolder") } }
     /// Why the shortcuts do not work, if they do not.
     @Published var captureShortcutProblem: ShortcutProblem?
     @Published var repeatShortcutProblem: ShortcutProblem?
@@ -115,6 +117,7 @@ public final class AppSettings: ObservableObject {
         dataFolderPath = defaults.string(forKey: "dataFolderPath")
         captureShortcut = defaults.data(forKey: "captureShortcut").map { try? JSONDecoder().decode(Shortcut.self, from: $0) }
             ?? .capture
+        saveFolder = defaults.string(forKey: "saveFolder")
         repeatShortcut = defaults.data(forKey: "repeatShortcut").flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
         // Before to-dos had a page of their own, they could be the only column shown.
         if visibleColumns.isEmpty { hiddenColumns = [] }

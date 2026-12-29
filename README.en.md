@@ -15,7 +15,7 @@ Requires a Mac with Apple silicon and macOS 15 or later. Available in English an
 - **Favorites**: star the text and images you use often, tag them by purpose and filter by tag, then copy them or drag them into other apps.
 - **To-dos**: capture tasks quickly, sort them into Inbox, Today, Waiting and Later, and give them dates.
 - **Notes**: bold, colors, lists, checklists and more, with important notes pinned to the top, saved automatically as text files.
-- **Screenshots**: press ⌘⇧A to select a window automatically or drag over any area. Annotate, number steps, highlight, blur with a mosaic, capture a long scrolling page, or pin the result to the screen.
+- **Screenshots**: press ⌘⇧A to select a window automatically or drag over any area. Adjust it pixel by pixel, measure, annotate, blur with a mosaic, copy the text in it, capture a long scrolling page, combine several pictures, or pin the result to the screen.
 - **iCloud sync**: keep notes, to-dos and favorites in iCloud Drive to sync them between Macs.
 
 ![While taking a screenshot, the window under the pointer is highlighted and a click selects it](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/capture-en.webp)

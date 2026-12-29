@@ -46,7 +46,7 @@ private struct BoardToolbar: View {
     let actions: BoardView.Actions
 
     /// The ruler counts pixels of a screen, and pictures here may have another size.
-    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text]
+    private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text, .spotlight, .magnifier]
 
     /// While typing, the shortcuts belong to the text field.
     private func shortcut(_ key: KeyEquivalent, _ modifiers: EventModifiers = .command) -> KeyboardShortcut? {
@@ -205,7 +205,8 @@ private struct BoardCanvas: View {
     /// As large as the whole canvas, of which only the marks are drawn.
     private func marks(_ shown: CGRect, _ fit: CGFloat) -> some View {
         let all = CGSize(width: Board.size.width * fit, height: Board.size.height * fit)
-        return AnnotationCanvas(session: annotation, fit: fit, area: CGRect(origin: .zero, size: all))
+        return AnnotationCanvas(session: annotation, fit: fit, area: CGRect(origin: .zero, size: all),
+                                shaded: board.content?.applying(CGAffineTransform(scaleX: fit, y: fit)))
             .frame(width: all.width, height: all.height, alignment: .topLeading)
             .offset(x: -shown.minX * fit, y: -shown.minY * fit)
             .frame(width: available.width, height: available.height, alignment: .topLeading)

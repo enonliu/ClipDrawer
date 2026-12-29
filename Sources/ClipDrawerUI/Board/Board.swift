@@ -71,7 +71,10 @@ final class Board: ObservableObject {
     private var riders: [Int] = []
 
     init() {
-        annotation = AnnotationSession(canvas: Self.size, scale: Self.scale) { [weak self] in self?.ground() }
+        annotation = AnnotationSession(canvas: Self.size, scale: Self.scale, ground: { [weak self] in self?.ground() }, detail: { [weak self] in
+            // White where there is no picture, as nothing would come out black.
+            self?.context(size: $0.size, showing: $0, isWhite: true, full: $1)?.makeImage()
+        })
         annotation.isPicking = true
         annotation.onStep = { [weak self] marks in
             guard let self else { return }
@@ -127,16 +130,20 @@ final class Board: ObservableObject {
 
     // MARK: Pictures
 
-    /// Beside what is there already. Returns false when it is no picture.
+    /// Beside what is there already. Returns false when it is no picture. `marks` lie on it, measured in its pixels.
     @discardableResult
-    func add(_ png: Data, scale: CGFloat? = nil) -> Bool {
+    func add(_ png: Data, scale: CGFloat? = nil, marks: [Mark] = []) -> Bool {
         guard let source = Source(png, scale: scale) else { return false }
         let factor = Self.scale / source.scale
         let size = CGSize(width: (source.picture.size.width * factor).rounded(), height: (source.picture.size.height * factor).rounded())
         let content = BoardLayout.bounds(pieces.map(\.frame))
         let origin = content.map { CGPoint(x: $0.maxX + Self.gap, y: $0.minY) } ?? CGPoint(x: Self.size.width / 4, y: Self.size.height / 4)
         let piece = Piece(id: UUID(), source: source, frame: CGRect(origin: origin, size: size))
-        change { pieces.append(piece) }
+        change {
+            pieces.append(piece)
+            let whole = CGRect(origin: .zero, size: source.picture.size)
+            annotation.append(marks.map { $0.mapped(from: whole, to: piece.frame) })
+        }
         putAwayTool()
         selected = piece.id
         return true
@@ -327,7 +334,7 @@ final class Board: ObservableObject {
     func export() -> ClipPayload? {
         annotation.commitText()
         guard let content, let context = context(size: pictureSize, showing: content, isWhite: isWhite, full: true) else { return nil }
-        for (_, mark) in AnnotationSession.inDrawingOrder(annotation.marks) { annotation.draw(mark, in: context) }
+        annotation.drawAll(in: context, content)
         return context.makeImage().flatMap { Images.payload(from: $0, dpi: 72 * Self.scale / reduction) }
     }
 

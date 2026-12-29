@@ -85,6 +85,14 @@ public struct SettingsView: View {
                 if let problem = settings.repeatShortcutProblem, let shortcut = settings.repeatShortcut {
                     Text(problem.text(shortcut)).font(.caption).foregroundStyle(.red)
                 }
+                LabeledContent(L("保存位置", "Save to")) {
+                    HStack(spacing: 6) {
+                        Text(settings.saveFolder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? L("每次询问", "Ask every time"))
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Button(L("选择文件夹…", "Choose Folder…")) { chooseSaveFolder() }
+                        if settings.saveFolder != nil { Button(L("每次询问", "Ask Every Time")) { settings.saveFolder = nil } }
+                    }
+                }
                 LabeledContent(L("屏幕录制权限", "Screen recording permission")) {
                     if canCapture {
                         Text(L("已允许", "Allowed")).foregroundStyle(.secondary)
@@ -168,6 +176,16 @@ public struct SettingsView: View {
             message = L("设置开机启动失败：\(error.localizedDescription)", "Couldn’t change opening at login: \(error.localizedDescription)")
         }
         opensAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    private func chooseSaveFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.message = L("截图点保存后直接存进这个文件夹。", "Screenshots you save go straight into this folder.")
+        panel.prompt = L("使用", "Use")
+        if panel.runModal() == .OK, let url = panel.url { settings.saveFolder = url.path }
     }
 
     private func importNotes() {

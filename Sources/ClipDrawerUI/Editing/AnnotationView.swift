@@ -12,6 +12,8 @@ extension Mark.Tool {
         case .counter: return L("序号", "Number")
         case .text: return L("文字", "Text")
         case .mosaic: return L("马赛克", "Mosaic")
+        case .spotlight: return L("聚光：其余部分变暗", "Spotlight: Dim the Rest")
+        case .magnifier: return L("局部放大", "Magnifier")
         case .ruler: return L("测量", "Ruler")
         }
     }
@@ -26,6 +28,8 @@ extension Mark.Tool {
         case .counter: return "1.circle"
         case .text: return "t.square"
         case .mosaic: return "checkerboard.rectangle"
+        case .spotlight: return "rectangle.inset.filled"
+        case .magnifier: return "plus.magnifyingglass"
         case .ruler: return "ruler"
         }
     }
@@ -88,7 +92,7 @@ struct AnnotationView: View {
             choice(L("选择", "Select"), "cursorarrow", isOn: session.isPicking) { session.isPicking = true }
                 .tip(L("点一个标注选中它，拖动移动，按 Delete 删除", "Click a mark to select it, drag to move it, press Delete to remove it"))
             ForEach(Mark.Tool.allCases) { tool in
-                choice(tool.title, tool.symbol, isOn: !session.isPicking && session.tool == tool) {
+                choice(tool == .spotlight ? L("聚光", "Spotlight") : tool.title, tool.symbol, isOn: !session.isPicking && session.tool == tool) {
                     session.isPicking = false
                     session.tool = tool
                 }
@@ -132,7 +136,7 @@ struct AnnotationView: View {
             }
             if session.tool == .text {
                 TextFillButton(session: session)
-            } else if session.tool != .mosaic, session.tool != .ruler {
+            } else if ![.mosaic, .ruler, .spotlight].contains(session.tool) {
                 widths
             }
         }
@@ -141,7 +145,7 @@ struct AnnotationView: View {
 
     private var widths: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(session.tool == .counter ? L("大小", "Size") : L("粗细", "Thickness")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+            Text(session.tool == .counter ? L("大小", "Size") : session.tool == .magnifier ? L("倍数", "Magnification") : L("粗细", "Thickness")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
             ForEach(AnnotationSession.widths.indices, id: \.self) { index in
                 let option = AnnotationSession.widths[index], on = session.widthIndex == index
                 Button { session.widthIndex = index } label: {
@@ -210,6 +214,8 @@ struct AnnotationCanvas: View {
     let fit: CGFloat
     /// The part of the image that shows marks and can be drawn on, in points.
     let area: CGRect
+    /// What spotlights dim, if that is less than `area`.
+    var shaded: CGRect?
     /// Leaves a margin inside `area` for something else to be dragged there.
     var margin: CGFloat = 0
     @FocusState private var textFocused: Bool
@@ -225,7 +231,10 @@ struct AnnotationCanvas: View {
             // While a line is drawn with the ruler, that one counts.
             let marks = session.marks + [session.unfinished].compactMap { $0 }
             // One canvas over everything would take 45 MB or more on a large Retina screen, even for a single arrow.
-            ForEach(AnnotationSession.inDrawingOrder(marks), id: \.offset) { drawn($0.element) }
+            let ordered = AnnotationSession.inDrawingOrder(marks)
+            ForEach(ordered.filter(\.element.isBelowShade), id: \.offset) { drawn($0.element) }
+            shade
+            ForEach(ordered.filter { !$0.element.isBelowShade }, id: \.offset) { drawn($0.element) }
             if let index = session.selected, session.marks.indices.contains(index) { outline(session.marks[index]) }
             if let typing = session.typing { textField(typing) }
         }
@@ -259,6 +268,17 @@ struct AnnotationCanvas: View {
                 }
             })
         .accessibilityLabel(L("图片画布", "Image canvas"))
+    }
+
+    /// Plain rectangles need no bitmap, however large they are.
+    private var shade: some View {
+        let shaded = shaded ?? area
+        let parts = session.shade(in: shaded.applying(CGAffineTransform(scaleX: 1 / fit, y: 1 / fit)))
+        return ForEach(parts.indices, id: \.self) { index in
+            let part = parts[index].applying(CGAffineTransform(scaleX: fit, y: fit))
+            Color.black.opacity(AnnotationSession.shadeAlpha).frame(width: part.width, height: part.height).offset(x: part.minX, y: part.minY)
+        }
+        .allowsHitTesting(false)
     }
 
     /// A canvas just large enough for one mark.

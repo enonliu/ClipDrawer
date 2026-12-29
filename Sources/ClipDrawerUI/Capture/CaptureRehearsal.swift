@@ -95,6 +95,27 @@ package final class CaptureRehearsal {
     package func pin() { session?.perform(.pin) }
     package func closePins() { PinnedImage.closeAll() }
 
+    /// Reads the text in the selection, as the button does. Returns what was copied, or nil after half a minute without.
+    package func read() async -> String? {
+        session?.perform(.read)
+        for _ in 0..<300 where !controller.covers.isEmpty {
+            if session?.isReading != true { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard controller.covers.isEmpty else { cancel(); return nil }
+        controller.notice.hide()
+        return model.history.first?.text
+    }
+
+    /// Opens the last screenshot with marks on the canvas, closes that again, and returns how many marks could be changed.
+    package func reopen() async -> Int {
+        controller.reopen()
+        try? await Task.sleep(for: .seconds(1))
+        let count = controller.openedBoard?.annotation.marks.count ?? 0
+        controller.closeBoard()
+        return count
+    }
+
     /// Joins a long picture behind the covers, as when a page is scrolled by hand. Returns its size.
     package func scroll(steps: Int) async -> CGSize {
         guard let session, let screen = controller.covers.first?.screen else { return .zero }

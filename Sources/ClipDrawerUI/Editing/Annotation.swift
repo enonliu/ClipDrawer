@@ -30,7 +30,7 @@ enum ArrowKey {
 
 struct Mark: Equatable {
     enum Tool: String, CaseIterable, Identifiable {
-        case arrow, rect, oval, pen, highlighter, counter, text, mosaic, ruler
+        case arrow, rect, oval, pen, highlighter, counter, text, mosaic, spotlight, magnifier, ruler
         var id: String { rawValue }
         var isFreehand: Bool { self == .pen || self == .highlighter }
     }
@@ -51,6 +51,10 @@ struct Mark: Equatable {
     var number = 0
     /// Pixels per point of the screen it was measured on.
     var density: CGFloat = 1
+    /// How many image pixels one measured pixel takes, on a canvas where the picture has another size.
+    var unit: CGFloat = 1
+    /// What a magnifier shows. Until that is chosen, it is the box being drawn.
+    var source: CGRect?
 
     var rect: CGRect {
         if tool == .counter { return CGRect(x: end.x - size / 2, y: end.y - size / 2, width: size, height: size) }
@@ -63,7 +67,8 @@ struct Mark: Equatable {
     /// What it covers, or a little more. `cell` is the size of a mosaic cell.
     func extent(cell: CGFloat) -> CGRect {
         switch tool {
-        case .rect, .oval, .pen, .highlighter: return rect.insetBy(dx: -size, dy: -size)
+        case .rect, .oval, .pen, .highlighter, .spotlight: return rect.insetBy(dx: -size, dy: -size)
+        case .magnifier: return rect.union(source ?? rect).insetBy(dx: -size * 2, dy: -size * 2)
         // The head reaches beyond the line.
         case .arrow: return rect.insetBy(dx: -size * 6, dy: -size * 6)
         case .mosaic: return rect.insetBy(dx: -cell, dy: -cell)
@@ -81,7 +86,7 @@ struct Mark: Equatable {
 
     /// In pixels, and on a Retina screen also in points, which is what designs are measured in.
     var measured: String {
-        let pixels = max(abs(end.x - start.x), abs(end.y - start.y)).rounded()
+        let pixels = (max(abs(end.x - start.x), abs(end.y - start.y)) / unit).rounded()
         guard density > 1 else { return "\(Int(pixels)) px" }
         let points = Double(pixels / density)
         return "\(Int(pixels)) px · " + (points == points.rounded() ? "\(Int(points))" : String(format: "%.1f", points)) + " pt"
@@ -131,6 +136,38 @@ struct Mark: Equatable {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    private func drawMagnifier(in context: CGContext, _ lens: CGImage?) {
+        guard let source else { context.stroke(rect); return }
+        if !rect.contains(source) {
+            context.stroke(source)
+            // Only outside of what it is about.
+            context.saveGState()
+            context.addRect(extent(cell: 0))
+            context.addRect(source)
+            context.clip(using: .evenOdd)
+            context.move(to: CGPoint(x: source.midX, y: source.midY))
+            context.addLine(to: CGPoint(x: rect.midX, y: rect.midY))
+            context.strokePath()
+            context.restoreGState()
+        }
+        let round = min(size * 4, min(rect.width, rect.height) / 2)
+        let shape = CGPath(roundedRect: rect, cornerWidth: round, cornerHeight: round, transform: nil)
+        context.saveGState()
+        context.addPath(shape)
+        context.clip()
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(rect)
+        if let lens {
+            context.interpolationQuality = .high
+            context.translateBy(x: rect.minX, y: rect.maxY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(lens, in: CGRect(origin: .zero, size: rect.size))
+        }
+        context.restoreGState()
+        context.addPath(shape)
+        context.strokePath()
+    }
+
     // MARK: Picking and moving
 
     func moved(by offset: CGSize) -> Mark {
@@ -152,14 +189,19 @@ struct Mark: Equatable {
         mark.end = map(end)
         mark.path = path.map(map)
         mark.size = size * factor
+        mark.unit = unit * factor
+        mark.source = source.map { CGRect(origin: map($0.origin), size: CGSize(width: $0.width * factor, height: $0.height * factor)) }
         return mark
     }
+
+    /// It belongs to the picture, and is dimmed with it.
+    var isBelowShade: Bool { tool == .mosaic || tool == .highlighter }
 
     /// Whether a click there means this mark. Of a box or an oval only its line counts, so what is in it can still be reached.
     func isHit(at point: CGPoint, reach: CGFloat, cell: CGFloat) -> Bool {
         let near = reach + size / 2
         switch tool {
-        case .rect:
+        case .rect, .spotlight:
             let inner = rect.insetBy(dx: near, dy: near)
             return rect.insetBy(dx: -near, dy: -near).contains(point) && (inner.isNull || !inner.contains(point))
         case .oval:
@@ -174,7 +216,7 @@ struct Mark: Equatable {
         case .pen, .highlighter:
             if path.count == 1 { return hypot(point.x - path[0].x, point.y - path[0].y) <= near }
             return zip(path, path.dropFirst()).contains { Self.distance(point, $0, $1) <= near }
-        case .counter, .mosaic: return rect.insetBy(dx: -reach / 2, dy: -reach / 2).contains(point)
+        case .counter, .mosaic, .magnifier: return rect.insetBy(dx: -reach / 2, dy: -reach / 2).contains(point)
         case .text: return extent(cell: cell).contains(point)
         }
     }
@@ -187,7 +229,7 @@ struct Mark: Equatable {
     }
 
     /// Draws into a context whose origin is the top left corner of the image.
-    func draw(in context: CGContext, mosaic: Mosaic?) {
+    func draw(in context: CGContext, mosaic: Mosaic?, lens: CGImage? = nil) {
         context.saveGState()
         defer { context.restoreGState() }
         context.setStrokeColor(color.cgColor)
@@ -240,6 +282,10 @@ struct Mark: Equatable {
             NSGraphicsContext.restoreGraphicsState()
         case .mosaic: mosaic?.draw(over: rect, in: context)
         case .ruler: drawRuler(in: context)
+        case .spotlight:
+            // The rest of the picture is dimmed all at once, for every spotlight together.
+            context.stroke(rect)
+        case .magnifier: drawMagnifier(in: context, lens)
         case .counter:
             // The ring sets it off from an image of the same color.
             let ink = AnnotationSession.fill(behind: color), ring = size * 0.06
@@ -379,6 +425,9 @@ public final class AnnotationSession: ObservableObject {
     static let highlighterWidths: [CGFloat] = [10, 18, 30]
     static let counterSizes: [CGFloat] = [20, 28, 40]
     static let rulerWidth: CGFloat = 1.5
+    /// How much larger a magnifier shows things.
+    static let magnifications: [CGFloat] = [1.5, 2, 3]
+    static let shadeAlpha: CGFloat = 0.55
 
     /// The history entry the image comes from. A screenshot has none.
     let item: ClipItem?
@@ -396,6 +445,8 @@ public final class AnnotationSession: ObservableObject {
     private var mosaicOrigin = CGPoint.zero
     /// For a canvas of several pictures: what is on it now, and where.
     private let ground: (() -> (image: CGImage, area: CGRect)?)?
+    /// The same for a part of it, with all its detail or only as much as the screen shows.
+    private let detail: ((CGRect, Bool) -> CGImage?)?
     /// Pixels per point, if it is known what the picture was on screen.
     private let density: CGFloat
     private let dpi: Double?
@@ -438,7 +489,11 @@ public final class AnnotationSession: ObservableObject {
     var textFill: NSColor? { fillsText ? Self.fill(behind: ink) : nil }
 
     func widthName(_ index: Int) -> String {
-        tool == .counter ? [L("小", "Small"), L("中", "Medium"), L("大", "Large")][index] : Self.widths[index].name
+        switch tool {
+        case .counter: return [L("小", "Small"), L("中", "Medium"), L("大", "Large")][index]
+        case .magnifier: return L("\(Self.magnifications[index].formatted()) 倍", "\(Self.magnifications[index].formatted())×")
+        default: return Self.widths[index].name
+        }
     }
 
     /// In points on screen.
@@ -446,7 +501,7 @@ public final class AnnotationSession: ObservableObject {
         switch tool {
         case .highlighter: return Self.highlighterWidths[widthIndex]
         case .counter: return Self.counterSizes[widthIndex]
-        case .ruler: return Self.rulerWidth
+        case .ruler, .spotlight, .magnifier: return Self.rulerWidth
         default: return Self.widths[widthIndex].points
         }
     }
@@ -463,6 +518,7 @@ public final class AnnotationSession: ObservableObject {
         mosaicCell = max(16, (max(size.width, size.height) / 60).rounded())
         dpi = original.dpi
         ground = nil
+        detail = nil
         density = 1
     }
 
@@ -476,11 +532,13 @@ public final class AnnotationSession: ObservableObject {
         mosaicCell = (10 * scale).rounded()
         dpi = 72 * scale
         ground = nil
+        detail = nil
         density = scale
     }
 
     /// A canvas for several pictures, on which `ground` tells what is there.
-    init(canvas size: CGSize, scale: CGFloat, ground: @escaping () -> (image: CGImage, area: CGRect)?) {
+    init(canvas size: CGSize, scale: CGFloat, ground: @escaping () -> (image: CGImage, area: CGRect)?,
+         detail: @escaping (CGRect, Bool) -> CGImage?) {
         item = nil
         image = nil
         original = nil
@@ -488,12 +546,13 @@ public final class AnnotationSession: ObservableObject {
         mosaicCell = (10 * scale).rounded()
         dpi = nil
         self.ground = ground
+        self.detail = detail
         density = scale
     }
 
     /// The pictures on the canvas have moved.
     func groundChanged() {
-        guard madeMosaic != nil else { return }
+        guard madeMosaic != nil || marks.contains(where: { $0.source != nil }) else { return }
         madeMosaic = nil
         objectWillChange.send()
     }
@@ -514,12 +573,64 @@ public final class AnnotationSession: ObservableObject {
 
     func extent(of mark: Mark) -> CGRect { mark.extent(cell: mosaicCell) }
 
-    func draw(_ mark: Mark, in context: CGContext) {
+    /// `isFinal` when it is for the finished picture, and not only to look at.
+    func draw(_ mark: Mark, in context: CGContext, isFinal: Bool = false) {
+        if mark.source != nil { return mark.draw(in: context, mosaic: nil, lens: lens(mark, isFinal)) }
         guard mark.tool == .mosaic, let mosaic else { return mark.draw(in: context, mosaic: nil) }
         context.saveGState()
         context.translateBy(x: mosaicOrigin.x, y: mosaicOrigin.y)
         mark.moved(by: CGSize(width: -mosaicOrigin.x, height: -mosaicOrigin.y)).draw(in: context, mosaic: mosaic)
         context.restoreGState()
+    }
+
+    /// The part of the picture under a magnifier. What a mosaic hides stays hidden.
+    private func lens(_ mark: Mark, _ isFinal: Bool) -> CGImage? {
+        guard let source = mark.source?.integral.intersection(CGRect(origin: .zero, size: size)), source.width >= 1, source.height >= 1,
+              let context = plain(source, isFinal) else { return nil }
+        let hidden = marks.filter { $0.tool == .mosaic && $0.rect.intersects(source) }
+        if !hidden.isEmpty {
+            context.saveGState()
+            context.translateBy(x: 0, y: CGFloat(context.height))
+            context.scaleBy(x: CGFloat(context.width) / source.width, y: -CGFloat(context.height) / source.height)
+            context.translateBy(x: -source.minX, y: -source.minY)
+            for mark in hidden { draw(mark, in: context) }
+            context.restoreGState()
+        }
+        return context.makeImage()
+    }
+
+    private func plain(_ source: CGRect, _ isFinal: Bool) -> CGContext? {
+        if let picture { return picture.copy(of: source) }
+        // The preview of a copied picture is smaller than the picture.
+        let full = isFinal ? original?.full() : nil
+        let found: CGImage?
+        if let detail { found = detail(source, isFinal) } else {
+            found = (full ?? image).flatMap { whole in
+                let part = CGFloat(whole.width) / size.width
+                return whole.cropping(to: source.applying(CGAffineTransform(scaleX: part, y: part)))
+            }
+        }
+        guard let found, let context = Images.context(width: found.width, height: found.height) else { return nil }
+        context.draw(found, in: CGRect(x: 0, y: 0, width: found.width, height: found.height))
+        return context
+    }
+
+    /// Dims all of `area` that no spotlight is on. Nothing when there is none.
+    func shade(in area: CGRect) -> [CGRect] {
+        Shade.around((marks + [drawing].compactMap { $0 }).filter { $0.tool == .spotlight }.map(\.rect), in: area)
+    }
+
+    /// Everything that belongs in the finished picture, of which `area` is shown.
+    func drawAll(in context: CGContext, _ area: CGRect) {
+        let ordered = Self.inDrawingOrder(marks).map(\.element)
+        for mark in ordered where mark.isBelowShade { draw(mark, in: context, isFinal: true) }
+        context.saveGState()
+        // Or there would be lines where the parts meet.
+        context.setShouldAntialias(false)
+        context.setFillColor(CGColor(gray: 0, alpha: Self.shadeAlpha))
+        context.fill(shade(in: area))
+        context.restoreGState()
+        for mark in ordered where !mark.isBelowShade { draw(mark, in: context, isFinal: true) }
     }
 
     /// `scale` is image pixels per point on screen, so marks look the same size on any image.
@@ -541,7 +652,7 @@ public final class AnnotationSession: ObservableObject {
         var point = CGPoint(x: min(max(point.x, 0), size.width), y: min(max(point.y, 0), size.height))
         if let mark = drawing {
             let x = point.x - mark.start.x, y = point.y - mark.start.y
-            if isEven, mark.tool == .rect || mark.tool == .oval {
+            if isEven, [.rect, .oval, .spotlight, .magnifier].contains(mark.tool) {
                 let side = min(abs(x), abs(y))
                 point = CGPoint(x: mark.start.x + (x < 0 ? -side : side), y: mark.start.y + (y < 0 ? -side : side))
             } else if mark.tool == .ruler {
@@ -554,14 +665,28 @@ public final class AnnotationSession: ObservableObject {
     }
 
     func release(scale: CGFloat) {
-        guard let mark = drawing else { return }
+        guard var mark = drawing else { return }
         drawing = nil
+        if mark.tool == .magnifier {
+            guard mark.rect.width > 6 * scale, mark.rect.height > 6 * scale else { return }
+            enlarge(&mark)
+        }
         // A plain click leaves nothing behind, except a number, or what the ruler shows.
         if mark.tool == .counter || mark.rect.width + mark.rect.height > 6 * scale {
             change(marks + [mark])
         } else if mark.tool == .ruler, let measuring {
             change(marks + [measuring])
         }
+    }
+
+    /// In place, as far as the picture reaches. From there it can be moved away.
+    private func enlarge(_ mark: inout Mark) {
+        let source = mark.rect, factor = Self.magnifications[widthIndex]
+        let lens = CGSize(width: source.width * factor, height: source.height * factor)
+        func start(_ middle: CGFloat, _ length: CGFloat, _ room: CGFloat) -> CGFloat { max(min(middle - length / 2, room - length), 0) }
+        mark.source = source
+        mark.start = CGPoint(x: start(source.midX, lens.width, size.width), y: start(source.midY, lens.height, size.height))
+        mark.end = CGPoint(x: mark.start.x + lens.width, y: mark.start.y + lens.height)
     }
 
     /// What the ruler shows between two points, in image pixels.
@@ -686,6 +811,10 @@ public final class AnnotationSession: ObservableObject {
         var highlight = Mark(tool: .highlighter, start: .zero, end: .zero, color: Self.colors[2].color, size: h * 0.08)
         highlight.path = [CGPoint(x: w * 0.4, y: h * 0.12), CGPoint(x: w * 0.56, y: h * 0.12)]
         marks.append(highlight)
+        add(.spotlight, CGPoint(x: w * 0.02, y: h * 0.02), CGPoint(x: w * 0.97, y: h * 0.95))
+        var lens = Mark(tool: .magnifier, start: CGPoint(x: w * 0.36, y: h * 0.62), end: CGPoint(x: w * 0.54, y: h * 0.82), color: color, size: 3)
+        lens.source = CGRect(x: w * 0.62, y: h * 0.42, width: w * 0.09, height: h * 0.1)
+        marks.append(lens)
         marks.append(measurement(from: CGPoint(x: w * 0.1, y: h * 0.32), to: CGPoint(x: w * 0.35, y: h * 0.32)))
         for (index, number) in [1, 2, 12].enumerated() {
             let point = CGPoint(x: w * (0.4 + 0.07 * CGFloat(index)), y: h * 0.25)
@@ -699,6 +828,14 @@ public final class AnnotationSession: ObservableObject {
         func layer(_ tool: Mark.Tool) -> Int { tool == .mosaic ? 0 : tool == .highlighter ? 1 : 2 }
         return (0...2).flatMap { number in all.filter { layer($0.element.tool) == number } }
     }
+
+    /// A part of the image without its marks.
+    func plainPicture(_ crop: CGRect) -> ClipPayload? {
+        image?.cropping(to: crop).flatMap { Images.payload(from: $0, dpi: dpi) }
+    }
+
+    /// Adds marks from elsewhere, as one with what else is changed.
+    func append(_ more: [Mark]) { marks += more }
 
     /// The image with its marks, or only the part of it inside `crop`, in image pixels.
     /// `reduction` is how many image pixels become one, in each direction.
@@ -728,7 +865,7 @@ public final class AnnotationSession: ObservableObject {
     private func drawMarks(in context: CGContext, _ area: CGRect, dpi: Double?) -> ClipPayload? {
         context.translateBy(x: -area.minX, y: area.maxY)
         context.scaleBy(x: 1, y: -1)
-        for (_, mark) in Self.inDrawingOrder(marks) { draw(mark, in: context) }
+        drawAll(in: context, area)
         return context.makeImage().flatMap { Images.payload(from: $0, dpi: dpi) }
     }
 }

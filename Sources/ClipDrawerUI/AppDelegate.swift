@@ -130,6 +130,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             shot.keyEquivalent = shortcut.key.lowercased()
             shot.keyEquivalentModifierMask = shortcut.flags
         }
+        menu.addItem(withTitle: L("3 秒后截图", "Take Screenshot in 3 Seconds"), action: #selector(takeScreenshotLater), keyEquivalent: "").target = self
+        if capture.canReopen {
+            menu.addItem(withTitle: L("继续修改上一张截图", "Edit the Last Screenshot"), action: #selector(reopenScreenshot), keyEquivalent: "").target = self
+        }
         menu.addItem(withTitle: L("设置…", "Settings…"), action: #selector(showSettings), keyEquivalent: "").target = self
         if updater != nil {
             menu.addItem(withTitle: L("检查更新…", "Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "").target = self
@@ -142,6 +146,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     @objc private func takeScreenshot() { capture.begin() }
+
+    @objc private func takeScreenshotLater() { capture.beginLater() }
+
+    @objc private func reopenScreenshot() { capture.reopen() }
 
     @objc private func checkForUpdates() { updater?.check() }
 
