@@ -200,7 +200,8 @@ final class PicturePeek {
         let right = CGRect(x: beside.maxX + gap, y: all.minY, width: max(all.maxX - beside.maxX - gap, 0), height: all.height)
         let left = CGRect(x: all.minX, y: all.minY, width: max(beside.minX - gap - all.minX, 0), height: all.height)
         if let side = [right, left].first(where: { $0.width >= 480 }) { return side }
-        let x = small.maxX + gap, width = max(all.maxX - x, 0)
+        // At the right end of a wide list it moves back to the left until it has enough.
+        let x = max(min(small.maxX + gap, all.maxX - 600), all.minX), width = all.maxX - x
         let under = CGRect(x: x, y: all.minY, width: width, height: max(beside.minY - gap - all.minY, 0))
         let over = CGRect(x: x, y: beside.maxY + gap, width: width, height: max(all.maxY - beside.maxY - gap, 0))
         return under.height >= over.height ? under : over
