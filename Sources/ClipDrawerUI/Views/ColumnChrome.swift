@@ -16,12 +16,14 @@ struct Thumbnail: View {
     /// The largest size it is shown at, in points. The picture is cropped to fill it, unless it `showsAll`.
     let size: CGSize
     var showsAll = false
+    var radius: CGFloat = 0
     @State private var image: CGImage?
 
     var body: some View {
         ZStack {
             if let image {
                 Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: showsAll ? .fit : .fill)
+                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             } else {
                 Image(systemName: "photo").foregroundStyle(.tertiary)
             }

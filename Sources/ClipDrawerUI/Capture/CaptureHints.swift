@@ -45,35 +45,42 @@ extension CaptureSession {
     }
 }
 
-/// The hints for the current step in one line, below the toolbar.
+/// The hints for the current step in one line, below the toolbar. The last ones go when there is no room.
 struct KeyHints: View {
     @ObservedObject var session: CaptureSession
     @ObservedObject var annotation: AnnotationSession
     /// Lies on the selection, where nothing else was free, so it makes way while something is drawn.
     let isOnPicture: Bool
 
-    static let height: CGFloat = 26
-
     var body: some View {
-        let hints = session.hints, said = session.saysInSelection ? nil : session.message
-        HStack(spacing: DS.Space.m) {
+        let hints = session.hints
+        ViewThatFits(in: .horizontal) {
+            line(hints)
+            line(Array(hints.dropLast()))
+            line(Array(hints.dropLast(2)))
+        }
+        .opacity(isOnPicture && annotation.drawing != nil ? 0 : 1)
+        .allowsHitTesting(false)
+    }
+
+    private func line(_ hints: [KeyHint]) -> some View {
+        let said = session.saysInSelection ? nil : session.message
+        return HStack(spacing: DS.Space.m) {
             if let said { Text(said).fontWeight(.semibold) }
             ForEach(hints.indices, id: \.self) { index in
                 HStack(spacing: DS.Space.xs) {
                     if let key = hints[index].key {
                         Text(verbatim: key).font(.system(size: 11, weight: .semibold))
                             .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 16)
-                            .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .background(DS.Palette.chip, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }
-                    Text(hints[index].text).foregroundStyle(.white.opacity(0.85))
+                    Text(hints[index].text).foregroundStyle(DS.Palette.secondaryText)
                 }
             }
         }
-        .font(DS.Typeface.caption).foregroundStyle(.white).lineLimit(1).fixedSize()
-        .padding(.horizontal, DS.Space.m).frame(height: Self.height)
-        .background(.black.opacity(0.7), in: Capsule())
-        .opacity(isOnPicture && annotation.drawing != nil ? 0 : 1)
-        .allowsHitTesting(false)
+        .font(DS.Typeface.caption).foregroundStyle(DS.Palette.text).lineLimit(1).fixedSize()
+        .padding(.horizontal, DS.Space.m).frame(height: 30)
+        .captureSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L("提示：", "Hints: ") + ([said].compactMap { $0 } + hints.map { [$0.key, $0.text].compactMap { $0 }.joined(separator: " ") }).joined(separator: L("，", ", ")))
     }
@@ -95,9 +102,9 @@ struct ReadingView: View {
             }
             if let message {
                 Label(message, systemImage: "text.viewfinder")
-                    .font(DS.Typeface.bodyStrong).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2)
+                    .font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.text).multilineTextAlignment(.center).lineLimit(2)
                     .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
-                    .background(.black.opacity(0.75), in: Capsule())
+                    .captureSurface()
                     .padding(.horizontal, DS.Space.s)
             }
         }

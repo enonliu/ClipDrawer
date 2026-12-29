@@ -18,7 +18,7 @@ struct BoardView: View {
     /// The width of the recent pictures.
     static let shelf: CGFloat = 164
     /// The toolbar has to fit.
-    static let smallest = CGSize(width: 840, height: 460)
+    static let smallest = CGSize(width: 860, height: 460)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,6 +70,7 @@ private struct BoardToolbar: View {
                     CaptureButton(symbol: "sidebar.left", help: L("最近的图片", "Recent Pictures"), isOn: showsShelf.wrappedValue) {
                         withAnimation(DS.Motion.move) { showsShelf.wrappedValue.toggle() }
                     }
+                    divider
                 }
                 CaptureButton(symbol: "cursorarrow", help: L("选择和移动", "Select and Move"), isOn: board.tool == nil) { board.putAwayTool() }
                 ForEach(Self.tools) { tool in
@@ -172,7 +173,7 @@ private struct ShelfPicture: View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
         Button(action: action) {
             ZStack {
-                if let url { Thumbnail(url: url, size: size, showsAll: true).padding(DS.Space.xs) }
+                if let url { Thumbnail(url: url, size: size, showsAll: true, radius: DS.Radius.control).padding(DS.Space.xs) }
             }
             .frame(width: size.width, height: size.height)
             .background(hovering ? DS.Palette.strongHover : DS.Palette.field, in: shape)
@@ -223,7 +224,7 @@ private struct BoardCanvas: View {
         } else {
             VStack(spacing: DS.Space.s) {
                 Image(systemName: "rectangle.3.group").font(.system(size: 30, weight: .light)).foregroundStyle(DS.Palette.faintText)
-                Text(hasShelf ? L("点左边的图片放进来，也可以再截一张，或按 ⌘V 粘贴", "Click pictures on the left, take a screenshot, or press ⌘V to paste one")
+                Text(hasShelf ? L("点左边的图片放进来，也可以截一张，或按 ⌘V 粘贴", "Click pictures on the left, take a screenshot, or press ⌘V to paste one")
                      : L("截一张图，或按 ⌘V 粘贴图片", "Take a screenshot, or press ⌘V to paste a picture"))
                     .font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
             }

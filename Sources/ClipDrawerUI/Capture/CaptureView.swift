@@ -97,20 +97,15 @@ struct CaptureView: View {
         .allowsHitTesting(false)
     }
 
-    /// The toolbar and the hints below it.
     private func toolbarFrame(_ selection: CGRect) -> CGRect {
-        let size = CGSize(width: CaptureToolbar.width(session), height: CaptureToolbar.height(session) + CaptureToolbar.gap + KeyHints.height)
+        let size = CGSize(width: CaptureToolbar.width(session), height: CaptureToolbar.height)
         return CGRect(origin: Selection.toolbarOrigin(for: selection, size: size, in: session.bounds), size: size)
     }
 
     private func toolbar(_ selection: CGRect) -> some View {
         let frame = toolbarFrame(selection)
-        // Above the selection the options go on top, so that the buttons stay where they were.
-        return VStack(alignment: .trailing, spacing: CaptureToolbar.gap) {
-            CaptureToolbar(session: session, annotation: session.annotation, optionsOnTop: frame.minY < selection.minY)
-            KeyHints(session: session, annotation: session.annotation, isOnPicture: frame.intersects(selection))
-        }
-            .frame(width: frame.width, height: frame.height, alignment: .bottomTrailing)
+        return CaptureToolbar(session: session, annotation: session.annotation, isOnPicture: frame.intersects(selection))
+            .frame(width: frame.width, height: frame.height)
             .offset(x: frame.minX, y: frame.minY)
     }
 }
@@ -118,22 +113,27 @@ struct CaptureView: View {
 struct CaptureToolbar: View {
     @ObservedObject var session: CaptureSession
     @ObservedObject var annotation: AnnotationSession
-    let optionsOnTop: Bool
+    /// Nowhere else was room.
+    let isOnPicture: Bool
 
     private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text, .spotlight, .magnifier, .ruler]
-    private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38
-    static let gap: CGFloat = 6
+    private static let button: CGFloat = 34, bar: CGFloat = 44, options: CGFloat = 38, gap: CGFloat = 6
     /// The switch to single scale only makes sense on a Retina screen.
     @MainActor static func width(_ session: CaptureSession) -> CGFloat {
         CGFloat(22 + (session.scale > 1 ? 1 : 0) + (session.isForBoard ? 0 : 1)) * button + 2 * 13 + 20
     }
-    @MainActor static func height(_ session: CaptureSession) -> CGFloat { MarkOptions.areNeeded(for: session.tool) ? bar + gap + options : bar }
+    /// The same with every tool, so that the buttons stay where they are.
+    static let height = bar + gap + options
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Self.gap) {
-            if MarkOptions.areNeeded(for: session.tool) && optionsOnTop { options }
             buttons
-            if MarkOptions.areNeeded(for: session.tool) && !optionsOnTop { options }
+            HStack(spacing: Self.gap) {
+                Spacer(minLength: 0)
+                KeyHints(session: session, annotation: annotation, isOnPicture: isOnPicture)
+                if MarkOptions.areNeeded(for: session.tool) { options }
+            }
+            .frame(width: Self.width(session), height: Self.options)
         }
     }
 
@@ -181,7 +181,7 @@ struct CaptureToolbar: View {
     }
 
     private var options: some View {
-        MarkOptions(annotation: annotation, tool: session.tool, showsHints: false).frame(height: Self.options).captureSurface()
+        MarkOptions(annotation: annotation, tool: session.tool, showsHints: false).fixedSize().frame(height: Self.options).captureSurface()
     }
 }
 
