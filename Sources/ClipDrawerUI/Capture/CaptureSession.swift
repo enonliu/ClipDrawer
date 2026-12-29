@@ -347,11 +347,11 @@ final class CaptureSession: ObservableObject {
 
     // MARK: Precision
 
-    /// Moves the selection to where the content begins.
+    /// Moves the selection onto the outline or the text that it was roughly drawn around.
     func fit(_ edges: PixelGrid.Edges = .all) {
         guard let picture = pointer.picture, let area = selectionInPixels, !edges.isEmpty else { return }
         let box = PixelGrid.Box(left: Int(area.minX), top: Int(area.minY), right: Int(area.maxX), bottom: Int(area.maxY))
-        let found = picture.look { $0.fitted(box, edges: edges) }
+        let found = picture.look { $0.fitted(box, edges: edges, reach: Int(28 * scale)) }
         guard found != box else { return }
         let rect = CGRect(x: CGFloat(found.left) / scale, y: CGFloat(found.top) / scale,
                           width: CGFloat(found.right - found.left) / scale, height: CGFloat(found.bottom - found.top) / scale)
