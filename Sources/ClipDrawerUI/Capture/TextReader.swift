@@ -67,7 +67,7 @@ public enum TextReader {
         // Vision overlooks whole lines of small text and finds them at twice the size, but reads some others better as they are.
         let sizes = [enlarged(image), image].compactMap { $0 }.map { VNImageRequestHandler(cgImage: $0) }
         let available = Set((try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? [])
-        var readings: [[TextLine]] = []
+        var readings: [[TextLine]] = [], problem: Error?, worked = false
         for wanted in languages {
             let known = wanted.filter(available.contains)
             // A Mac that does not know Thai needs no second reading.
@@ -78,15 +78,19 @@ public enum TextReader {
                 request.recognitionLevel = .accurate
                 request.recognitionLanguages = known
                 request.usesLanguageCorrection = true
-                do { try handler.perform([request]) } catch { return nil }
+                // The other readings may still work.
+                do { try handler.perform([request]) } catch { problem = error; continue }
                 found.append((request.results ?? []).compactMap { result in
                     guard let best = result.topCandidates(1).first else { return nil }
                     let box = result.boundingBox
                     return TextLine(text: best.string, confidence: Double(best.confidence), x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
                 })
             }
-            readings.append(found.count == 2 ? TextLines.surer(found[0], found[1]) : found[0])
+            worked = worked || !found.isEmpty
+            readings.append(found.count == 2 ? TextLines.surer(found[0], found[1]) : found.first ?? [])
         }
+        if let problem { NSLog("Reading text failed%@: %@", worked ? " in part" : "", "\(problem)") }
+        guard worked else { return nil }
         let codes = VNDetectBarcodesRequest()
         codes.symbologies = [.qr]
         // Text is still worth something without them.
