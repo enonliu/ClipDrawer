@@ -6,6 +6,8 @@ import ClipDrawerCore
 public final class FocusModel: ObservableObject {
     @Published public private(set) var timer: FocusTimer
     @Published public private(set) var sounds: Soundscape
+    /// Sounds started by hand. They go on whatever the timer does, until they are stopped by hand.
+    @Published private var playsOnItsOwn = false
     /// Whole seconds left, so that views change once a second.
     @Published public private(set) var secondsLeft = 0
     /// The to-do being worked on.
@@ -23,8 +25,6 @@ public final class FocusModel: ObservableObject {
     private let clock: () -> Date
     private var ticking: Timer?
     private var wakes: Any?
-    /// Runs while a change to the mix can be heard although nobody is working.
-    private var preview: Timer?
 
     init(defaults: UserDefaults = .standard, player: SoundPlayer? = nil, clock: @escaping () -> Date = { Date() }) {
         self.defaults = defaults
@@ -45,8 +45,10 @@ public final class FocusModel: ObservableObject {
     public var roundsToday: Int { timer.rounds(on: Day.string(clock())) }
     /// When the phase ends, or would if it went on now.
     public var endsAt: Date { clock() + timer.remaining(at: clock()) }
-    /// Sounds belong to the work. They stop for a break, which also lets the Mac go to sleep.
-    public var isPlaying: Bool { isWorking && !sounds.isMuted }
+    /// Sounds started with the timer stop for a break, which also lets the Mac go to sleep.
+    public var isPlaying: Bool { (playsOnItsOwn || playsWithTimer) && !sounds.levels.isEmpty }
+    /// Whether they stop by themselves when the work does.
+    public var playsWithTimer: Bool { isWorking && sounds.followsTimer && !playsOnItsOwn }
 
     public var isWorking: Bool { timer.isRunning && timer.phase == .focus }
 
@@ -104,12 +106,48 @@ public final class FocusModel: ObservableObject {
 
     // MARK: Sounds
 
-    public func choose(_ scene: SoundScene) { change { $0.scene = scene } }
-    public func set(_ sound: Sound, to level: Double) { change { $0.set(sound, to: level) } }
-    public func toggle(_ sound: Sound) { change { $0.toggle(sound) } }
-    public func resetScene() { change { $0.reset() } }
-    public func setVolume(_ volume: Double) { change { $0.volume = min(max(volume, 0), 1); $0.isMuted = false } }
-    public func toggleMute() { change { $0.isMuted.toggle() } }
+    /// Plays without the timer. The timer brings the sounds along again from now on.
+    public func play() {
+        guard !sounds.levels.isEmpty else { return }
+        playsOnItsOwn = true
+        change { $0.followsTimer = true }
+        mix()
+    }
+
+    /// Whoever stops them while working wants to work in silence, also in the rounds to come.
+    public func stop() {
+        playsOnItsOwn = false
+        if isWorking { change { $0.followsTimer = false } }
+        mix()
+    }
+
+    public func choose(_ choice: Soundscape.Choice) { change { $0.choose(choice) } }
+    /// A sound that is turned up is meant to be heard.
+    public func set(_ sound: Sound, to level: Double) { adjust(sound) { $0.set(sound, to: level) } }
+    public func toggle(_ sound: Sound) { adjust(sound) { $0.toggle(sound) } }
+    public func resetSounds() { change { $0.reset() } }
+    public func setVolume(_ volume: Double) { change { $0.volume = min(max(volume, 0), 1) } }
+
+    @discardableResult
+    public func saveMix(as name: String) -> UUID {
+        var new = sounds
+        let id = new.save(as: name)
+        change { $0 = new }
+        return id
+    }
+
+    public func updateMix() { change { $0.update() } }
+    public func renameMix(_ id: UUID, to name: String) { change { $0.rename(id, to: name) } }
+    public func deleteMix(_ id: UUID) { change { $0.delete(id) } }
+
+    private func adjust(_ sound: Sound, _ adjustment: (inout Soundscape) -> Void) {
+        change(adjustment)
+        if sounds.levels.isEmpty {
+            playsOnItsOwn = false
+        } else if sounds.level(sound) > 0, !isPlaying {
+            play()
+        }
+    }
 
     private func change(_ change: (inout Soundscape) -> Void) {
         var new = sounds
@@ -117,18 +155,11 @@ public final class FocusModel: ObservableObject {
         guard new != sounds else { return }
         sounds = new
         defaults.set(try? JSONEncoder().encode(new), forKey: "focusSounds")
-        preview?.invalidate()
-        preview = isWorking ? nil : Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.preview = nil
-                self?.mix()
-            }
-        }
         mix()
     }
 
     private func mix() {
-        if isPlaying || preview != nil && !sounds.isMuted {
+        if isPlaying {
             player.play(sounds.levels.mapValues(Soundscape.gain), volume: Soundscape.gain(sounds.volume))
         } else {
             player.stop()

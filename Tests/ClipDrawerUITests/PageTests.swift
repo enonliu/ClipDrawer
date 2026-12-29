@@ -20,7 +20,7 @@ final class PageTests: XCTestCase {
         let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
         settings.language = .chinese
         model = try AppModel(settings: settings, supportDirectory: support, pasteboard: NSPasteboard(name: .init(suite)))
-        model.focus.toggleMute()
+        model.focus.setVolume(0)
         model.addTodo("a")
         drawer = DrawerState(open: true, page: .focus)
         panel = DrawerPanel()
@@ -207,7 +207,7 @@ final class PageTests: XCTestCase {
         // The upper left tile of the pane on the right.
         let side = (size.width - 2 * DS.Space.margin - 2 * DS.Space.gap - (size.width - 2 * DS.Space.margin) * 0.29) / 2
         let left = size.width - DS.Space.margin - side + DS.Space.l, width = (side - 2 * DS.Space.l - 20) / 3
-        let y = DS.Space.margin + DS.Size.header + 40
+        let y = DS.Space.margin + DS.Size.header + 28 + DS.Space.m + 40
         XCTAssertEqual(model.focus.sounds.level(.rain), 0.35)
         click(CGPoint(x: left + 30, y: y))
         XCTAssertEqual(model.focus.sounds.level(.rain), 0)
@@ -215,7 +215,35 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(model.focus.sounds.level(.rain), 0.35)
         click(CGPoint(x: left + 30, y: y), CGPoint(x: left + 60, y: y), CGPoint(x: left + width * 0.8, y: y))
         XCTAssertEqual(model.focus.sounds.level(.rain), 0.8, accuracy: 0.03)
+        XCTAssertTrue(model.focus.isPlaying, "a sound that is turned up is heard")
         click(try button("恢复这个场景的默认音量"))
         XCTAssertEqual(model.focus.sounds.level(.rain), 0.35)
+    }
+
+    func testSoundsPlayWithoutTheTimerAndAMixIsSaved() throws {
+        click(try button("播放声音，不用开始计时"))
+        XCTAssertTrue(model.focus.isPlaying)
+        XCTAssertFalse(model.focus.timer.isRunning)
+        click(try button("停止声音"))
+        XCTAssertFalse(model.focus.isPlaying)
+        XCTAssertTrue(model.focus.sounds.followsTimer)
+
+        model.focus.set(.fire, to: 0.5)
+        wait(0.3)
+        click(try button("把现在的组合和音量存为自定义"))
+        XCTAssertEqual(model.focus.sounds.mix?.name, "自定义 1")
+        XCTAssertEqual(model.focus.sounds.mix?.levels[.fire], 0.5)
+    }
+
+    func testAClickOnTheTitleOfATodoEditsIt() throws {
+        // On the right of the circle in front of the title, at the height of the actions.
+        let actions = try button("为它专注")
+        click(CGPoint(x: DS.Space.margin + 70, y: actions.y - 8))
+        let editor = try XCTUnwrap(panel.firstResponder as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText("b", replacementRange: editor.selectedRange())
+        panel.makeFirstResponder(nil)
+        wait(0.3)
+        XCTAssertEqual(model.todos[0].title, "b")
     }
 }

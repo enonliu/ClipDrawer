@@ -275,15 +275,15 @@ private struct FavoriteActions: ViewModifier {
 struct InlineField: View {
     @State var text: String
     let prompt: String
+    /// Takes the place of the text it changes, without moving it.
+    var isPlain = false
     let finish: (String?) -> Void
     @FocusState private var focused: Bool
     @State private var finished = false
     @State private var id = UUID()
 
     var body: some View {
-        TextField(prompt, text: $text)
-            .textFieldStyle(.roundedBorder)
-            .focused($focused)
+        field.focused($focused)
             .onAppear {
                 // Focus only moves once the field is in the window.
                 DispatchQueue.main.async { focused = true }
@@ -292,6 +292,16 @@ struct InlineField: View {
             .onDisappear { InlineEditing.end(id) }
             .onSubmit { end(text) }
             .onChange(of: focused) { if !focused { end(text) } }
+    }
+
+    @ViewBuilder private var field: some View {
+        let field = TextField(prompt, text: $text)
+        if isPlain {
+            field.textFieldStyle(.plain)
+                .background { RoundedRectangle(cornerRadius: DS.Space.s, style: .continuous).fill(DS.Palette.field).padding(-DS.Space.xs) }
+        } else {
+            field.textFieldStyle(.roundedBorder)
+        }
     }
 
     private func end(_ value: String?) {

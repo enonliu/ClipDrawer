@@ -32,9 +32,7 @@ final class FocusModelTests: XCTestCase {
         XCTAssertFalse(model.isPlaying)
         model.start()
         XCTAssertTrue(model.isPlaying)
-        model.toggleMute()
-        XCTAssertFalse(model.isPlaying)
-        model.toggleMute()
+        XCTAssertTrue(model.playsWithTimer)
 
         let first = UUID()
         var rounds: [UUID] = []
@@ -57,10 +55,57 @@ final class FocusModelTests: XCTestCase {
         XCTAssertFalse(model.isPlaying)
     }
 
+    func testSoundsStartedByHandAreStoppedByHand() {
+        let model = makeModel()
+        model.phaseEnded = { _ in }
+        model.play()
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertFalse(model.timer.isRunning)
+        model.start()
+        now += 1500
+        model.tick()
+        XCTAssertEqual(model.timer.phase, .shortBreak)
+        XCTAssertTrue(model.isPlaying, "also during the break")
+        model.stop()
+        XCTAssertFalse(model.isPlaying)
+        model.skip()
+        model.start()
+        XCTAssertTrue(model.isPlaying, "stopping them outside of the work does not silence the next round")
+        model.stop()
+        XCTAssertFalse(model.isPlaying)
+        model.pause()
+        model.start()
+        XCTAssertFalse(model.isPlaying, "stopping them during the work does")
+        model.pause()
+        model.play()
+        model.stop()
+        model.start()
+        XCTAssertTrue(model.isPlaying, "until they are played again")
+        model.pause()
+    }
+
+    func testTurningASoundUpPlaysIt() {
+        let model = makeModel()
+        model.choose(.scene(.cozy))
+        XCTAssertFalse(model.isPlaying)
+        model.toggle(.rain)
+        XCTAssertFalse(model.isPlaying, "switching one off does not")
+        model.toggle(.wind)
+        XCTAssertTrue(model.isPlaying)
+        model.toggle(.wind)
+        model.toggle(.fire)
+        XCTAssertFalse(model.isPlaying, "nothing is left to play")
+        model.choose(.scene(.focus))
+        XCTAssertFalse(model.isPlaying)
+        model.play()
+        XCTAssertTrue(model.isPlaying)
+        model.stop()
+    }
+
     func testTheMixAndTheRoundsAreThereAfterARelaunch() {
         let model = makeModel()
         model.phaseEnded = { _ in }
-        model.choose(.sleep)
+        model.choose(.scene(.rest))
         model.set(.wind, to: 0.3)
         model.start()
         now += 1500

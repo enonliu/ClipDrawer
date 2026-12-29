@@ -184,7 +184,7 @@ func renderAll(in language: Language, to output: URL) throws {
     if let report = model.todos.first(where: { $0.title == L("回复客户邮件", "Answer the client’s email") }) {
         // Hardly to be heard by whoever sits there.
         model.focus.setVolume(0.05)
-        model.focus.choose(.cozy)
+        model.focus.choose(.scene(.cozy))
         model.focus.start(for: report.id)
         for (name, theme, width, height) in [("dark", Theme.dark, 1512.0, 540.0), ("light", .light, 1512, 540),
                                              ("narrow", .dark, 1024, 540), ("small", .dark, 1100, 260)] {
@@ -194,6 +194,15 @@ func renderAll(in language: Language, to output: URL) throws {
         }
         for theme in [Theme.dark, .light] {
             settings.theme = theme
+            // A saved mix, once as it is and once changed.
+            if theme == .dark {
+                model.focus.set(.crickets, to: 0.4)
+                model.focus.saveMix(as: L("自定义 1", "Mix 1"))
+            } else {
+                model.focus.set(.rain, to: 0.7)
+            }
+            try render(focusRoot, size: NSSize(width: 1512, height: 540), theme: theme,
+                       to: output.appendingPathComponent("focus-mix-\(theme.rawValue).png"))
             try render(NoticePreview.view(focus: model.focus), size: NSSize(width: 560, height: 90), theme: theme,
                        to: output.appendingPathComponent("notice-\(theme.rawValue).png"))
         }

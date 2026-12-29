@@ -37,7 +37,7 @@ final class NoticeTests: XCTestCase {
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         var now = Date(timeIntervalSince1970: 1_800_000_000)
         let focus = FocusModel(defaults: UserDefaults(suiteName: suite)!, clock: { now })
-        focus.toggleMute()
+        focus.setVolume(0)
         var said: [Notice.Content] = []
         focus.phaseEnded = { said.append(.ended($0, focus: focus, todo: "a")) }
         focus.start()

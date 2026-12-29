@@ -53,9 +53,9 @@ private struct FocusDial: View {
             VStack(spacing: size * 0.034) {
                 if size > 200 { Text(status).foregroundStyle(DS.Palette.secondaryText) }
                 time.font(.system(size: size * 0.247, weight: .thin, design: .rounded).monospacedDigit())
-                if size > 150 { rounds }
+                if size > 150 { rounds.tip(roundsHelp) }
                 if size > 200 {
-                    VStack(spacing: 2) {
+                    VStack(spacing: DS.Space.line) {
                         Text(subject).font(DS.Typeface.entryStrong)
                         Text(L("今天完成 \(focus.roundsToday) 轮", "Rounds today: \(focus.roundsToday)"))
                             .font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
@@ -69,7 +69,8 @@ private struct FocusDial: View {
         .background(Glass(radius: size / 2))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(status)
-        .accessibilityValue(FocusModel.clock(focus.secondsLeft))
+        .accessibilityValue(FocusModel.clock(focus.secondsLeft) + L("，\(roundsLabel)", ", \(roundsLabel)"))
+        .accessibilityHint(roundsHelp)
     }
 
     /// The colon steps back behind the digits.
@@ -78,17 +79,23 @@ private struct FocusDial: View {
         return Text("\(Text(parts[0]))\(Text(":").foregroundStyle(DS.Palette.faintText))\(Text(parts[1]))")
     }
 
-    /// The rounds until the long break. The one that is on now is wider.
+    /// In words, as dots look like pages to turn.
     private var rounds: some View {
+        Text(roundsLabel).font(DS.Typeface.bodyStrong).foregroundStyle(DS.Palette.secondaryText)
+    }
+
+    private var roundsLabel: String {
         let count = FocusTimer.roundsBeforeLongBreak
-        let done = focus.timer.phase == .longBreak ? count : focus.roundsToday % count
-        return HStack(spacing: 7) {
-            ForEach(0..<count, id: \.self) { round in
-                let isCurrent = isFocus && round == done
-                Capsule().fill(round < done ? DS.Palette.accent : isCurrent ? DS.Palette.accent.opacity(0.55) : DS.Palette.strongHover)
-                    .frame(width: isCurrent ? 20 : 6, height: 6)
-            }
+        switch focus.timer.phase {
+        case .focus: return L("第 \(focus.roundsToday % count + 1) 轮，共 \(count) 轮", "Round \(focus.roundsToday % count + 1) of \(count)")
+        case .shortBreak: return L("已完成 \(focus.roundsToday % count) 轮，共 \(count) 轮", "\(focus.roundsToday % count) of \(count) rounds done")
+        case .longBreak: return L("\(count) 轮全部完成", "All \(count) rounds done")
         }
+    }
+
+    private var roundsHelp: String {
+        let count = FocusTimer.roundsBeforeLongBreak, minutes = Int(FocusTimer.Phase.longBreak.length / 60)
+        return L("专注满 \(count) 轮，长休息 \(minutes) 分钟", "A long break of \(minutes) minutes follows after \(count) rounds")
     }
 
     /// Exactly as wide as the tabs below.
@@ -145,8 +152,7 @@ private struct FocusDial: View {
     /// What is going on, and until when.
     private var status: String {
         guard focus.timer.isRunning else { return phase }
-        let clock = Calendar.current.dateComponents([.hour, .minute], from: focus.endsAt)
-        let time = String(format: "%02d:%02d", clock.hour ?? 0, clock.minute ?? 0)
+        let time = DateLabel.time(focus.endsAt)
         return L("\(phase)，\(time) 结束", "\(phase) until \(time)")
     }
 }
@@ -224,53 +230,186 @@ private extension Sound {
 extension SoundScene {
     var title: String {
         switch self {
-        case .focus: return "Focus"
-        case .cozy: return "Cozy"
-        case .sleep: return "Sleep"
+        case .focus: return L("专注", "Focus")
+        case .cozy: return L("温馨", "Cozy")
+        case .rest: return L("休息", "Rest")
         }
     }
 }
 
+/// Scenes always start with their own levels. What is worth keeping is saved as a mix of its own.
 private struct SoundMixer: View {
     @ObservedObject var focus: FocusModel
+    @State private var renaming: UUID?
 
     private var volume: Binding<Double> { Binding(get: { focus.sounds.volume }, set: { focus.setVolume($0) }) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(SoundScene.allCases, id: \.self) { scene in
-                    Button { focus.choose(scene) } label: { PillLabel(isSelected: focus.sounds.scene == scene) { Text(scene.title) } }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(L("场景 \(scene.title)", "\(scene.title) scene"))
-                        .accessibilityAddTraits(focus.sounds.scene == scene ? .isSelected : [])
+        GeometryReader { geometry in
+            // A low drawer has room for one line above the tiles.
+            let isLow = geometry.size.height < 250, isNarrow = geometry.size.width < 440
+            VStack(spacing: 0) {
+                if !isLow {
+                    ColumnHeader(title: L("声音", "Sounds")) {
+                        volumeSlider
+                        playButton(showsTitle: true)
+                    }
+                    .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
                 }
-                .fixedSize()
-                if focus.sounds.isChanged {
-                    IconButton("arrow.counterclockwise", help: L("恢复这个场景的默认音量", "Reset the volumes of this scene")) { focus.resetScene() }
+                HStack(spacing: DS.Space.xs) {
+                    HStack(spacing: 2) { choices }
+                    Spacer(minLength: 0)
+                    actions(showsTitles: !isNarrow && !isLow)
+                    if isLow {
+                        if !isNarrow { volumeSlider }
+                        playButton(showsTitle: false)
+                    }
                 }
-                Spacer(minLength: DS.Space.xs)
-                IconButton(focus.sounds.isMuted ? "speaker.slash" : "speaker.wave.2",
-                           help: focus.sounds.isMuted ? L("打开声音", "Unmute") : L("静音", "Mute")) { focus.toggleMute() }
-                Slider(value: volume, in: 0...1).controlSize(.small).tint(DS.Palette.accent)
-                    .frame(minWidth: 40, maxWidth: 96)
-                    .accessibilityLabel(L("总音量", "Volume"))
+                .frame(height: isLow ? DS.Size.toolbar : 28)
+                .padding(.horizontal, DS.Space.m).padding(.bottom, isLow ? 0 : DS.Space.m)
+                tiles
             }
-            .frame(height: DS.Size.header)
-            .padding(.leading, DS.Space.m).padding(.trailing, DS.Space.l)
-            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                ForEach(0..<3, id: \.self) { row in
-                    GridRow {
-                        ForEach(Sound.allCases[row * 3..<row * 3 + 3], id: \.self) { sound in
-                            SoundTile(sound: sound, level: focus.sounds.level(sound), isMissing: focus.missing == sound,
-                                      set: { focus.set(sound, to: $0) }, toggle: { focus.toggle(sound) })
-                        }
+        }
+    }
+
+    private var volumeSlider: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "speaker.wave.2").font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText).accessibilityHidden(true)
+            Slider(value: volume, in: 0...1).controlSize(.small).tint(DS.Palette.accent)
+                .frame(minWidth: 40, maxWidth: 96)
+                .accessibilityLabel(L("总音量", "Volume"))
+        }
+    }
+
+    private func playButton(showsTitle: Bool) -> some View {
+        let title = focus.isPlaying ? L("停止", "Stop") : L("播放", "Play")
+        return MixButton(symbol: focus.isPlaying ? "stop.fill" : "play.fill", title: title, showsTitle: showsTitle, isProminent: true, help: playHelp) {
+            focus.isPlaying ? focus.stop() : focus.play()
+        }
+        .disabled(focus.sounds.levels.isEmpty)
+    }
+
+    private var playHelp: String {
+        if focus.sounds.levels.isEmpty { return L("先打开一种声音", "Turn a sound on first") }
+        if focus.playsWithTimer { return L("停止，之后计时也不再播放", "Stop, also for the rounds to come") }
+        return focus.isPlaying ? L("停止声音", "Stop the sounds") : L("播放声音，不用开始计时", "Play without the timer")
+    }
+
+    @ViewBuilder private var choices: some View {
+        ForEach(SoundScene.allCases, id: \.self) { scene in
+            choice(.scene(scene), scene.title)
+        }
+        if let mix = focus.sounds.mix, renaming == mix.id {
+            InlineField(text: mix.name, prompt: L("名称", "Name")) { name in
+                if let name { focus.renameMix(mix.id, to: name) }
+                renaming = nil
+            }
+            .frame(width: 100)
+        } else if !focus.sounds.mixes.isEmpty {
+            // However many there are, they take one place.
+            Menu {
+                ForEach(focus.sounds.mixes) { mix in
+                    Toggle(mix.name, isOn: Binding { focus.sounds.choice == .mix(mix.id) } set: { _ in focus.choose(.mix(mix.id)) })
+                }
+            } label: {
+                PillLabel(isSelected: focus.sounds.mix != nil) {
+                    Text(focus.sounds.mix?.name ?? L("自定义", "Mixes"))
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                }
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .frame(maxWidth: 130).fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private func choice(_ choice: Soundscape.Choice, _ title: String) -> some View {
+        let isSelected = focus.sounds.choice == choice
+        return Button { focus.choose(choice) } label: { PillLabel(isSelected: isSelected) { Text(title) } }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel(L("场景 \(title)", "\(title) scene"))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// What can be done with changed levels, or with a saved mix.
+    @ViewBuilder private func actions(showsTitles: Bool) -> some View {
+        if focus.sounds.isChanged {
+            MixButton(symbol: "arrow.counterclockwise", title: L("还原", "Reset"), showsTitle: showsTitles, help: resetHelp) { focus.resetSounds() }
+            if focus.sounds.mix != nil {
+                MixButton(symbol: "checkmark", title: L("保存", "Save"), showsTitle: showsTitles,
+                          help: L("保存到这个自定义", "Save the changes to this mix")) { focus.updateMix() }
+            } else if !focus.sounds.levels.isEmpty {
+                MixButton(symbol: "plus", title: L("存为自定义", "Save as Mix"), showsTitle: showsTitles,
+                          help: L("把现在的组合和音量存为自定义", "Keep these sounds and levels as a mix")) {
+                    renaming = focus.saveMix(as: newName)
+                }
+            }
+        } else if let mix = focus.sounds.mix, renaming != mix.id {
+            IconButton("pencil", help: L("重命名", "Rename")) { renaming = mix.id }
+            IconButton("trash", help: L("删除", "Delete")) { focus.deleteMix(mix.id) }
+        }
+    }
+
+    private var resetHelp: String {
+        focus.sounds.mix == nil ? L("恢复这个场景的默认音量", "Back to the levels of this scene") : L("恢复保存时的音量", "Back to the levels that were saved")
+    }
+
+    /// The first name that is free.
+    private var newName: String {
+        let taken = Set(focus.sounds.mixes.map(\.name))
+        for number in 1... {
+            let name = L("自定义 \(number)", "Mix \(number)")
+            if !taken.contains(name) { return name }
+        }
+        return ""
+    }
+
+    private var tiles: some View {
+        Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+            ForEach(0..<3, id: \.self) { row in
+                GridRow {
+                    ForEach(Sound.allCases[row * 3..<row * 3 + 3], id: \.self) { sound in
+                        SoundTile(sound: sound, level: focus.sounds.level(sound), isMissing: focus.missing == sound,
+                                  set: { focus.set(sound, to: $0) }, toggle: { focus.toggle(sound) })
                     }
                 }
             }
-            .opacity(focus.sounds.isMuted ? 0.45 : 1)
-            .padding([.horizontal, .bottom], DS.Space.l)
         }
+        .padding([.horizontal, .bottom], DS.Space.l)
+    }
+}
+
+/// A small button that says what it does, if there is room.
+private struct MixButton: View {
+    let symbol: String
+    let title: String
+    var showsTitle = true
+    var isProminent = false
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+                if showsTitle { Text(title).font(DS.Typeface.body) }
+            }
+            .lineLimit(1)
+            .foregroundStyle(isProminent || hovering ? DS.Palette.text : DS.Palette.secondaryText)
+            .padding(.horizontal, showsTitle ? 11 : 0)
+            .frame(minWidth: 28).frame(height: 28)
+            .background(hovering ? DS.Palette.strongHover : isProminent ? DS.Palette.chip : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .opacity(isEnabled ? 1 : 0.4)
+        .onHover { hovering = $0 }
+        .tip(help)
+        .accessibilityLabel(title)
+        .accessibilityHint(help)
     }
 }
 

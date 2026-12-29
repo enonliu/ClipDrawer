@@ -124,7 +124,7 @@ func measureDay() async throws -> Bool {
     controller.close()
     await pause(180)
     report("three more minutes, drawer closed")
-    focus.toggleMute()
+    focus.stop()
     await pause(20)
     report("Focus without sound")
     focus.pause()

@@ -85,7 +85,8 @@ struct TodoColumn: View {
                 if !todos.isEmpty { Text("\(todos.count)").font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText) }
                 Spacer()
             }
-            .padding(.horizontal, 10).frame(height: 30)
+            .padding(.horizontal, DS.Space.rowInset)
+            .padding(.top, group == TodoGroup.allCases.first ? DS.Space.s : DS.Space.groupAbove).padding(.bottom, DS.Space.groupBelow)
             ForEach(todos) { todo in
                 TodoRow(model: model, todo: todo, now: now, isFocused: todo.id == focused, isWorking: isWorking)
                     .onDrag { model.drag(todo) }
@@ -123,7 +124,7 @@ struct TodoColumn: View {
                 }
             }
             .font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText)
-            .padding(.horizontal, 10).frame(height: 30)
+            .padding(.horizontal, DS.Space.rowInset).padding(.top, DS.Space.groupAbove).padding(.bottom, DS.Space.groupBelow)
             if showsDone { ForEach(todos) { TodoRow(model: model, todo: $0, now: now) } }
         }
     }
@@ -156,31 +157,32 @@ private struct TodoRow: View {
         HoverRow(minHeight: DS.Size.todoRow) { hovering in
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 CheckCircle(isDone: isDone, label: isDone ? L("恢复", "Restore") : L("完成", "Complete")) { animate { model.setDone(todo, !isDone) } }
-                if editing {
-                    InlineField(text: todo.title, prompt: L("待办", "To-Dos")) { title in
-                        if let title { model.rename(todo, to: title) }
-                        editing = false
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: DS.Space.line) {
+                    if editing {
+                        InlineField(text: todo.title, prompt: L("待办", "To-Dos"), isPlain: true) { title in
+                            if let title { model.rename(todo, to: title) }
+                            editing = false
+                        }
+                        .font(DS.Typeface.entry)
+                    } else {
                         title(hovering: hovering)
-                        Text(details)
-                            .font(DS.Typeface.timestamp).foregroundStyle(DS.Palette.faintText).lineLimit(1)
-                            .padding(.trailing, hovering ? actionsWidth : 0)
                     }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { if !isDone { editing = true } }
+                    Text(details)
+                        .font(DS.Typeface.timestamp).foregroundStyle(DS.Palette.faintText).lineLimit(1)
+                        .padding(.trailing, hovering && !editing ? actionsWidth : 0)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { if !isDone { editing = true } }
                 if isFocused, !isDone {
                     Text(isWorking ? L("专注中", "Focusing") : L("已选", "Chosen")).font(DS.Typeface.caption)
-                        .fixedSize().opacity(hovering ? 0 : 1)
+                        .fixedSize().opacity(hovering && !editing ? 0 : 1)
                 }
                 if let due = todo.due, !isDone {
-                    Text(dueLabel(due)).font(DS.Typeface.caption).foregroundStyle(dueColor(due)).opacity(hovering ? 0 : 1)
+                    Text(dueLabel(due)).font(DS.Typeface.caption).foregroundStyle(dueColor(due)).opacity(hovering && !editing ? 0 : 1)
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
             .frame(maxWidth: .infinity, minHeight: DS.Size.todoRow)
             .background(isFocused && !isDone ? DS.Palette.chip : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
             .overlay(alignment: .trailing) {

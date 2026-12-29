@@ -81,20 +81,53 @@ final class FocusTimerTests: XCTestCase {
 }
 
 final class SoundscapeTests: XCTestCase {
-    func testChangesStayWithTheirSceneUntilReset() throws {
+    func testAnotherSceneStartsWithItsOwnLevels() {
         var mix = Soundscape()
         mix.set(.wind, to: 0.4)
-        mix.scene = .cozy
+        XCTAssertTrue(mix.isChanged)
+        mix.choose(.scene(.cozy))
         XCTAssertEqual(mix.levels, SoundScene.cozy.levels)
+        mix.choose(.scene(.focus))
+        XCTAssertEqual(mix.levels, SoundScene.focus.levels)
         XCTAssertFalse(mix.isChanged)
-        mix.scene = .focus
-        XCTAssertEqual(mix.level(.wind), 0.4)
-        XCTAssertEqual(mix.level(.brown), 0.55)
-
-        let saved = try JSONDecoder().decode(Soundscape.self, from: JSONEncoder().encode(mix))
-        XCTAssertEqual(saved, mix)
+        mix.set(.wind, to: 0.4)
         mix.reset()
         XCTAssertEqual(mix.levels, SoundScene.focus.levels)
+    }
+
+    func testAMixIsKeptUntilItIsDeleted() throws {
+        var mix = Soundscape()
+        mix.set(.wind, to: 0.4)
+        let id = mix.save(as: "a"), saved = mix.levels
+        XCTAssertFalse(mix.isChanged)
+        mix.set(.wind, to: 0.9)
+        XCTAssertTrue(mix.isChanged)
+        mix.choose(.scene(.rest))
+        mix.choose(.mix(id))
+        XCTAssertEqual(mix.levels, saved)
+        mix.set(.wind, to: 0.9)
+        mix.update()
+        XCTAssertFalse(mix.isChanged)
+        mix.rename(id, to: "  ")
+        XCTAssertEqual(mix.mix?.name, "a")
+        mix.rename(id, to: " b ")
+        XCTAssertEqual(mix.mix?.name, "b")
+        XCTAssertEqual(try JSONDecoder().decode(Soundscape.self, from: JSONEncoder().encode(mix)), mix)
+
+        mix.delete(id)
+        XCTAssertEqual(mix.choice, .scene(.focus))
+        XCTAssertEqual(mix.level(.wind), 0.9, "what plays goes on")
+        XCTAssertTrue(mix.isChanged)
+        mix.choose(.mix(id))
+        XCTAssertEqual(mix.choice, .scene(.focus))
+    }
+
+    func testTheVolumeOfVersion080IsKept() throws {
+        let old = #"{"scene":"sleep","volume":0.3,"isMuted":false,"changed":{"sleep":{"wind":0.4}},"before":{"wind":0.4}}"#
+        let mix = try JSONDecoder().decode(Soundscape.self, from: Data(old.utf8))
+        XCTAssertEqual(mix.volume, 0.3)
+        XCTAssertEqual(mix.levels, SoundScene.focus.levels)
+        XCTAssertFalse(mix.isChanged)
     }
 
     func testSwitchingASoundBackOnRestoresItsLevel() {
