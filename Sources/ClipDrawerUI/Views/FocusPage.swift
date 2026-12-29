@@ -193,7 +193,7 @@ private struct SoundOffer: View {
         Button { focus.playForThisRound() } label: {
             HStack(spacing: DS.Space.s) {
                 Image(systemName: "speaker.wave.2").font(.system(size: 11, weight: .medium))
-                Text(L("来点白噪音？", "Some background sound?")).font(DS.Typeface.caption)
+                Text(L("来点白噪音？", "Play sounds?")).font(DS.Typeface.caption)
             }
             .foregroundStyle(DS.Palette.text)
             .padding(.horizontal, DS.Space.m).frame(height: 28)
@@ -295,7 +295,8 @@ private struct SoundMixer: View {
     var body: some View {
         GeometryReader { geometry in
             // A low drawer has room for one line above the tiles.
-            let isLow = geometry.size.height < 250, isNarrow = geometry.size.width < 440
+            let isLow = geometry.size.height < 250
+            let isNarrow = geometry.size.width < (isLow ? 520 : 440)
             VStack(spacing: 0) {
                 if !isLow {
                     ColumnHeader(title: L("声音", "Sounds")) {
@@ -494,7 +495,8 @@ private struct SoundTile: View {
                         if isMissing { value } else { icon.font(.system(size: 13)) }
                         name
                         Spacer(minLength: 0)
-                        if !isMissing { value }
+                        // The tile itself shows how loud it is.
+                        if !isMissing, geometry.size.width > 140 { value }
                     }
                     .padding(.horizontal, DS.Space.s)
                 } else {

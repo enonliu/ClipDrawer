@@ -19,6 +19,7 @@ private struct Lit: ViewModifier {
     /// Lit whatever the pointer does.
     let isCalling: Bool
     let isWarm: Bool
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -29,7 +30,7 @@ private struct Lit: ViewModifier {
                 if inside { spotlight.pointed = spot } else if spotlight.pointed == spot { spotlight.pointed = nil }
             }
             // As far as the faintest text stays easy to read.
-            .opacity(isLit ? 1 : 0.85)
+            .opacity(isLit ? 1 : colorScheme == .dark ? 0.85 : 0.94)
             .background { Lamp(isWarm: isWarm).opacity(isLit ? 1 : 0) }
             .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: isLit)
     }
