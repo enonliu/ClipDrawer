@@ -255,6 +255,12 @@ final class MoreCaptureTests: XCTestCase {
         store.forget()
         XCTAssertNil(store.restore())
         XCTAssertEqual(try names().count, 11, "nothing of it stays")
+        // Each of several can be brought back.
+        XCTAssertTrue(store.remove(order[4]))
+        XCTAssertTrue(store.remove(order[5]))
+        XCTAssertEqual(store.restore(order[4])?.id, order[4])
+        XCTAssertEqual(store.restore()?.id, order[5])
+        XCTAssertTrue(store.removed.isEmpty)
         // The app ended before it was forgotten.
         XCTAssertTrue(store.remove(order[1]))
         XCTAssertEqual(store.neighbor(of: order[0])?.id, order[3])
@@ -311,6 +317,12 @@ final class MoreCaptureTests: XCTestCase {
         XCTAssertEqual(board.id, first)
         XCTAssertEqual(board.pieces.count, 2)
         window.restore()
+        XCTAssertEqual(board.id, second)
+        // Also with ⌘Z.
+        window.delete(second)
+        let undo = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+                                                  context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6))
+        XCTAssertTrue(window.performKeyEquivalent(with: undo))
         XCTAssertEqual(board.id, second)
         // One that is not on screen goes without changing what is.
         window.delete(first)

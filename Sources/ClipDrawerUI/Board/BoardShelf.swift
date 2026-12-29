@@ -8,21 +8,17 @@ enum DraftText {
 /// Says that a canvas was deleted, for as long as that can be taken back.
 struct UndoDelete: View {
     @ObservedObject var canvases: CanvasStore
-    let restore: () -> Void
+    let restore: (UUID?) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            if let canvas = canvases.removed {
-                Toast(message: L("拼图已删除", "Canvas deleted"), undo: restore).padding(.bottom, DS.Space.m)
+            if let canvas = canvases.removed.last {
+                Toast(message: L("拼图已删除", "Canvas deleted"), undo: { restore(canvas.id) }).padding(.bottom, DS.Space.m).id(canvas.id)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .task(id: canvas.id) {
-                        try? await Task.sleep(for: .seconds(CanvasStore.undoTime))
-                        if !Task.isCancelled, canvases.removed?.id == canvas.id { canvases.forget() }
-                    }
             }
         }
-        .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: canvases.removed?.id)
+        .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: canvases.removed.last?.id)
     }
 }
 
@@ -51,9 +47,9 @@ struct BoardShelf: View {
 
     /// A deleted one keeps its place while it can be brought back.
     private var entries: [Entry] {
-        let gone = canvases.removed
-        var entries = (canvases.canvases + (gone.map { [$0] } ?? [])).sorted { $0.beganAt > $1.beganAt }.map { canvas -> Entry in
-            canvas.id == gone?.id ? .removed(canvas) : canvas.id == board.id ? .current(canvas.id) : .draft(canvas)
+        let gone = Set(canvases.removed.map(\.id))
+        var entries = (canvases.canvases + canvases.removed).sorted { $0.beganAt > $1.beganAt }.map { canvas -> Entry in
+            gone.contains(canvas.id) ? .removed(canvas) : canvas.id == board.id ? .current(canvas.id) : .draft(canvas)
         }
         if !entries.contains(where: { $0.id == board.id }) { entries.insert(.current(board.id), at: 0) }
         return entries
@@ -98,7 +94,7 @@ struct BoardShelf: View {
                             case .draft(let canvas):
                                 DraftRow(name: DraftText.count(canvas.pieces.count), detail: DateLabel.ago(canvas.editedAt, now: Date()), isCurrent: false,
                                          url: canvases.preview(canvas), open: { actions.open(canvas) }, delete: { actions.delete(canvas.id) })
-                            case .removed: RemovedDraft(restore: actions.restore)
+                            case .removed(let canvas): RemovedDraft { actions.restore(canvas.id) }
                             }
                         }
                         .frame(height: Self.row).id(entry.id).transition(.intoFocus())

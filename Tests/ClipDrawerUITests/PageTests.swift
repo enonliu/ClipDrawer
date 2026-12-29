@@ -87,7 +87,7 @@ final class PageTests: XCTestCase {
         let draft = Board()
         draft.add(png, scale: 2)
         XCTAssertTrue(draft.store(in: model.canvases))
-        panel.contentView = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(open: { _ in opened += 1 }, delete: { deleted.append($0) }, restore: { restored += 1 }))
+        panel.contentView = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(open: { _ in opened += 1 }, delete: { deleted.append($0) }, restore: { XCTAssertEqual($0, draft.id); restored += 1 }))
             .environment(\.showsHover, true).frame(width: size.width, height: size.height))
         wait(0.5)
         let middle = CGPoint(x: BoardView.shelf + (size.width - BoardView.shelf) / 2, y: 300)

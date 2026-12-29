@@ -9,8 +9,8 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     private let model: AppModel
     private let savePicture: (Data) -> Bool
     private let closed: () -> Void
-    /// What took the place of the one deleted last, if that was on screen.
-    private var shownInstead: UUID?
+    /// What took the place of a deleted one that was on screen.
+    private var shownInstead: [UUID: UUID] = [:]
     /// ClipDrawer is not in the Dock, so a window behind others could only be found by chance. While there is a canvas, it is.
     private let usualPolicy = NSApp.activationPolicy()
 
@@ -31,7 +31,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         delegate = self
         let host = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(
             capture: capture, paste: { [weak self] in self?.paste() }, save: { [weak self] in self?.save() }, finish: { [weak self] in self?.finish() }, open: { [weak self] in self?.open($0) },
-            delete: { [weak self] in self?.askToDelete($0) }, restore: { [weak self] in self?.restore() })))
+            delete: { [weak self] in self?.askToDelete($0) }, restore: { [weak self] in self?.restore($0) })))
         host.sizingOptions = []
         contentView = host
         // To where it is asked for, not away to where it was.
@@ -86,18 +86,16 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         if isOnScreen { guard board.store(in: store) || mayLose() else { return } }
         let next = store.neighbor(of: id)
         guard store.remove(id) else { NSSound.beep(); return }
-        shownInstead = nil
         guard isOnScreen else { return }
         if next == nil || !board.open(next, from: store) { board.open(nil, from: store) }
-        shownInstead = board.id
+        shownInstead[id] = board.id
         FreedMemory.returnSoon()
     }
 
-    func restore() {
-        guard let saved = model.canvases.restore() else { NSSound.beep(); return }
+    func restore(_ id: UUID? = nil) {
+        guard let saved = model.canvases.restore(id) else { NSSound.beep(); return }
         // Back on screen, unless work on something else has begun by now.
-        if shownInstead == board.id, !board.hasChanges { open(saved) }
-        shownInstead = nil
+        if shownInstead.removeValue(forKey: saved.id) == board.id, !board.hasChanges { open(saved) }
     }
 
     /// Goes on with the last one, unless that was finished.
@@ -146,6 +144,12 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
 
     /// ClipDrawer has no menus, so these have to be here.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Deleting a canvas is undone like everything else, as long as nothing was done on this one.
+        if event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, event.charactersIgnoringModifiers == "z",
+           !board.canUndo, board.annotation.typing == nil, attachedSheet == nil, !model.canvases.removed.isEmpty {
+            restore()
+            return true
+        }
         if super.performKeyEquivalent(with: event) { return true }
         if event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, event.charactersIgnoringModifiers == "w" {
             performClose(nil)

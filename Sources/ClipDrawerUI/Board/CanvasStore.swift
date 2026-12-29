@@ -63,8 +63,8 @@ final class CanvasStore: ObservableObject {
 
     /// The latest begun first. Read when it is first needed.
     @Published private(set) var canvases: [SavedCanvas] = []
-    /// Deleted a moment ago, and still there to be brought back.
-    @Published private(set) var removed: SavedCanvas?
+    /// Deleted a moment ago, and still there to be brought back. The last one deleted comes last.
+    @Published private(set) var removed: [SavedCanvas] = []
     /// On disk, all together.
     private(set) var bytes = 0
     private var isRead = false
@@ -159,21 +159,26 @@ final class CanvasStore: ObservableObject {
 
     private func bin(_ id: UUID) -> URL { directory.appendingPathComponent(".deleted-\(id.uuidString)", isDirectory: true) }
 
-    /// Can be taken back until `forget`. Returns false when it could not be deleted.
+    /// Can be taken back for a while, each one on its own. Returns false when it could not be deleted.
     @discardableResult
     func remove(_ id: UUID) -> Bool {
-        forget()
         guard let canvas = canvases.first(where: { $0.id == id }), (try? FileManager.default.moveItem(at: folder(id), to: bin(id))) != nil else { return false }
         canvases.removeAll { $0.id == id }
-        removed = canvas
+        removed.append(canvas)
         measure()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.undoTime))
+            // Not one that was brought back and deleted again since.
+            if let self, removed.contains(where: { $0.id == id && $0.savedAt == canvas.savedAt }) { forget(id) }
+        }
         return true
     }
 
+    /// The last one deleted, unless it says which.
     @discardableResult
-    func restore() -> SavedCanvas? {
-        guard let canvas = removed, (try? FileManager.default.moveItem(at: bin(canvas.id), to: folder(canvas.id))) != nil else { return nil }
-        removed = nil
+    func restore(_ id: UUID? = nil) -> SavedCanvas? {
+        guard let canvas = id == nil ? removed.last : removed.first(where: { $0.id == id }), (try? FileManager.default.moveItem(at: bin(canvas.id), to: folder(canvas.id))) != nil else { return nil }
+        removed.removeAll { $0.id == canvas.id }
         canvases = (canvases + [canvas]).sorted { $0.beganAt > $1.beganAt }
         measure()
         return canvas
@@ -185,9 +190,9 @@ final class CanvasStore: ObservableObject {
         return index + 1 < canvases.count ? canvases[index + 1] : index > 0 ? canvases[index - 1] : nil
     }
 
-    func forget() {
-        guard let canvas = removed else { return }
-        try? FileManager.default.removeItem(at: bin(canvas.id))
-        removed = nil
+    /// All of them, unless it says which.
+    func forget(_ id: UUID? = nil) {
+        for canvas in removed where id == nil || canvas.id == id { try? FileManager.default.removeItem(at: bin(canvas.id)) }
+        removed.removeAll { id == nil || $0.id == id }
     }
 }

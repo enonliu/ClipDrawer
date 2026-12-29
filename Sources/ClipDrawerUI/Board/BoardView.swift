@@ -17,8 +17,8 @@ struct BoardView: View {
         var open: (SavedCanvas?) -> Void = { _ in }
         /// Asks first.
         var delete: (UUID) -> Void = { _ in }
-        /// Brings back the last one deleted.
-        var restore: () -> Void = {}
+        /// Brings back a deleted one, or the last of them.
+        var restore: (UUID?) -> Void = { _ in }
     }
 
     /// The width of the drafts and recent pictures.
