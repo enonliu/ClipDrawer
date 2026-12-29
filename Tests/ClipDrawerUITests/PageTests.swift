@@ -83,8 +83,11 @@ final class PageTests: XCTestCase {
         model.record(payload)
         let board = Board()
         board.add(png, scale: 2)
-        var opened = 0
-        panel.contentView = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(open: { _ in opened += 1 }))
+        var opened = 0, deleted = 0, restored = 0
+        let draft = Board()
+        draft.add(png, scale: 2)
+        XCTAssertTrue(draft.store(in: model.canvases))
+        panel.contentView = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(open: { _ in opened += 1 }, delete: { deleted += 1 }, restore: { restored += 1 }))
             .environment(\.showsHover, true).frame(width: size.width, height: size.height))
         wait(0.5)
         let middle = CGPoint(x: BoardView.shelf + (size.width - BoardView.shelf) / 2, y: 300)
@@ -101,13 +104,25 @@ final class PageTests: XCTestCase {
             XCTAssertNotEqual(board.isWhite, wasWhite, "\(tool)")
             let before = opened
             // New canvas, on the shelf.
-            click(try button("现在这张会留在“最近的拼图”里"))
+            click(try button("现在这张会留在下面的草稿里"))
             XCTAssertEqual(opened, before + 1, "\(tool)")
             XCTAssertEqual(board.annotation.marks.count, 0, "\(tool)")
         }
+        click(try button("删除整张拼图，可以撤销"))
+        XCTAssertEqual(deleted, 1)
         click(try button("选择和移动"))
         XCTAssertNil(board.tool)
         XCTAssertEqual(board.pieces.count, 1)
+        // The draft below: its picture opens it, and the bin on the picture deletes it.
+        let before = opened
+        click(try button(XCTUnwrap(anchors(in: panel.contentView!).map(\.text).first { $0.hasPrefix("继续这张拼图：") })))
+        XCTAssertEqual(opened, before + 1)
+        XCTAssertNil(model.canvases.removed)
+        click(try button("删除这张草稿"))
+        XCTAssertEqual(opened, before + 1)
+        XCTAssertEqual(model.canvases.removed?.id, draft.id)
+        XCTAssertTrue(model.canvases.canvases.isEmpty)
+        XCTAssertEqual(restored, 0)
     }
 
     /// Every pane has to take its own clicks, whatever lies beside it.

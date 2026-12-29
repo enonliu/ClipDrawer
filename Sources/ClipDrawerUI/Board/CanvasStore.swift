@@ -11,7 +11,7 @@ struct SavedCanvas: Codable, Identifiable {
 
     var id: UUID
     var savedAt: Date
-    /// Made into a picture. Otherwise the next picture still goes on it.
+    /// Made into a picture, or put aside for a new one. Otherwise the next picture still goes on it.
     var isFinished: Bool
     var isWhite: Bool
     var pieces: [Piece]
@@ -46,13 +46,16 @@ struct SavedMark: Codable {
     }
 }
 
-/// The canvases that were closed, so that work on them can go on. Only on this Mac, and only on disk.
+/// The drafts: canvases that were closed, so that work on them can go on. Only on this Mac, and only on disk.
+/// None of them goes by itself, however many there are.
 @MainActor
 final class CanvasStore: ObservableObject {
-    static let limit = 10
-
     /// Newest first. Read when it is first needed.
     @Published private(set) var canvases: [SavedCanvas] = []
+    /// Deleted a moment ago, and still there to be brought back.
+    @Published private(set) var removed: SavedCanvas?
+    /// On disk, all together.
+    private(set) var bytes = 0
     private var isRead = false
     private let directory: URL
 
@@ -62,11 +65,29 @@ final class CanvasStore: ObservableObject {
         guard !isRead else { return }
         isRead = true
         let folders = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        // Deleted, or half written, when the app ended.
+        for folder in folders where [".deleted-", ".new-"].contains(where: folder.lastPathComponent.hasPrefix) { try? FileManager.default.removeItem(at: folder) }
         canvases = folders.compactMap { folder in
             guard let data = try? Data(contentsOf: folder.appendingPathComponent("canvas.json")),
                   let canvas = try? JSONDecoder().decode(SavedCanvas.self, from: data), canvas.id.uuidString == folder.lastPathComponent else { return nil }
             return canvas
         }.sorted { $0.savedAt > $1.savedAt }
+        measure()
+    }
+
+    private func measure() {
+        bytes = canvases.reduce(0) { sum, canvas in
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder(canvas.id), includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            return files.reduce(sum) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+        }
+    }
+
+    /// An empty canvas was closed, so the next one starts empty too, instead of with an old one.
+    func setAside() {
+        guard var last = unfinished else { return }
+        last.isFinished = true
+        guard let data = try? JSONEncoder().encode(last), (try? data.write(to: folder(last.id).appendingPathComponent("canvas.json"), options: .atomic)) != nil else { return }
+        canvases[0] = last
     }
 
     /// The one that was closed last, if it was not finished.
@@ -88,7 +109,7 @@ final class CanvasStore: ObservableObject {
     }
 
     /// Everything goes into a new folder first, so that a full disk does not cost what was there.
-    func save(_ canvas: SavedCanvas, pictures: [UUID: Data], preview: Data?, keeping other: UUID? = nil) throws {
+    func save(_ canvas: SavedCanvas, pictures: [UUID: Data], preview: Data?) throws {
         read()
         let files = FileManager.default, target = folder(canvas.id)
         let fresh = directory.appendingPathComponent(".new-\(canvas.id.uuidString)", isDirectory: true)
@@ -110,13 +131,43 @@ final class CanvasStore: ObservableObject {
             try? files.removeItem(at: fresh)
             throw error
         }
-        canvases.removeAll { $0.id == canvas.id }
-        canvases.insert(canvas, at: 0)
-        for old in canvases.dropFirst(Self.limit) where old.id != other { remove(old.id) }
+        canvases = [canvas] + canvases.filter { $0.id != canvas.id }
+        measure()
     }
 
-    func remove(_ id: UUID) {
+    /// For good.
+    func erase(_ id: UUID) {
+        guard canvases.contains(where: { $0.id == id }) else { return }
         try? FileManager.default.removeItem(at: folder(id))
         canvases.removeAll { $0.id == id }
+        measure()
+    }
+
+    private func bin(_ id: UUID) -> URL { directory.appendingPathComponent(".deleted-\(id.uuidString)", isDirectory: true) }
+
+    /// Can be taken back until `forget`. Returns false when it could not be deleted.
+    @discardableResult
+    func remove(_ id: UUID) -> Bool {
+        forget()
+        guard let canvas = canvases.first(where: { $0.id == id }), (try? FileManager.default.moveItem(at: folder(id), to: bin(id))) != nil else { return false }
+        canvases.removeAll { $0.id == id }
+        removed = canvas
+        measure()
+        return true
+    }
+
+    @discardableResult
+    func restore() -> SavedCanvas? {
+        guard let canvas = removed, (try? FileManager.default.moveItem(at: bin(canvas.id), to: folder(canvas.id))) != nil else { return nil }
+        removed = nil
+        canvases = (canvases + [canvas]).sorted { $0.savedAt > $1.savedAt }
+        measure()
+        return canvas
+    }
+
+    func forget() {
+        guard let canvas = removed else { return }
+        try? FileManager.default.removeItem(at: bin(canvas.id))
+        removed = nil
     }
 }

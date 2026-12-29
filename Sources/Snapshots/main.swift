@@ -262,6 +262,7 @@ func renderAll(in language: Language, to output: URL) throws {
         (NSBitmapImageRep(cgImage: desk).representation(using: .png, properties: [:])!, 2),
         (samplePNG(.systemOrange, L("第二张", "Second"), size: NSSize(width: 640, height: 400)), 1),
     ]
+    for draft in [pictures, [pictures[1]], [pictures[0]]] { BoardPreview.keep(draft, in: model) }
     for (theme, name) in [(Theme.dark, "board"), (.light, "board-light")] {
         try render(BoardPreview.view(pictures, drawing: theme == .dark, model: model), size: NSSize(width: 1100, height: 740), theme: theme, onScreen: true,
                    to: output.appendingPathComponent("\(name).png"))

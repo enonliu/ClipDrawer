@@ -15,6 +15,10 @@ struct BoardView: View {
         var finish: () -> Void = {}
         /// Another canvas, or a new one.
         var open: (SavedCanvas?) -> Void = { _ in }
+        /// The canvas on screen.
+        var delete: () -> Void = {}
+        /// Brings back the last one deleted.
+        var restore: () -> Void = {}
     }
 
     /// The width of the recent pictures.
@@ -26,10 +30,11 @@ struct BoardView: View {
         VStack(spacing: 0) {
             BoardToolbar(board: board, annotation: board.annotation, showsShelf: model == nil ? nil : $showsShelf, actions: actions)
             HStack(spacing: 0) {
-                if let model, showsShelf { BoardShelf(model: model, canvases: model.canvases, board: board, open: actions.open).transition(.move(edge: .leading)) }
+                if let model, showsShelf { BoardShelf(model: model, canvases: model.canvases, board: board, actions: actions).transition(.move(edge: .leading)) }
                 GeometryReader { BoardCanvas(board: board, annotation: board.annotation, hasShelf: model != nil && showsShelf, available: $0.size) }
             }
             .clipped()
+            .overlay(alignment: .bottom) { if let model { UndoDelete(canvases: model.canvases, restore: actions.restore) } }
             footer
         }
         .frame(minWidth: Self.smallest.width, minHeight: Self.smallest.height)
@@ -69,7 +74,7 @@ private struct BoardToolbar: View {
         VStack(spacing: DS.Space.xs) {
             HStack(spacing: 0) {
                 if let showsShelf {
-                    CaptureButton(symbol: "sidebar.left", help: L("最近的拼图和图片", "Recent Canvases and Pictures"), isOn: showsShelf.wrappedValue) {
+                    CaptureButton(symbol: "sidebar.left", help: L("草稿和最近的图片", "Drafts and Recent Pictures"), isOn: showsShelf.wrappedValue) {
                         withAnimation(DS.Motion.move) { showsShelf.wrappedValue.toggle() }
                     }
                     divider
@@ -124,14 +129,32 @@ private struct BoardToolbar: View {
     }
 }
 
+/// Says that a canvas was deleted, for as long as that can be taken back.
+private struct UndoDelete: View {
+    @ObservedObject var canvases: CanvasStore
+    let restore: () -> Void
+
+    var body: some View {
+        ZStack {
+            if let canvas = canvases.removed {
+                Toast(message: L("拼图已删除", "Canvas deleted"), undo: restore).padding(.bottom, DS.Space.m)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: canvas.id) {
+                        try? await Task.sleep(for: .seconds(10))
+                        if !Task.isCancelled, canvases.removed?.id == canvas.id { canvases.forget() }
+                    }
+            }
+        }
+        .animation(DS.Motion.move, value: canvases.removed?.id)
+    }
+}
+
 /// Canvases that were closed, and the pictures of the clipboard history. Every click on a picture puts it on the canvas.
 private struct BoardShelf: View {
     @ObservedObject var model: AppModel
     @ObservedObject var canvases: CanvasStore
     @ObservedObject var board: Board
-    let open: (SavedCanvas?) -> Void
-    /// Open at first when there is nothing on the canvas. It does not close by itself, or what is below would move away under the pointer.
-    @State private var showsCanvases = false
+    let actions: BoardView.Actions
     @State private var showsAll = false
     /// How often each one was added here.
     @State private var added: [UUID: Int] = [:]
@@ -141,10 +164,15 @@ private struct BoardShelf: View {
     var body: some View {
         let items = model.recentPictures, others = canvases.canvases.filter { $0.id != board.id }
         VStack(spacing: 0) {
-            newCanvas.padding(.horizontal, DS.Space.m).padding(.vertical, DS.Space.s)
+            VStack(spacing: DS.Space.xs) {
+                button(L("新建拼图", "New Canvas"), "plus", isMain: true, help: L("现在这张会留在下面的草稿里", "This one stays in the drafts below")) { actions.open(nil) }
+                button(L("删除这张拼图", "Delete Canvas"), "xmark", isMain: false, help: L("删除整张拼图，可以撤销", "Deletes all of this canvas. You can undo it")) { actions.delete() }
+            }
+            .disabled(board.pieces.isEmpty).opacity(board.pieces.isEmpty ? 0.45 : 1)
+            .padding(.horizontal, DS.Space.m).padding(.vertical, DS.Space.s)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DS.Space.s) {
-                    if !others.isEmpty { recentCanvases(others) }
+                    drafts(others)
                     title(L("最近的图片", "Recent Pictures"))
                     ForEach(items) { row($0) }
                     if items.isEmpty {
@@ -157,48 +185,46 @@ private struct BoardShelf: View {
         }
         .frame(width: BoardView.shelf, alignment: .leading)
         .overlay(alignment: .trailing) { Rectangle().fill(DS.Palette.line).frame(width: 1) }
-        .onAppear {
-            canvases.read()
-            showsCanvases = board.pieces.isEmpty
-        }
+        .onAppear { canvases.read() }
     }
 
     private func title(_ text: String) -> some View {
         Text(text).font(DS.Typeface.section).foregroundStyle(DS.Palette.secondaryText)
     }
 
-    private var newCanvas: some View {
-        Button { open(nil) } label: {
-            Label(L("新建拼图", "New Canvas"), systemImage: "plus").font(DS.Typeface.bodyStrong)
-                .frame(maxWidth: .infinity).frame(height: 30)
-                .background(DS.Palette.chip, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+    /// In words, because the symbols alone also stand for a picture on the canvas.
+    private func button(_ name: String, _ symbol: String, isMain: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(name, systemImage: symbol).font(isMain ? DS.Typeface.bodyStrong : DS.Typeface.body).lineLimit(1)
+                .foregroundStyle(isMain ? DS.Palette.text : DS.Palette.secondaryText)
+                .frame(maxWidth: .infinity).frame(height: isMain ? 30 : 26)
+                .background(isMain ? DS.Palette.chip : DS.Palette.field, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(board.pieces.isEmpty).opacity(board.pieces.isEmpty ? 0.45 : 1)
-        .tip(L("现在这张会留在“最近的拼图”里", "This one stays in Recent Canvases"))
+        .buttonStyle(.plain)
+        .tip(help)
     }
 
-    @ViewBuilder private func recentCanvases(_ others: [SavedCanvas]) -> some View {
-        Button { showsCanvases.toggle() } label: {
-            HStack(spacing: DS.Space.xs) {
-                title(L("最近的拼图", "Recent Canvases"))
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(DS.Palette.faintText)
-                    .rotationEffect(.degrees(showsCanvases ? 90 : 0))
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
+    /// All but the one on the canvas.
+    @ViewBuilder private func drafts(_ others: [SavedCanvas]) -> some View {
+        title(others.isEmpty ? L("草稿", "Drafts") : L("草稿 \(others.count)", "Drafts \(others.count)"))
+        if others.isEmpty {
+            Text(L("关闭或换下的拼图会留在这里", "Canvases you close or leave are kept here"))
+                .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
         }
-        .buttonStyle(.plain).accessibilityValue(showsCanvases ? L("已展开", "Expanded") : L("已收起", "Collapsed"))
-        if showsCanvases {
-            ForEach(showsAll ? others : Array(others.prefix(3))) { canvas in
-                ShelfPicture(url: canvases.preview(canvas), size: Self.picture, count: 0, addsOne: false,
-                             label: L("继续这张拼图：", "Go on with this canvas: ") + DateLabel.ago(canvas.savedAt, now: Date())) { open(canvas) }
-                    .contextMenu { Button(L("删除这张拼图", "Delete This Canvas"), role: .destructive) { canvases.remove(canvas.id) } }
+        ForEach(showsAll ? others : Array(others.prefix(2))) { canvas in
+            Draft(url: canvases.preview(canvas), size: Self.picture, age: DateLabel.ago(canvas.savedAt, now: Date())) { actions.open(canvas) } delete: {
+                if !canvases.remove(canvas.id) { NSSound.beep() }
             }
-            if others.count > 3, !showsAll {
-                Button(L("显示全部 \(others.count) 张", "Show All \(others.count)")) { showsAll = true }
-                    .buttonStyle(.plain).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
-            }
+        }
+        if others.count > 2 {
+            Button(showsAll ? L("收起", "Show Fewer") : L("显示全部 \(others.count) 张", "Show All \(others.count)")) { showsAll.toggle() }
+                .buttonStyle(.plain).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+        }
+        if !others.isEmpty {
+            let size = Int64(canvases.bytes).formatted(.byteCount(style: .file))
+            Text(L("草稿只存在这台 Mac 上，不会自动删除，共占 \(size)", "Drafts stay on this Mac until you delete them. \(size) in all"))
+                .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
         }
     }
 
@@ -209,6 +235,29 @@ private struct BoardShelf: View {
             added[item.id, default: 0] += 1
             FreedMemory.returnSoon()
         }
+    }
+}
+
+private struct Draft: View {
+    let url: URL
+    let size: CGSize
+    let age: String
+    let open: () -> Void
+    let delete: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.xs) {
+            ShelfPicture(url: url, size: size, count: 0, addsOne: false, label: L("继续这张拼图：", "Go on with this canvas: ") + age, action: open)
+                .overlay(alignment: .topTrailing) {
+                    if hovering {
+                        ActionCluster(isOnPicture: true) { IconButton("trash", help: L("删除这张草稿", "Delete This Draft"), size: 24, action: delete) }.padding(DS.Space.xs)
+                    }
+                }
+            Text(age).font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
+        }
+        .onHover { hovering = $0 }
+        .contextMenu { Button(L("删除这张草稿", "Delete This Draft"), role: .destructive, action: delete) }
     }
 }
 
@@ -410,6 +459,13 @@ public enum BoardPreview {
         for picture in pictures { board.add(picture.png, scale: picture.scale) }
         board.arrangeSample(drawing: drawing)
         return BoardView(board: board, model: model, actions: .init())
+    }
+
+    /// Puts one among the drafts.
+    @MainActor public static func keep(_ pictures: [(png: Data, scale: CGFloat)], in model: AppModel) {
+        let board = Board()
+        for picture in pictures { board.add(picture.png, scale: picture.scale) }
+        _ = board.store(in: model.canvases)
     }
 
     @MainActor public static func empty(_ model: AppModel) -> some View { BoardView(board: Board(), model: model, actions: .init()) }

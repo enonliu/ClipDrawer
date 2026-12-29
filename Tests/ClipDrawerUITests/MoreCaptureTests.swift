@@ -212,36 +212,98 @@ final class MoreCaptureTests: XCTestCase {
         XCTAssertTrue(copy.add(png, scale: 2))
         XCTAssertTrue(copy.store(in: later))
         XCTAssertEqual(later.canvases.map(\.pieces.count), [3])
-        XCTAssertTrue(copy.store(in: later, isFinished: true))
+        copy.isKept()
+        XCTAssertTrue(copy.store(in: later))
         XCTAssertNil(later.unfinished, "the next picture starts a new one")
         XCTAssertEqual(later.canvases.count, 1, "it can still be opened")
+        XCTAssertNil(CanvasStore(directory: folder).unfinished, "after a restart too")
+        XCTAssertTrue(copy.open(later.canvases[0], from: later))
+        XCTAssertTrue(copy.store(in: later))
+        XCTAssertNil(later.unfinished, "looking at it changes nothing")
+        copy.isWhite.toggle()
+        XCTAssertTrue(copy.store(in: later))
+        XCTAssertNotNil(later.unfinished, "changed again")
     }
 
-    func testOldCanvasesMakeRoom() throws {
+    func testDraftsStayUntilTheyAreDeleted() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let png = try XCTUnwrap(Images.payload(from: try image(), dpi: 144)?.png), store = CanvasStore(directory: folder)
-        var ids: [UUID] = []
-        for _ in 0..<CanvasStore.limit {
+        func names() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder.path) }
+        for _ in 0..<12 {
             let board = Board()
             board.add(png)
             XCTAssertTrue(board.store(in: store))
-            ids.append(board.id)
         }
-        // Going from a new one to the oldest: that one must not be the one that goes.
+        XCTAssertEqual(store.canvases.count, 12, "none makes room for another")
+        XCTAssertGreaterThan(store.bytes, 12 * png.count)
         let board = Board(), oldest = try XCTUnwrap(store.canvases.last)
-        XCTAssertEqual(oldest.id, ids[0])
-        board.add(png)
-        XCTAssertTrue(board.store(in: store, before: oldest.id))
         XCTAssertTrue(board.open(oldest, from: store))
         XCTAssertTrue(board.store(in: store))
         XCTAssertEqual(store.canvases.first?.id, oldest.id, "closed last")
-        XCTAssertEqual(store.canvases.count, CanvasStore.limit)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, CanvasStore.limit)
+
+        // Deleted and brought back, it is where it was.
+        let order = store.canvases.map(\.id), third = store.canvases[2]
+        XCTAssertTrue(store.remove(third.id))
+        XCTAssertEqual(store.canvases.count, 11)
+        XCTAssertEqual(store.restore()?.id, third.id)
+        XCTAssertEqual(store.canvases.map(\.id), order)
+        XCTAssertTrue(Board().open(third, from: store))
+        XCTAssertNil(store.restore(), "only once")
+        XCTAssertTrue(store.remove(third.id))
+        store.forget()
+        XCTAssertNil(store.restore())
+        XCTAssertEqual(try names().count, 11, "nothing of it stays")
+        // The app ended before it was forgotten.
+        XCTAssertTrue(store.remove(order[1]))
+        let later = CanvasStore(directory: folder)
+        later.read()
+        XCTAssertEqual(later.canvases.count, 10)
+        XCTAssertEqual(try names().count, 10)
+        XCTAssertNotNil(later.unfinished)
+        later.setAside()
+        XCTAssertNil(later.unfinished, "an empty one was closed after it")
+        XCTAssertNil(CanvasStore(directory: folder).unfinished)
+        XCTAssertEqual(later.canvases.count, 10)
+
         // A file where the folder should be, as when nothing can be written.
         let blocked = CanvasStore(directory: folder.appendingPathComponent(oldest.id.uuidString).appendingPathComponent("canvas.json"))
         board.isWhite.toggle()
         XCTAssertFalse(board.store(in: blocked))
+    }
+
+    func testTheCanvasOnScreenCanBeDeletedAndBroughtBack() throws {
+        let support = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: support) }
+        let suite = "clipdrawer.tests.\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = try AppModel(settings: AppSettings(defaults: defaults), supportDirectory: support, pasteboard: NSPasteboard(name: .init(suite)))
+        let png = try XCTUnwrap(Images.payload(from: try image(), dpi: 144)?.png)
+        let window = BoardWindow(model: model, capture: {}, save: { _ in true }, closed: {}), board = window.board
+        defer { window.close() }
+        board.add(png)
+        board.add(png)
+        let first = board.id
+        window.delete()
+        XCTAssertTrue(board.pieces.isEmpty)
+        XCTAssertNotEqual(board.id, first)
+        XCTAssertTrue(model.canvases.canvases.isEmpty)
+        window.restore()
+        XCTAssertEqual(board.id, first)
+        XCTAssertEqual(board.pieces.count, 2)
+        // Something else is on screen by then: it stays, and the other goes to the drafts.
+        window.delete()
+        board.add(png)
+        let second = board.id
+        window.restore()
+        XCTAssertEqual(board.id, second)
+        XCTAssertEqual(model.canvases.canvases.map(\.id), [first])
+        window.open(nil)
+        XCTAssertEqual(model.canvases.canvases.map(\.id), [second, first])
+        XCTAssertEqual(model.canvases.unfinished?.id, second)
+        XCTAssertTrue(window.keep())
+        XCTAssertNil(model.canvases.unfinished, "closed empty, opened empty")
+        XCTAssertEqual(model.canvases.canvases.count, 2)
     }
 
     func testLargePicturesStandNextToThePointer() {

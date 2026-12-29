@@ -151,20 +151,33 @@ final class CaptureTests: XCTestCase {
     }
 
     func testWhichWindowsCanBeSelected() {
-        func entry(_ frame: CGRect, layer: Int = 0, alpha: CGFloat = 1, owner: pid_t = 1) -> ScreenWindows.Entry {
-            .init(frame: frame, layer: layer, alpha: alpha, owner: owner)
+        func entry(_ frame: CGRect, layer: Int = 0, alpha: CGFloat = 1) -> ScreenWindows.Entry {
+            .init(frame: frame, layer: layer, alpha: alpha)
         }
         // The second screen lies to the right of the main one and a little higher.
         let main = CGRect(x: 0, y: 0, width: 1000, height: 800), second = CGRect(x: 1000, y: -200, width: 1000, height: 800)
-        let entries = [entry(CGRect(x: 10, y: 20, width: 300, height: 200), owner: 7),
+        let entries = [entry(CGRect(x: 10, y: 20, width: 300, height: 200)),
                        entry(CGRect(x: 0, y: 0, width: 1000, height: 30), layer: 24),
                        entry(CGRect(x: 0, y: 0, width: 1000, height: 800), alpha: 0),
                        entry(CGRect(x: 0, y: 0, width: 5, height: 5)),
                        entry(CGRect(x: 900, y: 100, width: 300, height: 200)),
                        entry(CGRect(x: 20, y: 40, width: 100, height: 100), layer: 3)]
-        XCTAssertEqual(ScreenWindows.selectable(entries, on: main, own: 7),
-                       [CGRect(x: 900, y: 100, width: 100, height: 200), CGRect(x: 20, y: 40, width: 100, height: 100)])
-        XCTAssertEqual(ScreenWindows.selectable(entries, on: second, own: 7), [CGRect(x: 0, y: 300, width: 200, height: 200)])
+        XCTAssertEqual(ScreenWindows.selectable(entries, on: main),
+                       [CGRect(x: 10, y: 20, width: 300, height: 200), CGRect(x: 900, y: 100, width: 100, height: 200), CGRect(x: 20, y: 40, width: 100, height: 100)])
+        XCTAssertEqual(ScreenWindows.selectable(entries, on: second), [CGRect(x: 0, y: 300, width: 200, height: 200)])
+    }
+
+    /// The canvas was left out once, and a click on it took the window behind it.
+    func testAWindowOfClipDrawerCanBeSelected() throws {
+        let screen = try XCTUnwrap(NSScreen.main), id = try XCTUnwrap(ScreenCapture.displayID(screen))
+        let window = NSWindow(contentRect: NSRect(x: screen.frame.minX + 200, y: screen.frame.minY + 200, width: 317, height: 211),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        defer { window.close() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let frame = CGRect(x: 200, y: screen.frame.height - 411, width: 317, height: 211)
+        XCTAssertTrue(ScreenWindows.selectable(ScreenWindows.current(), on: CGDisplayBounds(id)).contains(frame))
     }
 
     func testMarksOnAPartOfAScreenPicture() throws {

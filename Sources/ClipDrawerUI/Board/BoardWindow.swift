@@ -9,6 +9,8 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     private let model: AppModel
     private let savePicture: (Data) -> Bool
     private let closed: () -> Void
+    /// The last one that was deleted while it was on screen.
+    private var removedHere: UUID?
     /// ClipDrawer is not in the Dock, so a window behind others could only be found by chance. While there is a canvas, it is.
     private let usualPolicy = NSApp.activationPolicy()
 
@@ -28,7 +30,8 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         contentMinSize = BoardView.smallest
         delegate = self
         let host = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(
-            capture: capture, paste: { [weak self] in self?.paste() }, save: { [weak self] in self?.save() }, finish: { [weak self] in self?.finish() }, open: { [weak self] in self?.open($0) })))
+            capture: capture, paste: { [weak self] in self?.paste() }, save: { [weak self] in self?.save() }, finish: { [weak self] in self?.finish() }, open: { [weak self] in self?.open($0) },
+            delete: { [weak self] in self?.delete() }, restore: { [weak self] in self?.restore() })))
         host.sizingOptions = []
         contentView = host
         // To where it is asked for, not away to where it was.
@@ -37,14 +40,30 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     }
 
     /// Keeps the one on screen and shows another, or an empty one.
-    private func open(_ saved: SavedCanvas?) {
-        guard board.store(in: model.canvases, before: saved?.id) || mayLose() else { return }
+    func open(_ saved: SavedCanvas?) {
+        guard board.store(in: model.canvases) || mayLose() else { return }
         if !board.open(saved, from: model.canvases) {
             let alert = NSAlert()
             alert.messageText = L("打不开这张拼图", "This canvas can’t be opened")
             alert.runModal()
         }
         FreedMemory.returnSoon()
+    }
+
+    /// Deletes the one on screen, after which there is an empty one. For a while it can be taken back.
+    func delete() {
+        let id = board.id
+        guard board.store(in: model.canvases) || mayLose() else { return }
+        model.canvases.remove(id)
+        removedHere = id
+        board.open(nil, from: model.canvases)
+        FreedMemory.returnSoon()
+    }
+
+    func restore() {
+        guard let saved = model.canvases.restore() else { NSSound.beep(); return }
+        // Back on screen, unless something else is there by now.
+        if saved.id == removedHere, board.pieces.isEmpty { open(saved) }
     }
 
     /// Goes on with the last one, unless that was finished.
@@ -126,8 +145,9 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     private func finish() {
         guard let payload = picture() else { return }
         model.addScreenshot(payload)
+        board.isKept()
         // It is in the history now, so failing to keep the canvas too loses little.
-        _ = board.store(in: model.canvases, isFinished: true)
+        _ = board.store(in: model.canvases)
         close()
     }
 
@@ -136,30 +156,45 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         let alert = NSAlert()
         alert.messageText = L("关闭这张拼图？", "Close this canvas?")
         let picture = L("点剪贴板列表里任意图片右侧的“放进拼图”按钮", "click Add to Canvas at the right of any picture in the clipboard list")
-        alert.informativeText = L("它会自动保存。下次想继续，", "It is saved automatically. To go on with it, ")
+        alert.informativeText = L("它会自动保存在拼图窗口左边的“草稿”里，不会自动删除。下次想继续，", "It is saved under Drafts, at the left of the canvas window, and never deleted by itself. To go on with it, ")
             + (model.settings.showsMenuBarIcon ? L("可以右键点菜单栏图标，选“拼图”；或者\(picture)。", "right-click the menu bar icon and choose Canvas, or \(picture).")
                 : L("\(picture)。", "\(picture)."))
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = L("不再提示", "Don’t show this again")
         alert.addButton(withTitle: L("关闭", "Close"))
         alert.addButton(withTitle: L("继续编辑", "Keep Editing")).keyEquivalent = "\u{1b}"
+        let discard = alert.addButton(withTitle: L("删除，不保留", "Delete for Good"))
+        discard.hasDestructiveAction = true
+        discard.keyEquivalent = ""
         alert.beginSheetModal(for: self) { [weak self] answer in
             guard let self else { return }
             if alert.suppressionButton?.state == .on { model.settings.hidesCanvasNote = true }
             // After the sheet is gone, as another may follow.
             if answer == .alertFirstButtonReturn { DispatchQueue.main.async { if self.keep() { self.close() } } }
+            if answer == .alertThirdButtonReturn {
+                DispatchQueue.main.async {
+                    self.model.canvases.erase(self.board.id)
+                    self.model.canvases.setAside()
+                    self.close()
+                }
+            }
         }
         return false
     }
 
     /// Returns false to stay open.
-    func keep() -> Bool { board.store(in: model.canvases) || mayLose() }
+    func keep() -> Bool {
+        guard board.store(in: model.canvases) || mayLose() else { return false }
+        if board.pieces.isEmpty { model.canvases.setAside() }
+        return true
+    }
 
     func windowWillClose(_ notification: Notification) {
         // Later, because this may be called from one of its buttons.
         DispatchQueue.main.async { [self] in
             contentView = nil
             closed()
+            model.canvases.forget()
             NSApp.setActivationPolicy(usualPolicy)
             PicturePeek.shared.hide()
             Task { await Thumbnails.shared.clear() }

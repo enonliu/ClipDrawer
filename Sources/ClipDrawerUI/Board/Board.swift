@@ -65,7 +65,9 @@ final class Board: ObservableObject {
     @Published private var undoSteps: [Step] = []
     @Published private var redoSteps: [Step] = []
     /// Not copied or saved to a file since.
-    private(set) var hasChanges = false { didSet { if hasChanges { isStored = false } } }
+    private(set) var hasChanges = false { didSet { if hasChanges { (isStored, isFinished) = (false, false) } } }
+    /// Made into a picture, and not changed since.
+    private var isFinished = false
     /// Exactly like this on disk, to go on with it later.
     private var isStored = true
     private(set) var id = UUID()
@@ -132,22 +134,21 @@ final class Board: ObservableObject {
     }
 
     /// It has been copied or saved.
-    func isKept() { hasChanges = false }
+    func isKept() { (hasChanges, isStored, isFinished) = (false, false, true) }
 
     // MARK: Keeping it
 
     /// Keeps it for later. Returns false when that failed. An empty one is not kept, and an old copy of it goes.
-    /// `next` is about to be opened, so it must not make room for this one.
-    func store(in store: CanvasStore, isFinished: Bool = false, before next: UUID? = nil) -> Bool {
+    func store(in store: CanvasStore) -> Bool {
         annotation.commitText()
-        guard !pieces.isEmpty else { store.remove(id); return true }
+        guard !pieces.isEmpty else { store.erase(id); return true }
         store.read()
         // The one closed last comes first, also when nothing on it has changed.
-        guard !isStored || isFinished || store.canvases.first?.id != id else { return true }
+        guard !isStored || store.canvases.first?.id != id else { return true }
         let saved = SavedCanvas(id: id, savedAt: Date(), isFinished: isFinished, isWhite: isWhite,
                                 pieces: pieces.map { .init(id: $0.id, scale: $0.source.scale, frame: $0.frame) }, marks: annotation.marks.map(SavedMark.init))
         do {
-            try store.save(saved, pictures: Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0.source.data) }), preview: small(), keeping: next)
+            try store.save(saved, pictures: Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0.source.data) }), preview: small())
         } catch { return false }
         isStored = true
         return true
@@ -174,6 +175,7 @@ final class Board: ObservableObject {
         id = saved?.id ?? UUID()
         hasChanges = false
         isStored = true
+        isFinished = saved?.isFinished ?? false
         return true
     }
 
