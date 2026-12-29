@@ -92,6 +92,7 @@ let isEnglish = ProcessInfo.processInfo.environment["LANGUAGE"] == "en"
 let englishNames = [
     "方框": "Box", "画笔": "Pen", "文字": "Text", "底色": "Fill",
     "按 1 倍输出": "Save at 1×", "分享": "Share", "保存为文件": "Save to File", "钉在屏幕上": "Pin to Screen",
+    "放进拼图": "Add to a canvas", "再截一张放进来": "Add Another Screenshot",
     "长截图": "Scrolling screenshot", "完成并复制": "Done and Copy", "截图": "Screenshot",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
@@ -294,6 +295,64 @@ if let free {
 } else {
     print("skip  no free part of the desktop to click")
 }
+
+// MARK: Precision
+
+let nudged = taken({
+    drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
+    key(124); pause(0.1)
+    key(124, .maskCommand); pause(0.1)
+    key(125, [.maskCommand, .maskShift]); pause(0.3)
+}, "nudged")
+check("the arrows resize the selection by a pixel, or ten", nudged == CGSize(width: 120 + 1 / scale, height: 100 + 10 / scale),
+      "\(String(describing: nudged))")
+let again = taken({ key(15); pause(0.3) }, "repeated")
+check("R selects the same area again", again == nudged, "\(String(describing: again))")
+let placed = taken({
+    mouse(.mouseMoved, CGPoint(x: 300, y: 300)); pause(0.2)
+    for _ in 0..<4 { key(124); pause(0.05) }
+    mouse(.leftMouseDown, CGPoint(x: 300, y: 300)); pause(0.1)
+    for step in 1...10 { mouse(.leftMouseDragged, CGPoint(x: 300 + step * 10, y: 300 + step * 5)); pause(0.02) }
+    mouse(.leftMouseUp, CGPoint(x: 400, y: 350)); pause(0.4)
+}, "placed-with-keys")
+check("the arrows move the crosshair before a selection", placed == CGSize(width: 100 - 4 / scale, height: 50), "\(String(describing: placed))")
+
+// MARK: Canvas
+
+func boardWindow() -> CGRect? { windows { $0.width >= 800 && $0.height >= 460 && $0.width < screen.frame.width }.first }
+key(0, [.maskCommand, .maskShift])
+wait { cover() != nil }
+pause(0.4)
+drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
+clickOn("放进拼图")
+check("the canvas opens", wait { cover() == nil && boardWindow() != nil }, "\(windows { _ in true })")
+pause(1)
+shoot("canvas-one")
+clickOn("再截一张放进来")
+check("it makes way for another screenshot", wait { cover() != nil && boardWindow() == nil })
+pause(0.4)
+drag(CGPoint(x: 150, y: 250), CGPoint(x: 230, y: 330))
+key(36)
+check("and comes back with it", wait { cover() == nil && boardWindow() != nil })
+pause(1)
+shoot("canvas-two")
+if let frame = boardWindow() {
+    // Everything is shown in the middle, at the size it had on screen.
+    let content = CGSize(width: 120 + 12 + 80, height: 100)
+    let first = CGPoint(x: frame.midX - content.width / 2 + 60, y: frame.midY + 20)
+    drag(first, CGPoint(x: first.x, y: first.y - 80))
+    shoot("canvas-moved")
+    key(6, .maskCommand)
+    pause(0.4)
+}
+NSPasteboard.general.clearContents()
+clickOn("完成并复制")
+check("the canvas gives one picture", wait { copied() != nil && boardWindow() == nil })
+let joined = copied().map { CGSize(width: CGFloat($0.pixelsWide) / scale, height: CGFloat($0.pixelsHigh) / scale) }
+check("with both side by side, as moving was taken back", joined == CGSize(width: 212, height: 100), "\(String(describing: joined))")
+window.makeKeyAndOrderFront(nil)
+NSApp.activate(ignoringOtherApps: true)
+pause(0.5)
 
 // MARK: Single scale
 

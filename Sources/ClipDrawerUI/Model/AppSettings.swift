@@ -66,9 +66,31 @@ public final class AppSettings: ObservableObject {
     @Published public var captureShortcut: Shortcut? {
         didSet { defaults.set(captureShortcut.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: "captureShortcut") }
     }
-    /// Why the shortcut does not work, if it does not.
+    /// Takes a screenshot of the same area as last time. There is none at first.
+    @Published public var repeatShortcut: Shortcut? {
+        didSet { defaults.set(repeatShortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: "repeatShortcut") }
+    }
+    /// Why the shortcuts do not work, if they do not.
     @Published var captureShortcutProblem: ShortcutProblem?
-    /// The shortcut is off meanwhile, so that pressing the current one can be recorded too.
+    @Published var repeatShortcutProblem: ShortcutProblem?
+    /// Whether a loupe follows the crosshair of a screenshot.
+    var showsLoupe: Bool {
+        get { defaults.bool(forKey: "showsLoupe") }
+        set { defaults.set(newValue, forKey: "showsLoupe") }
+    }
+    /// The area of the last screenshot, and the display it was on.
+    var lastArea: (display: Int, area: CGRect)? {
+        get {
+            guard let numbers = defaults.array(forKey: "lastArea") as? [Double], numbers.count == 5 else { return nil }
+            return (Int(numbers[0]), CGRect(x: numbers[1], y: numbers[2], width: numbers[3], height: numbers[4]))
+        }
+        set {
+            guard let new = newValue else { return defaults.removeObject(forKey: "lastArea") }
+            let numbers: [CGFloat] = [CGFloat(new.display), new.area.minX, new.area.minY, new.area.width, new.area.height]
+            defaults.set(numbers.map { Double($0) }, forKey: "lastArea")
+        }
+    }
+    /// The shortcuts are off meanwhile, so that pressing the current one can be recorded too.
     @Published var isRecordingShortcut = false
 
     /// Holds the languages set for this app in System Settings, or else those of the whole Mac.
@@ -93,6 +115,7 @@ public final class AppSettings: ObservableObject {
         dataFolderPath = defaults.string(forKey: "dataFolderPath")
         captureShortcut = defaults.data(forKey: "captureShortcut").map { try? JSONDecoder().decode(Shortcut.self, from: $0) }
             ?? .capture
+        repeatShortcut = defaults.data(forKey: "repeatShortcut").flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
         // Before to-dos had a page of their own, they could be the only column shown.
         if visibleColumns.isEmpty { hiddenColumns = [] }
         applyLanguage()

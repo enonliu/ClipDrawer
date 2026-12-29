@@ -9,6 +9,8 @@ import SwiftUI
 final class CapturePanel: DrawerPanel {
     /// Returns false to let the key go on, for example to a text field.
     var onReturn: () -> Bool = { false }
+    /// Keys going down and up. Returns false to let one go on.
+    var onKeyboard: (NSEvent) -> Bool = { _ in false }
 
     override init() {
         super.init()
@@ -21,6 +23,7 @@ final class CapturePanel: DrawerPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode)), onReturn() { return }
+        if [.keyDown, .keyUp, .flagsChanged].contains(event.type), onKeyboard(event) { return }
         super.sendEvent(event)
     }
 }
@@ -52,6 +55,11 @@ final class CaptureController {
     var closeDrawer: () -> Void = {}
     private let model: AppModel
     private var hotKey: HotKey?
+    private var repeatKey: HotKey?
+    /// The canvas for several pictures, while there is one.
+    private var board: BoardWindow?
+    /// The canvas asked for the picture that is being taken.
+    private var isForBoard = false
     private(set) var covers: [Cover] = []
     private var scrolling: Scrolling?
     private var isStarting = false
@@ -63,34 +71,46 @@ final class CaptureController {
 
     func start() {
         let settings = model.settings
-        settings.$captureShortcut.combineLatest(settings.$isRecordingShortcut)
-            .sink { [weak self] in self?.listen(for: $1 ? nil : $0) }.store(in: &subscriptions)
+        settings.$captureShortcut.combineLatest(settings.$isRecordingShortcut).sink { [weak self] in
+            self?.listen(for: $1 ? nil : $0, \.hotKey, \.captureShortcutProblem) { self?.begin() }
+        }.store(in: &subscriptions)
+        settings.$repeatShortcut.combineLatest(settings.$isRecordingShortcut).sink { [weak self] in
+            self?.listen(for: $1 ? nil : $0, \.repeatKey, \.repeatShortcutProblem) { self?.begin(repeating: true) }
+        }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.end() } }.store(in: &subscriptions)
     }
 
-    private func listen(for shortcut: Shortcut?) {
-        hotKey?.cancel()
-        hotKey = nil
-        model.settings.captureShortcutProblem = nil
+    private func listen(for shortcut: Shortcut?, _ key: ReferenceWritableKeyPath<CaptureController, HotKey?>,
+                        _ problem: ReferenceWritableKeyPath<AppSettings, ShortcutProblem?>, action: @escaping () -> Void) {
+        self[keyPath: key]?.cancel()
+        self[keyPath: key] = nil
+        model.settings[keyPath: problem] = nil
         guard let shortcut else { return }
-        hotKey = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) { [weak self] in self?.begin() }
-        if hotKey == nil {
-            model.settings.captureShortcutProblem = .takenByAnotherApp
+        self[keyPath: key] = HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers, action: action)
+        if self[keyPath: key] == nil {
+            model.settings[keyPath: problem] = .takenByAnotherApp
         } else if shortcut.isUsedBySystem {
-            model.settings.captureShortcutProblem = .usedBySystem
+            model.settings[keyPath: problem] = .usedBySystem
         }
     }
 
     // MARK: Starting and ending
 
-    func begin() {
+    /// `repeating` starts with the area of the last screenshot.
+    func begin(repeating: Bool = false, forBoard: Bool = false) {
         guard covers.isEmpty, !isStarting else { return }
         guard ScreenCapture.isAllowed else { askForPermission(); return }
         isStarting = true
+        isForBoard = forBoard
         Task {
             defer { isStarting = false }
             do {
+                if forBoard {
+                    board?.orderOut(nil)
+                    // Until the window server has taken it off the screen.
+                    try await Task.sleep(for: .milliseconds(120))
+                }
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 var shots: [Shot] = []
                 for screen in NSScreen.screens where content.displays.contains(where: { $0.displayID == ScreenCapture.displayID(screen) }) {
@@ -102,17 +122,33 @@ final class CaptureController {
                 // After the pictures, so that the drawer itself can be in them.
                 closeDrawer()
                 show(shots)
+                if repeating { repeatLastArea() }
             } catch {
+                if forBoard { board?.show() }
                 explain(L("截图失败", "Couldn’t take the screenshot"), error.localizedDescription)
             }
         }
     }
 
+    private func repeatLastArea() {
+        guard let last = model.settings.lastArea,
+              let cover = covers.first(where: { ScreenCapture.displayID($0.screen).map(Int.init) == last.display }) else { return }
+        cover.session.repeatLastArea()
+        cover.panel.makeKey()
+    }
+
+    /// Keys mean the screen with the selection, or else the one with the mouse, whichever has the keyboard.
+    private var active: CaptureSession? {
+        (covers.first { $0.session.selection != nil } ?? covers.first { $0.session.pointer.point != nil } ?? covers.first)?.session
+    }
+
     func show(_ shots: [Shot]) {
+        let last = model.settings.lastArea
         for shot in shots {
             let screen = shot.screen
             guard let image = shot.picture.image() else { continue }
-            let session = CaptureSession(image: image, picture: shot.picture, bounds: screen.frame.size, windows: shot.windows)
+            let session = CaptureSession(image: image, picture: shot.picture, bounds: screen.frame.size, windows: shot.windows,
+                                         isForBoard: isForBoard)
             let panel = CapturePanel()
             let host = NSHostingView(rootView: CaptureView(session: session))
             host.sizingOptions = []
@@ -121,11 +157,19 @@ final class CaptureController {
             panel.contentView = backdrop
             panel.setFrame(screen.frame, display: true)
             panel.onEscape = { [weak self] in self?.end() }
-            panel.onReturn = { [weak self, weak session] in
-                guard let session, session.selection != nil, session.annotation.typing == nil else { return false }
+            panel.onReturn = { [weak self] in
+                guard let session = self?.active, session.selection != nil, session.annotation.typing == nil else { return false }
                 self?.perform(.done, session)
                 return true
             }
+            panel.onKeyboard = { [weak self] in self?.active?.handle($0) ?? false }
+            if let last, ScreenCapture.displayID(screen).map(Int.init) == last.display { session.lastArea = last.area }
+            session.pointer.showsLoupe = model.settings.showsLoupe
+            session.onLoupe = { [weak self] on in
+                self?.model.settings.showsLoupe = on
+                for cover in self?.covers ?? [] { cover.session.pointer.showsLoupe = on }
+            }
+            session.onColor = { [weak self] in self?.model.addColor($0) }
             session.onSelect = { [weak self, weak session] in
                 for cover in self?.covers ?? [] where cover.session !== session { cover.session.deselect() }
             }
@@ -158,24 +202,51 @@ final class CaptureController {
         }
         covers = []
         FreedMemory.returnSoon()
+        guard isForBoard else { return }
+        isForBoard = false
+        board?.show()
+    }
+
+    /// Puts a picture on the canvas, and opens one if there is none.
+    private func addToBoard(_ payload: ClipPayload, scale: CGFloat) {
+        guard let png = payload.png else { return }
+        let board = self.board ?? openBoard()
+        board.board.add(png, scale: scale)
+        board.show()
+        FreedMemory.returnSoon()
+    }
+
+    private func openBoard() -> BoardWindow {
+        let window = BoardWindow(model: model, capture: { [weak self] in self?.begin(forBoard: true) },
+                                 save: { Self.saveFile($0, name: Self.fileName(of: L("拼图", "Canvas"))) },
+                                 closed: { [weak self] in self?.board = nil })
+        board = window
+        return window
     }
 
     // MARK: Toolbar
 
     private func perform(_ action: CaptureSession.Action, _ session: CaptureSession) {
         guard let cover = covers.first(where: { $0.session === session }) else { return }
+        if action != .cancel, let area = session.selection, let display = ScreenCapture.displayID(cover.screen) {
+            model.settings.lastArea = (Int(display), area)
+        }
         switch action {
         case .cancel: end()
         case .scroll: startScrolling(cover)
-        case .done, .pin:
+        case .done, .pin, .combine:
             session.annotation.commitText()
             guard let selection = session.selection else { return }
+            let isForBoard = self.isForBoard || action == .combine
             end()
             // After `end` has let go of the views, so that their copies of the screen are gone before this makes another.
             DispatchQueue.main.async { [self] in
                 CATransaction.flush()
                 guard let payload = picture(session) else { return explainNoPicture() }
-                if action == .done { model.addScreenshot(payload); return }
+                if action != .pin {
+                    if isForBoard { addToBoard(payload, scale: session.scale / session.reduction) } else { model.addScreenshot(payload) }
+                    return
+                }
                 // On screen it stays as sharp as the original. Copied or saved it has the chosen size.
                 let sharp = session.reduction > 1 ? session.annotation.export(crop: session.selectionInPixels)?.png : nil
                 guard let shown = sharp ?? payload.png else { return }
@@ -212,11 +283,11 @@ final class CaptureController {
         }
     }
 
-    private static func saveFile(_ png: Data) -> Bool {
+    private static func saveFile(_ png: Data, name: String = fileName()) -> Bool {
         let previous = NSWorkspace.shared.frontmostApplication
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = fileName()
+        panel.nameFieldStringValue = name
         if let folder = TestBuild.folder { panel.directoryURL = folder }
         NSApp.activate()
         defer { if previous != .current { previous?.activate() } }
@@ -230,11 +301,11 @@ final class CaptureController {
         }
     }
 
-    static func fileName(_ date: Date = Date()) -> String {
+    static func fileName(of kind: String = L("截图", "Screenshot"), _ date: Date = Date()) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return L("截图 \(format.string(from: date)).png", "Screenshot \(format.string(from: date)).png")
+        return "\(kind) \(format.string(from: date)).png"
     }
 
     private func pin(_ payload: ClipPayload, _ shown: Data, at frame: NSRect) {
@@ -263,7 +334,7 @@ final class CaptureController {
         let capture = ScrollCapture(scale: scale, reduction: cover.session.reduction)
         let bar = CapturePanel()
         bar.acceptsKeyboard = false
-        let host = NSHostingView(rootView: ScrollCaptureBar(capture: capture) { [weak self] in self?.endScrolling($0) })
+        let host = NSHostingView(rootView: ScrollCaptureBar(capture: capture, isForBoard: isForBoard) { [weak self] in self?.endScrolling($0) })
         host.sizingOptions = []
         bar.contentView = host
         let origin = Selection.toolbarOrigin(for: selection, size: ScrollCaptureBar.size, in: screen.frame.size)
@@ -299,6 +370,8 @@ final class CaptureController {
     private func endScrolling(_ action: CaptureSession.Action) {
         guard let capture = scrolling?.capture else { return }
         guard action != .cancel else { end(); return }
+        let isForBoard = self.isForBoard
+        let scale = covers.first.map { $0.session.scale / $0.session.reduction } ?? 1
         Task {
             let payload = await capture.finish()
             // Cancelled with Escape while the picture was being made.
@@ -307,7 +380,7 @@ final class CaptureController {
             guard let payload, let png = payload.png else { explainNoPicture(); return }
             // Too much work to lose to a cancelled dialog: the picture is also kept in the history.
             if action == .save, Self.saveFile(png) { return }
-            model.addScreenshot(payload)
+            if isForBoard, action == .done { addToBoard(payload, scale: scale) } else { model.addScreenshot(payload) }
         }
     }
 

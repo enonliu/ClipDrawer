@@ -120,22 +120,28 @@ final class HotKey {
     }
 }
 
-/// Shows the screenshot shortcut in Settings and records a new one.
+/// Shows a shortcut in Settings and records a new one.
 struct ShortcutPicker: View {
+    let title: String
     @ObservedObject var settings: AppSettings
+    let shortcut: ReferenceWritableKeyPath<AppSettings, Shortcut?>
+    /// What it is unless it has been changed.
+    var standard: Shortcut?
+    /// Only one of them records at a time.
     @State private var monitor: Any?
     @State private var hint: String?
 
     var body: some View {
-        LabeledContent(L("快捷键", "Shortcut")) {
+        LabeledContent(title) {
             HStack(spacing: 6) {
-                Button { settings.isRecordingShortcut ? stop() : record() } label: {
-                    Text(settings.isRecordingShortcut ? L("请按下新的组合键…", "Press the new keys…") : settings.captureShortcut?.title ?? L("未设置", "None"))
+                let current = settings[keyPath: shortcut]
+                Button { monitor != nil ? stop() : record() } label: {
+                    Text(monitor != nil ? L("请按下新的组合键…", "Press the new keys…") : current?.title ?? L("未设置", "None"))
                         .frame(minWidth: 120)
                 }
                 .help(L("点一下，再按下新的组合键。按 Esc 取消", "Click, then press the new keys. Press Esc to cancel"))
-                if settings.captureShortcut != nil { Button(L("清除", "Clear")) { stop(); settings.captureShortcut = nil } }
-                if settings.captureShortcut != .capture { Button(L("恢复默认", "Use Default")) { stop(); settings.captureShortcut = .capture } }
+                if current != nil { Button(L("清除", "Clear")) { stop(); settings[keyPath: shortcut] = nil } }
+                if let standard, current != standard { Button(L("恢复默认", "Use Default")) { stop(); settings[keyPath: shortcut] = standard } }
             }
         }
         .onDisappear(perform: stop)
@@ -144,14 +150,15 @@ struct ShortcutPicker: View {
     }
 
     private func record() {
+        guard !settings.isRecordingShortcut else { return }
         settings.isRecordingShortcut = true
         hint = nil
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             MainActor.assumeIsolated {
                 if Int(event.keyCode) == kVK_Escape {
                     stop()
-                } else if let shortcut = Shortcut(event) {
-                    settings.captureShortcut = shortcut
+                } else if let pressed = Shortcut(event) {
+                    settings[keyPath: shortcut] = pressed
                     stop()
                 } else {
                     hint = L("组合键里要有 ⌘ 或 ⌃，也可以单独用 F1 到 F19。", "Include ⌘ or ⌃, or use one of F1 to F19 by itself.")
@@ -162,8 +169,9 @@ struct ShortcutPicker: View {
     }
 
     private func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
         if settings.isRecordingShortcut { settings.isRecordingShortcut = false }
     }
 }

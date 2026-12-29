@@ -382,6 +382,20 @@ final class CaptureTests: XCTestCase {
         XCTAssertNil(AppSettings(defaults: defaults).captureShortcut, "removed stays removed")
     }
 
+    func testTheLastAreaIsRemembered() throws {
+        let suite = "clipdrawer.tests.\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertNil(settings.lastArea)
+        XCTAssertNil(settings.repeatShortcut)
+        settings.lastArea = (7, CGRect(x: 1.5, y: 2, width: 30, height: 40))
+        settings.repeatShortcut = Shortcut(keyCode: 15, flags: [.command, .shift], key: "R")
+        let again = AppSettings(defaults: defaults)
+        XCTAssertEqual(again.lastArea?.display, 7)
+        XCTAssertEqual(again.lastArea?.area, CGRect(x: 1.5, y: 2, width: 30, height: 40))
+        XCTAssertEqual(again.repeatShortcut?.title, "⇧⌘R")
+    }
+
     func testWhichKeysCanBeAShortcut() throws {
         func event(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,

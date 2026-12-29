@@ -67,6 +67,9 @@ public final class DrawerController {
         panel.contentView = frame
         panel.onEscape = { [weak self] in self?.close() }
         panel.onTurn = { [weak self] step in if self?.model.annotation == nil { self?.state.turn(step) } }
+        panel.onKey = { [weak self] event in
+            self?.model.annotation?.handle(key: Int(event.keyCode), isFar: event.modifierFlags.contains(.shift), step: 1) ?? false
+        }
         // The buttons beside a picture change the text being put on it.
         panel.leavesFields = { [weak self] in self?.model.annotation == nil }
         model.closeDrawer = { [weak self] in self?.close() }

@@ -62,6 +62,8 @@ class DrawerPanel: NSPanel {
     var onEscape: () -> Void = {}
     /// An arrow key or a swipe sideways: 1 for the page on the right, -1 for the one on the left.
     var onTurn: (Int) -> Void = { _ in }
+    /// Keys for what is being edited, while nothing is typed. Returns false to let a key go on.
+    var onKey: (NSEvent) -> Bool = { _ in false }
     /// Whether a click elsewhere takes the keyboard away from a text field.
     var leavesFields: () -> Bool = { true }
     private var swipe = SidewaysSwipe()
@@ -100,6 +102,7 @@ class DrawerPanel: NSPanel {
         }
         switch event.type {
         case .keyDown:
+            if !isTyping, event.modifierFlags.isDisjoint(with: [.command, .option, .control]), onKey(event) { return }
             if let step = [UInt16(123): -1, 124: 1][event.keyCode], !isTyping,
                event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty {
                 onTurn(step)
@@ -145,7 +148,13 @@ class DrawerPanel: NSPanel {
 
     /// The menu bar shows another app's menus, so the editing shortcuts are handled here.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if super.performKeyEquivalent(with: event) { return true }
+        super.performKeyEquivalent(with: event) || performEditing(event)
+    }
+}
+
+extension NSWindow {
+    /// ⌘C and the like, for windows that have no menu to do it.
+    func performEditing(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased()
         let action: Selector?

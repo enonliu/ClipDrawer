@@ -192,6 +192,18 @@ public final class AppModel: ObservableObject {
         copyNewest(or: png)
     }
 
+    /// Keeps the color under the crosshair of a screenshot like any copied text, and copies it.
+    func addColor(_ hex: String) {
+        record(ClipPayload(text: hex))
+        PasteboardWriter.write(text: hex, rtf: nil, html: nil, to: pasteboard)
+    }
+
+    /// A picture that was copied, or a file with one. nil when there is none.
+    func copiedPicture() -> Data? {
+        guard case .ready(let payload)? = RawClip.read(pasteboard) else { return RawClip.picture(on: pasteboard) }
+        return payload.paths.first(where: Images.isImageFile).flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
+    }
+
     /// Copies the picture just recorded from its file, so that it need not stay in memory.
     private func copyNewest(or png: Data) {
         let stored = history.first.flatMap { $0.kind == .image ? historyStore.data($0.id, ext: "png") : nil }

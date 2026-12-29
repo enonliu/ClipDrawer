@@ -77,8 +77,12 @@ public struct SettingsView: View {
                 .onChange(of: settings.historyLimit) { model.applyHistoryLimit() }
             }
             Section(L("截图", "Screenshots")) {
-                ShortcutPicker(settings: settings)
+                ShortcutPicker(title: L("快捷键", "Shortcut"), settings: settings, shortcut: \.captureShortcut, standard: .capture)
                 if let problem = settings.captureShortcutProblem, let shortcut = settings.captureShortcut {
+                    Text(problem.text(shortcut)).font(.caption).foregroundStyle(.red)
+                }
+                ShortcutPicker(title: L("再截一次上次的区域", "Same area as last time"), settings: settings, shortcut: \.repeatShortcut)
+                if let problem = settings.repeatShortcutProblem, let shortcut = settings.repeatShortcut {
                     Text(problem.text(shortcut)).font(.caption).foregroundStyle(.red)
                 }
                 LabeledContent(L("屏幕录制权限", "Screen recording permission")) {

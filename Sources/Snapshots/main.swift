@@ -253,6 +253,20 @@ func renderAll(in language: Language, to output: URL) throws {
     let (desk, deskWindows) = sampleDesktop(screenSize)
     try render(CapturePreview.view(screen: desk, size: screenSize, windows: deskWindows, pointer: CGPoint(x: 700, y: 400)),
                size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-window.png"))
+    for close in CapturePreview.Close.allCases {
+        try render(CapturePreview.view(screen: desk, size: screenSize, showing: close, at: CGPoint(x: 700, y: 400),
+                                       selection: CGRect(x: 60, y: 40, width: 1080, height: 520)),
+                   size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-\(close.rawValue).png"))
+    }
+    let pictures: [(png: Data, scale: CGFloat)] = [
+        (NSBitmapImageRep(cgImage: desk).representation(using: .png, properties: [:])!, 2),
+        (samplePNG(.systemOrange, L("第二张", "Second"), size: NSSize(width: 640, height: 400)), 1),
+    ]
+    for (theme, name) in [(Theme.dark, "board"), (.light, "board-light")] {
+        try render(BoardPreview.view(pictures, drawing: theme == .dark), size: NSSize(width: 1100, height: 740), theme: theme, onScreen: true,
+                   to: output.appendingPathComponent("\(name).png"))
+    }
+    try render(BoardPreview.empty, size: NSSize(width: 800, height: 460), theme: .dark, onScreen: true, to: output.appendingPathComponent("board-empty.png"))
     if let note = model.notes.first {
         model.open(note)
         let text = L("周报要点\n• 完成第一阶段\n• 运行 git status --short\n☑ 整理示例图片\n☐ 约下周的会议", "Weekly report\n• Finish the first stage\n• Run git status --short\n☑ Sort the sample images\n☐ Arrange next week’s meeting"), source = text as NSString

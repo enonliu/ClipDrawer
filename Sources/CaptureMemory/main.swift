@@ -79,6 +79,9 @@ func measure() async throws -> Bool {
     rehearsal.cover()
     await pause(1.5)
     report("covers shown")
+    rehearsal.lookClosely()
+    await pause(0.5)
+    report("loupe and enlarged screen")
     rehearsal.select()
     await pause(1)
     report("whole screen selected")
@@ -133,6 +136,16 @@ func measure() async throws -> Bool {
     rehearsal.cancel()
     await pause(4)
     report("cancelled", isOver: true)
+
+    for count in [2, 4] {
+        rehearsal.combine(count)
+        await pause(1)
+        report("\(count) screens on a canvas")
+        let size = rehearsal.finishCombining()
+        await pause(4)
+        report("canvas finished, \(Int(size.width)) x \(Int(size.height))", isOver: true)
+        if size == .zero { print("FAIL  the canvas gave no picture"); passed = false }
+    }
 
     // Nothing may pile up over a day of screenshots.
     for round in 1...10 {

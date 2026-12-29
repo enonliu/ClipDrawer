@@ -1,4 +1,5 @@
 import AppKit
+import ClipDrawerCore
 import CoreMedia
 import CoreVideo
 import ImageIO
@@ -63,6 +64,24 @@ final class ScreenPicture {
 
     private func setColorSpace() {
         if let list = Self.space.copyPropertyList() { IOSurfaceSetValue(surface, kIOSurfaceColorSpace, list) }
+    }
+
+    /// Looks at the pixels where they are.
+    func look<Result>(_ body: (PixelGrid) -> Result) -> Result {
+        IOSurfaceLock(surface, .readOnly, nil)
+        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        return body(PixelGrid(base: IOSurfaceGetBaseAddress(surface), width: width, height: height,
+                              bytesPerRow: IOSurfaceGetBytesPerRow(surface)))
+    }
+
+    /// Written as #RRGGBB, in sRGB.
+    func color(x: Int, y: Int) -> String? {
+        guard (0..<width).contains(x), (0..<height).contains(y) else { return nil }
+        IOSurfaceLock(surface, .readOnly, nil)
+        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        let pixel = IOSurfaceGetBaseAddress(surface) + y * IOSurfaceGetBytesPerRow(surface) + x * 4
+        func part(_ offset: Int) -> Int { Int(pixel.load(fromByteOffset: offset, as: UInt8.self)) }
+        return String(format: "#%02X%02X%02X", part(2), part(1), part(0))
     }
 
     /// The same memory, not a copy. The picture lives as long as the image does.

@@ -1,11 +1,36 @@
 import AppKit
+import Carbon.HIToolbox
 import ClipDrawerCore
 import ImageIO
 import UniformTypeIdentifiers
 
+enum ArrowKey {
+    /// Right and down are 1.
+    static func way(_ key: Int) -> CGPoint? {
+        switch key {
+        case kVK_LeftArrow: return CGPoint(x: -1, y: 0)
+        case kVK_RightArrow: return CGPoint(x: 1, y: 0)
+        case kVK_UpArrow: return CGPoint(x: 0, y: -1)
+        case kVK_DownArrow: return CGPoint(x: 0, y: 1)
+        default: return nil
+        }
+    }
+
+    /// The keys that lie like arrows under the left hand.
+    static func letterWay(_ key: Int) -> CGPoint? {
+        switch key {
+        case kVK_ANSI_A: return CGPoint(x: -1, y: 0)
+        case kVK_ANSI_D: return CGPoint(x: 1, y: 0)
+        case kVK_ANSI_W: return CGPoint(x: 0, y: -1)
+        case kVK_ANSI_S: return CGPoint(x: 0, y: 1)
+        default: return nil
+        }
+    }
+}
+
 struct Mark: Equatable {
     enum Tool: String, CaseIterable, Identifiable {
-        case arrow, rect, oval, pen, highlighter, counter, text, mosaic
+        case arrow, rect, oval, pen, highlighter, counter, text, mosaic, ruler
         var id: String { rawValue }
         var isFreehand: Bool { self == .pen || self == .highlighter }
     }
@@ -24,6 +49,8 @@ struct Mark: Equatable {
     var path: [CGPoint] = []
     /// What a numbered circle says.
     var number = 0
+    /// Pixels per point of the screen it was measured on.
+    var density: CGFloat = 1
 
     var rect: CGRect {
         if tool == .counter { return CGRect(x: end.x - size / 2, y: end.y - size / 2, width: size, height: size) }
@@ -41,10 +68,122 @@ struct Mark: Equatable {
         case .arrow: return rect.insetBy(dx: -size * 6, dy: -size * 6)
         case .mosaic: return rect.insetBy(dx: -cell, dy: -cell)
         case .counter: return rect.insetBy(dx: -size * 0.1, dy: -size * 0.1)
+        case .ruler: return rect.insetBy(dx: -size * 5, dy: -size * 5).union(rulerLabel.area)
         case .text:
             let area = (text as NSString).size(withAttributes: Self.textAttributes(size: size, color: color))
             return CGRect(origin: start, size: area).insetBy(dx: -size * 0.4, dy: -size * 0.2)
         }
+    }
+
+    // MARK: Measurements
+
+    var isLevel: Bool { abs(end.x - start.x) >= abs(end.y - start.y) }
+
+    /// In pixels, and on a Retina screen also in points, which is what designs are measured in.
+    var measured: String {
+        let pixels = max(abs(end.x - start.x), abs(end.y - start.y)).rounded()
+        guard density > 1 else { return "\(Int(pixels)) px" }
+        let points = Double(pixels / density)
+        return "\(Int(pixels)) px · " + (points == points.rounded() ? "\(Int(points))" : String(format: "%.1f", points)) + " pt"
+    }
+
+    /// On the line, or beside it where the line is too short to show on both sides.
+    private var rulerLabel: (area: CGRect, text: CGPoint, attributes: [NSAttributedString.Key: Any]) {
+        let attributes = Self.textAttributes(size: size * 7, color: AnnotationSession.fill(behind: color))
+        let text = (measured as NSString).size(withAttributes: attributes)
+        let label = CGSize(width: text.width + size * 7, height: text.height + size * 3)
+        let middle = CGPoint(x: rect.midX, y: rect.midY)
+        var center = middle
+        if isLevel, rect.width < label.width + size * 16 {
+            // Above it, unless that would be outside the picture.
+            center.y += middle.y - label.height - size * 6 < 0 ? label.height / 2 + size * 6 : -label.height / 2 - size * 6
+        } else if !isLevel, rect.height < label.height + size * 16 {
+            center.x += label.width / 2 + size * 6
+        }
+        let area = CGRect(x: center.x - label.width / 2, y: center.y - label.height / 2, width: label.width, height: label.height)
+        return (area, CGPoint(x: center.x - text.width / 2, y: center.y - text.height / 2), attributes)
+    }
+
+    private func drawRuler(in context: CGContext) {
+        context.setLineCap(.butt)
+        let cap = size * 4, inset = min(size / 2, max(rect.width, rect.height) / 2)
+        context.move(to: start)
+        context.addLine(to: end)
+        if isLevel {
+            for x in [rect.minX + inset, rect.maxX - inset] {
+                context.move(to: CGPoint(x: x, y: start.y - cap))
+                context.addLine(to: CGPoint(x: x, y: start.y + cap))
+            }
+        } else {
+            for y in [rect.minY + inset, rect.maxY - inset] {
+                context.move(to: CGPoint(x: start.x - cap, y: y))
+                context.addLine(to: CGPoint(x: start.x + cap, y: y))
+            }
+        }
+        context.strokePath()
+        let label = rulerLabel
+        context.setFillColor(color.cgColor)
+        context.addPath(CGPath(roundedRect: label.area, cornerWidth: size * 3, cornerHeight: size * 3, transform: nil))
+        context.fillPath()
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        (measured as NSString).draw(at: label.text, withAttributes: label.attributes)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    // MARK: Picking and moving
+
+    func moved(by offset: CGSize) -> Mark {
+        func shift(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x + offset.width, y: point.y + offset.height) }
+        var mark = self
+        mark.start = shift(start)
+        mark.end = shift(end)
+        mark.path = path.map(shift)
+        return mark
+    }
+
+    /// As it is once the picture it lies on has moved, or become larger or smaller.
+    func mapped(from old: CGRect, to new: CGRect) -> Mark {
+        guard old.width > 0 else { return self }
+        let factor = new.width / old.width
+        func map(_ point: CGPoint) -> CGPoint { CGPoint(x: new.minX + (point.x - old.minX) * factor, y: new.minY + (point.y - old.minY) * factor) }
+        var mark = self
+        mark.start = map(start)
+        mark.end = map(end)
+        mark.path = path.map(map)
+        mark.size = size * factor
+        return mark
+    }
+
+    /// Whether a click there means this mark. Of a box or an oval only its line counts, so what is in it can still be reached.
+    func isHit(at point: CGPoint, reach: CGFloat, cell: CGFloat) -> Bool {
+        let near = reach + size / 2
+        switch tool {
+        case .rect:
+            let inner = rect.insetBy(dx: near, dy: near)
+            return rect.insetBy(dx: -near, dy: -near).contains(point) && (inner.isNull || !inner.contains(point))
+        case .oval:
+            func isInside(_ grown: CGFloat) -> Bool {
+                let a = rect.width / 2 + grown, b = rect.height / 2 + grown
+                guard a > 0, b > 0 else { return false }
+                return pow((point.x - rect.midX) / a, 2) + pow((point.y - rect.midY) / b, 2) <= 1
+            }
+            return isInside(near) && !isInside(-near)
+        case .arrow: return Self.distance(point, start, end) <= near + size
+        case .ruler: return Self.distance(point, start, end) <= near + size * 2 || rulerLabel.area.contains(point)
+        case .pen, .highlighter:
+            if path.count == 1 { return hypot(point.x - path[0].x, point.y - path[0].y) <= near }
+            return zip(path, path.dropFirst()).contains { Self.distance(point, $0, $1) <= near }
+        case .counter, .mosaic: return rect.insetBy(dx: -reach / 2, dy: -reach / 2).contains(point)
+        case .text: return extent(cell: cell).contains(point)
+        }
+    }
+
+    /// From a point to the line between two others.
+    private static func distance(_ point: CGPoint, _ from: CGPoint, _ to: CGPoint) -> CGFloat {
+        let line = CGSize(width: to.x - from.x, height: to.y - from.y), length = line.width * line.width + line.height * line.height
+        let part = length == 0 ? 0 : min(max(((point.x - from.x) * line.width + (point.y - from.y) * line.height) / length, 0), 1)
+        return hypot(point.x - from.x - part * line.width, point.y - from.y - part * line.height)
     }
 
     /// Draws into a context whose origin is the top left corner of the image.
@@ -100,6 +239,7 @@ struct Mark: Equatable {
             (text as NSString).draw(at: start, withAttributes: attributes)
             NSGraphicsContext.restoreGraphicsState()
         case .mosaic: mosaic?.draw(over: rect, in: context)
+        case .ruler: drawRuler(in: context)
         case .counter:
             // The ring sets it off from an image of the same color.
             let ink = AnnotationSession.fill(behind: color), ring = size * 0.06
@@ -238,6 +378,7 @@ public final class AnnotationSession: ObservableObject {
     /// A highlighter covers a line of text, and a number has to be readable, so both are larger than a line.
     static let highlighterWidths: [CGFloat] = [10, 18, 30]
     static let counterSizes: [CGFloat] = [20, 28, 40]
+    static let rulerWidth: CGFloat = 1.5
 
     /// The history entry the image comes from. A screenshot has none.
     let item: ClipItem?
@@ -251,14 +392,36 @@ public final class AnnotationSession: ObservableObject {
     private let mosaicCell: CGFloat
     /// Made when the first mark needs it.
     private var madeMosaic: Mosaic?
+    /// Where the picture for mosaics lies, when it is not all of `size`.
+    private var mosaicOrigin = CGPoint.zero
+    /// For a canvas of several pictures: what is on it now, and where.
+    private let ground: (() -> (image: CGImage, area: CGRect)?)?
+    /// Pixels per point, if it is known what the picture was on screen.
+    private let density: CGFloat
     private let dpi: Double?
 
     @Published private(set) var marks: [Mark] = []
     @Published private(set) var drawing: Mark?
+    /// What the ruler would leave where the mouse is.
+    @Published var measuring: Mark?
+    /// Clicks choose marks and move them, instead of drawing.
+    @Published var isPicking = false { didSet { if isPicking { commitText() } else { selected = nil } } }
+    @Published private(set) var selected: Int?
+    /// What is being drawn, or what the ruler finds until it is dragged by hand.
+    var unfinished: Mark? {
+        if let measuring, drawing.map({ max($0.rect.width, $0.rect.height) < 6 * density }) ?? true { return measuring }
+        return drawing
+    }
+    private var undoSteps: [[Mark]] = []
+    private var redoSteps: [[Mark]] = []
+    /// Marks as they were before the one being dragged moved, and where the drag began.
+    private var moving: (marks: [Mark], from: CGPoint)?
+    /// Called after every step that can be taken back, with the marks as they were before.
+    var onStep: ([Mark]) -> Void = { _ in }
     /// Where text is being typed, in image pixels.
     @Published private(set) var typing: Mark?
     @Published var typed = ""
-    @Published var tool = Mark.Tool.arrow { didSet { commitText() } }
+    @Published var tool = Mark.Tool.arrow { didSet { commitText(); measuring = nil } }
     @Published private var inkIndex = 0
     /// The highlighter has a color of its own: yellow, until another is chosen.
     @Published private var highlighterIndex = 2
@@ -283,6 +446,7 @@ public final class AnnotationSession: ObservableObject {
         switch tool {
         case .highlighter: return Self.highlighterWidths[widthIndex]
         case .counter: return Self.counterSizes[widthIndex]
+        case .ruler: return Self.rulerWidth
         default: return Self.widths[widthIndex].points
         }
     }
@@ -298,6 +462,8 @@ public final class AnnotationSession: ObservableObject {
         size = original.size
         mosaicCell = max(16, (max(size.width, size.height) / 60).rounded())
         dpi = original.dpi
+        ground = nil
+        density = 1
     }
 
     /// A picture of a screen with `scale` pixels per point.
@@ -309,9 +475,34 @@ public final class AnnotationSession: ObservableObject {
         size = CGSize(width: image.width, height: image.height)
         mosaicCell = (10 * scale).rounded()
         dpi = 72 * scale
+        ground = nil
+        density = scale
+    }
+
+    /// A canvas for several pictures, on which `ground` tells what is there.
+    init(canvas size: CGSize, scale: CGFloat, ground: @escaping () -> (image: CGImage, area: CGRect)?) {
+        item = nil
+        image = nil
+        original = nil
+        self.size = size
+        mosaicCell = (10 * scale).rounded()
+        dpi = nil
+        self.ground = ground
+        density = scale
+    }
+
+    /// The pictures on the canvas have moved.
+    func groundChanged() {
+        guard madeMosaic != nil else { return }
+        madeMosaic = nil
+        objectWillChange.send()
     }
 
     private var mosaic: Mosaic? {
+        if madeMosaic == nil, let (image, area) = ground?() {
+            madeMosaic = Mosaic(image, size: area.size, cell: mosaicCell)
+            mosaicOrigin = area.origin
+        }
         if madeMosaic == nil, let image { madeMosaic = Mosaic(image, size: size, cell: mosaicCell) }
         return madeMosaic
     }
@@ -324,7 +515,11 @@ public final class AnnotationSession: ObservableObject {
     func extent(of mark: Mark) -> CGRect { mark.extent(cell: mosaicCell) }
 
     func draw(_ mark: Mark, in context: CGContext) {
-        mark.draw(in: context, mosaic: mark.tool == .mosaic ? mosaic : nil)
+        guard mark.tool == .mosaic, let mosaic else { return mark.draw(in: context, mosaic: nil) }
+        context.saveGState()
+        context.translateBy(x: mosaicOrigin.x, y: mosaicOrigin.y)
+        mark.moved(by: CGSize(width: -mosaicOrigin.x, height: -mosaicOrigin.y)).draw(in: context, mosaic: mosaic)
+        context.restoreGState()
     }
 
     /// `scale` is image pixels per point on screen, so marks look the same size on any image.
@@ -336,12 +531,24 @@ public final class AnnotationSession: ObservableObject {
             drawing = Mark(tool: tool, start: point, end: point, color: color, size: lineWidth * scale)
             if tool.isFreehand { drawing?.path = [point] }
             // After undoing one, its number is used again.
-            if tool == .counter { drawing?.number = marks.filter { $0.tool == .counter }.count + 1 }
+            if tool == .counter { drawing?.number = (marks.map(\.number).max() ?? 0) + 1 }
+            if tool == .ruler { drawing?.density = density }
         }
     }
 
-    func drag(to point: CGPoint) {
-        let point = CGPoint(x: min(max(point.x, 0), size.width), y: min(max(point.y, 0), size.height))
+    /// `isEven` makes a box a square and an oval a circle, as with ⇧ held.
+    func drag(to point: CGPoint, isEven: Bool = false) {
+        var point = CGPoint(x: min(max(point.x, 0), size.width), y: min(max(point.y, 0), size.height))
+        if let mark = drawing {
+            let x = point.x - mark.start.x, y = point.y - mark.start.y
+            if isEven, mark.tool == .rect || mark.tool == .oval {
+                let side = min(abs(x), abs(y))
+                point = CGPoint(x: mark.start.x + (x < 0 ? -side : side), y: mark.start.y + (y < 0 ? -side : side))
+            } else if mark.tool == .ruler {
+                // Straight along the way it is mostly dragged.
+                if abs(x) >= abs(y) { point.y = mark.start.y } else { point.x = mark.start.x }
+            }
+        }
         drawing?.end = point
         if drawing?.tool.isFreehand == true, drawing?.path.last != point { drawing?.path.append(point) }
     }
@@ -349,8 +556,84 @@ public final class AnnotationSession: ObservableObject {
     func release(scale: CGFloat) {
         guard let mark = drawing else { return }
         drawing = nil
-        // A plain click leaves nothing behind, except a number.
-        if mark.tool == .counter || mark.rect.width + mark.rect.height > 6 * scale { marks.append(mark) }
+        // A plain click leaves nothing behind, except a number, or what the ruler shows.
+        if mark.tool == .counter || mark.rect.width + mark.rect.height > 6 * scale {
+            change(marks + [mark])
+        } else if mark.tool == .ruler, let measuring {
+            change(marks + [measuring])
+        }
+    }
+
+    /// What the ruler shows between two points, in image pixels.
+    func measurement(from start: CGPoint, to end: CGPoint) -> Mark {
+        Mark(tool: .ruler, start: start, end: end, color: ink, size: Self.rulerWidth * density, density: density)
+    }
+
+    // MARK: Steps
+
+    private func change(_ new: [Mark]) {
+        let old = marks
+        undoSteps.append(old)
+        redoSteps = []
+        marks = new
+        onStep(old)
+    }
+
+    /// For a canvas, which keeps the steps itself, because its pictures belong to them.
+    func replace(_ new: [Mark]) {
+        moving = nil
+        if new.count != marks.count { selected = nil }
+        if new != marks { marks = new }
+    }
+
+    var canUndo: Bool { typing != nil || !undoSteps.isEmpty }
+    var canRedo: Bool { typing == nil && !redoSteps.isEmpty }
+
+    // MARK: Picking
+
+    /// The topmost mark there. The one already chosen can be taken hold of anywhere.
+    func mark(at point: CGPoint, reach: CGFloat) -> Int? {
+        if let selected, marks.indices.contains(selected), extent(of: marks[selected]).contains(point) { return selected }
+        return Self.inDrawingOrder(marks).last { $0.element.isHit(at: point, reach: reach, cell: mosaicCell) }?.offset
+    }
+
+    func select(_ index: Int?) { if selected != index { selected = index } }
+
+    func startMoving(at point: CGPoint) { moving = (marks, point) }
+
+    func move(to point: CGPoint) {
+        guard let moving, let selected, moving.marks.indices.contains(selected) else { return }
+        marks[selected] = moving.marks[selected].moved(by: CGSize(width: point.x - moving.from.x, height: point.y - moving.from.y))
+    }
+
+    func endMoving() {
+        guard let moving else { return }
+        self.moving = nil
+        guard marks != moving.marks else { return }
+        let moved = marks
+        marks = moving.marks
+        change(moved)
+    }
+
+    func removeSelected() {
+        guard let selected, marks.indices.contains(selected) else { return }
+        var rest = marks
+        rest.remove(at: selected)
+        self.selected = nil
+        moving = nil
+        change(rest)
+    }
+
+    /// Delete, and the arrows, while a mark is chosen. `step` is one move, in image pixels.
+    func handle(key: Int, isFar: Bool, step: CGFloat) -> Bool {
+        guard typing == nil, let selected, marks.indices.contains(selected) else { return false }
+        if key == kVK_Delete || key == kVK_ForwardDelete { removeSelected(); return true }
+        guard let way = ArrowKey.way(key) else { return false }
+        let far = step * (isFar ? 10 : 1)
+        var moved = marks
+        moved[selected] = moved[selected].moved(by: CGSize(width: way.x * far, height: way.y * far))
+        change(moved)
+        return true
     }
 
     func commitText() {
@@ -360,21 +643,33 @@ public final class AnnotationSession: ObservableObject {
         mark.fill = textFill
         typing = nil
         typed = ""
-        if !mark.text.isEmpty { marks.append(mark) }
+        if !mark.text.isEmpty { change(marks + [mark]) }
     }
 
     func undo() {
         if typing != nil {
             typing = nil
             typed = ""
-        } else if !marks.isEmpty {
-            marks.removeLast()
+        } else if let last = undoSteps.popLast() {
+            selected = nil
+            moving = nil
+            redoSteps.append(marks)
+            marks = last
         }
+    }
+
+    func redo() {
+        guard typing == nil, let next = redoSteps.popLast() else { return }
+        selected = nil
+        moving = nil
+        undoSteps.append(marks)
+        marks = next
     }
 
     /// One of each tool, for the interface snapshots.
     public func addSamples() {
         let w = size.width, h = size.height
+        undoSteps.append(marks)
         func add(_ tool: Mark.Tool, _ from: CGPoint, _ to: CGPoint, size: CGFloat = 4, text: String = "") {
             marks.append(Mark(tool: tool, start: from, end: to, color: color, size: size, text: text))
         }
@@ -391,6 +686,7 @@ public final class AnnotationSession: ObservableObject {
         var highlight = Mark(tool: .highlighter, start: .zero, end: .zero, color: Self.colors[2].color, size: h * 0.08)
         highlight.path = [CGPoint(x: w * 0.4, y: h * 0.12), CGPoint(x: w * 0.56, y: h * 0.12)]
         marks.append(highlight)
+        marks.append(measurement(from: CGPoint(x: w * 0.1, y: h * 0.32), to: CGPoint(x: w * 0.35, y: h * 0.32)))
         for (index, number) in [1, 2, 12].enumerated() {
             let point = CGPoint(x: w * (0.4 + 0.07 * CGFloat(index)), y: h * 0.25)
             marks.append(Mark(tool: .counter, start: point, end: point, color: Self.colors[[0, 3, 2][index]].color, size: h * 0.1, number: number))
