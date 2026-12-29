@@ -58,7 +58,7 @@ final class PeekAnchorView: NSView {
 @MainActor
 final class PicturePeek {
     static let shared = PicturePeek()
-    static let delay = 0.4
+    static let delay = 0.3
     /// Between the pointer and the large picture.
     nonisolated static let distance: CGFloat = 20
     nonisolated static let largest = CGSize(width: 900, height: 700)
