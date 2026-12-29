@@ -16,6 +16,11 @@ final class TextLinesTests: XCTestCase {
         XCTAssertEqual(TextLines.merged(parts, [line("ขอบคุณมาก", 1, y: 0.2)]).map(\.text), ["ขอบคุณมาก"])
     }
 
+    func testEnglishKeepsItsOwnPunctuation() {
+        XCTAssertEqual(TextLines.merged([line("Total： $12 （incl. 7%）， due", y: 0.1), line("价格（含税）：12", y: 0.2)], []).map(\.text),
+                       ["Total: $12 (incl. 7%), due", "价格（含税）：12"])
+    }
+
     func testPartsOfOneLineStayTogether() {
         XCTAssertEqual(TextLines.joined([line("姓名", y: 0.1, width: 0.1), line("王小明", x: 0.5, y: 0.105), line("电话", y: 0.2)]), "姓名 王小明\n电话")
         XCTAssertEqual(TextLines.joined([]), "")

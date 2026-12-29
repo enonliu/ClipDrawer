@@ -49,7 +49,19 @@ public enum TextLines {
             lines[first] = line
             for index in same.dropFirst().reversed() { lines.remove(at: index) }
         }
-        return lines
+        return lines.map {
+            var line = $0
+            line.text = plain($0.text)
+            return line
+        }
+    }
+
+    /// Reading for Chinese gives English its wide punctuation: （） instead of ().
+    static func plain(_ text: String) -> String {
+        guard han(text) == 0 else { return text }
+        return String(String.UnicodeScalarView(text.unicodeScalars.map {
+            (0xFF01...0xFF5E).contains($0.value) ? Unicode.Scalar($0.value - 0xFEE0) ?? $0 : $0
+        }))
     }
 
     /// One line per line of the picture, in the order they were found.

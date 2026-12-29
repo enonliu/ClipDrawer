@@ -371,6 +371,7 @@ public enum CapturePreview {
             box(.spotlight, CGRect(x: 120, y: 90, width: 420, height: 280))
             box(.magnifier, CGRect(x: point.x, y: point.y, width: 130, height: 70))
             session.putAwayTool()
+            session.annotation.select(1)
             session.annotation.startMoving(at: .zero)
             session.annotation.move(to: CGPoint(x: 120 * session.scale, y: -200 * session.scale))
             session.annotation.endMoving()

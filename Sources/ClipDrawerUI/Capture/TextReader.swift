@@ -63,7 +63,7 @@ public enum TextReader {
     }
 
     static func find(in png: Data) -> Found? {
-        guard let image = Images.Compressed(png)?.full() else { return nil }
+        guard let image = Images.Compressed(png)?.full().map(enlarged) else { return nil }
         let available = Set((try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? [])
         let handler = VNImageRequestHandler(cgImage: image)
         var readings: [[TextLine]] = []
@@ -87,6 +87,16 @@ public enum TextReader {
         // Text is still worth something without them.
         try? handler.perform([codes])
         return Found(lines: TextLines.merged(readings[0], readings[1]), codes: (codes.results ?? []).compactMap(\.payloadStringValue))
+    }
+}
+
+extension TextReader {
+    /// Vision overlooks whole lines of small text, and finds them at twice the size.
+    private static func enlarged(_ image: CGImage) -> CGImage {
+        guard max(image.width, image.height) <= 2000, let context = Images.context(width: image.width * 2, height: image.height * 2) else { return image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        return context.makeImage() ?? image
     }
 }
 

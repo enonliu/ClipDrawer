@@ -159,7 +159,7 @@ final class CaptureController {
                 if left > 0 { return tell() }
                 timer.invalidate()
                 guard let self else { return }
-                notice.hide()
+                self.notice.hide()
                 // Until the message is off the screen.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.begin(forBoard: forBoard) }
             }
