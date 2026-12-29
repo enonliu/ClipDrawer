@@ -373,7 +373,7 @@ public enum CapturePreview {
             session.putAwayTool()
             session.annotation.select(1)
             session.annotation.startMoving(at: .zero)
-            session.annotation.move(to: CGPoint(x: 120 * session.scale, y: -200 * session.scale))
+            session.annotation.move(to: CGPoint(x: 200 * session.scale, y: -110 * session.scale))
             session.annotation.endMoving()
             session.choose(.magnifier)
         }

@@ -16,6 +16,13 @@ final class TextLinesTests: XCTestCase {
         XCTAssertEqual(TextLines.merged(parts, [line("ขอบคุณมาก", 1, y: 0.2)]).map(\.text), ["ขอบคุณมาก"])
     }
 
+    func testTheSurerOfTwoReadings() {
+        let large = [line("小好，截咚", 0.3, y: 0.1), line("第二行", 1, y: 0.2), line("whole line", 0.3, y: 0.4)]
+        let small = [line("你好，截图", 0.5, y: 0.1), line("第二", 0.5, y: 0.2), line("第三行", 0.5, y: 0.3), line("line", 1, x: 0.3, y: 0.4, width: 0.1)]
+        XCTAssertEqual(TextLines.surer(large, small).map(\.text), ["你好，截图", "第二行", "第三行", "whole line"])
+        XCTAssertEqual(TextLines.surer([], small).count, 4)
+    }
+
     func testEnglishKeepsItsOwnPunctuation() {
         XCTAssertEqual(TextLines.merged([line("Total： $12 （incl. 7%）， due", y: 0.1), line("价格（含税）：12", y: 0.2)], []).map(\.text),
                        ["Total: $12 (incl. 7%), due", "价格（含税）：12"])

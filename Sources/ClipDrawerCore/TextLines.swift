@@ -34,6 +34,26 @@ public enum TextLines {
     static func thai(_ text: String) -> Int { count(text, 0x0E00...0x0E7F) }
     static func han(_ text: String) -> Int { count(text, 0x3400...0x9FFF, 0xF900...0xFAFF) }
 
+    /// The same picture read at two sizes. Neither size is always right, so the surer reading of each line counts, and `first`
+    /// where they are equally sure.
+    public static func surer(_ first: [TextLine], _ second: [TextLine]) -> [TextLine] {
+        var lines = first
+        for line in second {
+            let same = lines.indices.filter { lines[$0].overlap(line) > 0.3 }
+            if same.isEmpty {
+                insert(line, into: &lines)
+            } else if same.count == 1, line.confidence > lines[same[0]].confidence, line.width > lines[same[0]].width * 0.8 {
+                lines[same[0]] = line
+            }
+        }
+        return lines
+    }
+
+    /// Before the first line that is below it.
+    private static func insert(_ line: TextLine, into lines: inout [TextLine]) {
+        lines.insert(line, at: lines.firstIndex { $0.y > line.y + line.height / 2 } ?? lines.endIndex)
+    }
+
     /// Chinese and Thai cannot be read in one go, so a picture is read twice. Where the second reading found Thai, it counts,
     /// unless the first one is surer that there is Chinese.
     public static func merged(_ chinese: [TextLine], _ thai: [TextLine]) -> [TextLine] {
@@ -42,8 +62,7 @@ public enum TextLines {
             let same = lines.indices.filter { lines[$0].overlap(line) > 0.5 }
             if same.contains(where: { self.thai(lines[$0].text) == 0 && han(lines[$0].text) >= 2 && lines[$0].confidence >= line.confidence }) { continue }
             guard let first = same.first else {
-                // Read by nobody else: before the first line that is below it.
-                lines.insert(line, at: lines.firstIndex { $0.y > line.y + line.height / 2 } ?? lines.endIndex)
+                insert(line, into: &lines)
                 continue
             }
             lines[first] = line
@@ -56,7 +75,7 @@ public enum TextLines {
         }
     }
 
-    /// Reading for Chinese gives English its wide punctuation: （） instead of ().
+    /// Reading for Chinese gives English its own wide punctuation.
     static func plain(_ text: String) -> String {
         guard han(text) == 0 else { return text }
         return String(String.UnicodeScalarView(text.unicodeScalars.map {
