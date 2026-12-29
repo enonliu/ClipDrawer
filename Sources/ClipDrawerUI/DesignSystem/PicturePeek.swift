@@ -1,4 +1,5 @@
 import AppKit
+import ClipDrawerCore
 import SwiftUI
 
 extension View {
