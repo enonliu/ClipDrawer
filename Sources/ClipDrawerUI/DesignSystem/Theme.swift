@@ -90,6 +90,15 @@ enum DS {
         /// From the edge of a pane to its text. Rows reach further out by `rowInset`, so their highlight has room.
         static let pane: CGFloat = 22
         static let rowInset: CGFloat = 10
+        /// Above and below what stands in a row.
+        static let rowPadding: CGFloat = 10
+        /// Between the first line of an entry and the smaller line that belongs to it.
+        static let line: CGFloat = 5
+        /// Between an entry and its tags, which have a ground of their own and need more room.
+        static let tags: CGFloat = 9
+        /// Above the title of a group within a list, and between that title and the first entry.
+        static let groupAbove: CGFloat = 16
+        static let groupBelow: CGFloat = 6
     }
 
     enum Size {
@@ -99,9 +108,9 @@ enum DS {
         static let iconButton: CGFloat = 28
         static let lead = CGSize(width: 52, height: 46)
         static let historyRow: CGFloat = 72
-        static let favoriteRow: CGFloat = 50
+        static let favoriteRow: CGFloat = 52
         static let noteRow: CGFloat = 64
-        static let todoRow: CGFloat = 48
+        static let todoRow: CGFloat = 58
         /// The switch between the pages. What stands above it in the middle of a page is as wide.
         static let tabs = CGSize(width: 268, height: 28)
         /// The strip below the panes that holds the tabs.
@@ -119,7 +128,8 @@ enum DS {
         static let bodyStrong = Font.system(size: 13, weight: .semibold)
         static let section = Font.system(size: 12, weight: .semibold)
         static let caption = Font.system(size: 12)
-        static let timestamp = Font.system(size: 10.5)
+        /// The quietest text there is, such as when a to-do was edited.
+        static let timestamp = Font.system(size: 11)
     }
 
     enum Motion {

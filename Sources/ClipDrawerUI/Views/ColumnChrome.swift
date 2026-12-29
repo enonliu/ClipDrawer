@@ -47,10 +47,16 @@ enum DateLabel {
         return relative[.current]!.localizedString(for: date, relativeTo: now)
     }
 
+    /// In the language of the interface, but with 12 or 24 hours as set for the whole Mac.
+    static func time(_ date: Date, hours: Locale.HourCycle = Locale.autoupdatingCurrent.hourCycle) -> String {
+        var parts = Locale.Components(locale: Language.current.locale)
+        parts.hourCycle = hours
+        return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(components: parts)))
+    }
+
     static func edited(_ date: Date, now: Date) -> String {
         if now.timeIntervalSince(date) < 60 { return L("刚刚编辑", "Edited just now") }
-        let clock = Calendar.current.dateComponents([.hour, .minute], from: date)
-        let time = String(format: "%02d:%02d", clock.hour ?? 0, clock.minute ?? 0)
+        let time = time(date)
         let year = Calendar.current.component(.year, from: date)
         if Calendar.current.isDate(date, equalTo: now, toGranularity: .year) {
             let isRecent = Calendar.current.isDateInToday(date) || Calendar.current.isDateInYesterday(date)

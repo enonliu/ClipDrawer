@@ -79,7 +79,7 @@ struct NotesColumn: View {
     private func row(_ note: Note) -> some View {
         let lines = note.preview.split(separator: "\n")
         return HoverRow(minHeight: DS.Size.noteRow) { hovering in
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: DS.Space.line) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(lines.first.map(String.init) ?? L("空白笔记", "Empty note")).font(DS.Typeface.entryStrong)
                     Spacer(minLength: 0)
@@ -96,7 +96,7 @@ struct NotesColumn: View {
                 if lines.count > 1 { Text(lines[1]).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText) }
             }
             .lineLimit(1)
-            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.s)
+            .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
             .overlay(alignment: .trailing) {
                 if hovering {
                     ActionCluster {

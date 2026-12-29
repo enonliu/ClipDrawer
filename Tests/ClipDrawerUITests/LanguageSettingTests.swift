@@ -48,14 +48,14 @@ final class LanguageSettingTests: XCTestCase {
         let space = Shortcut(keyCode: UInt16(kVK_Space), flags: .command, key: "空格")
 
         Language.current = .chinese
-        XCTAssertEqual(DateLabel.edited(sameYear, now: now), "编辑于 3月5日 09:07")
-        XCTAssertEqual(DateLabel.edited(yearBefore, now: now), "编辑于 2024年3月5日 09:07")
+        XCTAssertEqual(DateLabel.edited(sameYear, now: now), "编辑于 3月5日 \(DateLabel.time(sameYear))")
+        XCTAssertEqual(DateLabel.edited(yearBefore, now: now), "编辑于 2024年3月5日 \(DateLabel.time(sameYear))")
         XCTAssertEqual(DateLabel.ago(now.addingTimeInterval(-300), now: now), "5分钟前")
         XCTAssertEqual(space.title, "⌘空格")
 
         Language.current = .english
-        XCTAssertEqual(DateLabel.edited(sameYear, now: now), "Edited Mar 5, 09:07")
-        XCTAssertEqual(DateLabel.edited(yearBefore, now: now), "Edited Mar 5, 2024, 09:07")
+        XCTAssertEqual(DateLabel.edited(sameYear, now: now), "Edited Mar 5, \(DateLabel.time(sameYear))")
+        XCTAssertEqual(DateLabel.edited(yearBefore, now: now), "Edited Mar 5, 2024, \(DateLabel.time(yearBefore))")
         XCTAssertEqual(DateLabel.ago(now.addingTimeInterval(-300), now: now), "5 minutes ago")
         XCTAssertEqual(space.title, "⌘Space")
     }
