@@ -1,5 +1,6 @@
 import AppKit
 import ClipDrawerCore
+import CoreML
 import Vision
 
 /// Finds the text and the QR codes in a picture, with what macOS has built in. Nothing leaves this Mac.
@@ -111,7 +112,14 @@ extension TextReader {
                 request.recognitionLevel = .accurate
                 request.recognitionLanguages = languages
                 request.usesLanguageCorrection = true
-                try handler.perform([request])
+                do { try handler.perform([request]) } catch {
+                    // A virtual machine may have neither a Neural Engine nor a graphics chip that Vision can use.
+                    for (stage, devices) in try request.supportedComputeStageDevices {
+                        let processor = devices.first { if case .cpu = $0 { true } else { false } }
+                        if let processor { request.setComputeDevice(processor, for: stage) }
+                    }
+                    try handler.perform([request])
+                }
                 return (tile: tile, lines: (request.results ?? []).compactMap { result -> TextLine? in
                     guard let best = result.topCandidates(1).first else { return nil }
                     let box = result.boundingBox
