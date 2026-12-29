@@ -28,7 +28,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         contentMinSize = BoardView.smallest
         delegate = self
         let host = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(
-            capture: capture, paste: { [weak self] in self?.paste() }, save: { [weak self] in self?.save() }, finish: { [weak self] in self?.finish() })))
+            capture: capture, paste: { [weak self] in self?.paste() }, save: { [weak self] in self?.save() }, finish: { [weak self] in self?.finish() }, open: { [weak self] in self?.open($0) })))
         host.sizingOptions = []
         contentView = host
         // To where it is asked for, not away to where it was.
@@ -36,8 +36,31 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         center()
     }
 
-    /// Something that was neither copied nor saved.
-    var isUnsaved: Bool { board.hasChanges && !board.pieces.isEmpty }
+    /// Keeps the one on screen and shows another, or an empty one.
+    private func open(_ saved: SavedCanvas?) {
+        guard board.store(in: model.canvases, before: saved?.id) || mayLose() else { return }
+        if !board.open(saved, from: model.canvases) {
+            let alert = NSAlert()
+            alert.messageText = L("打不开这张拼图", "This canvas can’t be opened")
+            alert.runModal()
+        }
+        FreedMemory.returnSoon()
+    }
+
+    /// Goes on with the last one, unless that was finished.
+    func resume() {
+        if let last = model.canvases.unfinished { board.open(last, from: model.canvases) }
+    }
+
+    /// When it could not be kept. Returns false to stay.
+    func mayLose() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = L("没能自动保存这张拼图", "This canvas could not be saved")
+        alert.informativeText = L("可能是磁盘空间不够。继续的话，这张拼图会丢失。", "The disk may be full. If you go on, this canvas is lost.")
+        alert.addButton(withTitle: L("继续编辑", "Keep Editing"))
+        alert.addButton(withTitle: L("丢弃", "Discard"))
+        return alert.runModal() == .alertSecondButtonReturn
+    }
 
     func show() {
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
@@ -103,19 +126,34 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     private func finish() {
         guard let payload = picture() else { return }
         model.addScreenshot(payload)
+        // It is in the history now, so failing to keep the canvas too loses little.
+        _ = board.store(in: model.canvases, isFinished: true)
         close()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard isUnsaved else { return true }
+        guard board.hasChanges, !board.pieces.isEmpty, !model.settings.hidesCanvasNote else { return keep() }
         let alert = NSAlert()
         alert.messageText = L("关闭这张拼图？", "Close this canvas?")
-        alert.informativeText = L("它还没有复制或保存，关闭后就找不回来了。", "It has not been copied or saved, and cannot be brought back.")
-        alert.addButton(withTitle: L("继续编辑", "Keep Editing"))
+        let picture = L("点剪贴板列表里任意图片右侧的“放进拼图”按钮", "click Add to Canvas at the right of any picture in the clipboard list")
+        alert.informativeText = L("它会自动保存。下次想继续，", "It is saved automatically. To go on with it, ")
+            + (model.settings.showsMenuBarIcon ? L("可以右键点菜单栏图标，选“拼图”；或者\(picture)。", "right-click the menu bar icon and choose Canvas, or \(picture).")
+                : L("\(picture)。", "\(picture)."))
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = L("不再提示", "Don’t show this again")
         alert.addButton(withTitle: L("关闭", "Close"))
-        alert.beginSheetModal(for: self) { [weak self] in if $0 == .alertSecondButtonReturn { self?.close() } }
+        alert.addButton(withTitle: L("继续编辑", "Keep Editing")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: self) { [weak self] answer in
+            guard let self else { return }
+            if alert.suppressionButton?.state == .on { model.settings.hidesCanvasNote = true }
+            // After the sheet is gone, as another may follow.
+            if answer == .alertFirstButtonReturn { DispatchQueue.main.async { if self.keep() { self.close() } } }
+        }
         return false
     }
+
+    /// Returns false to stay open.
+    func keep() -> Bool { board.store(in: model.canvases) || mayLose() }
 
     func windowWillClose(_ notification: Notification) {
         // Later, because this may be called from one of its buttons.
@@ -123,6 +161,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
             contentView = nil
             closed()
             NSApp.setActivationPolicy(usualPolicy)
+            PicturePeek.shared.hide()
             Task { await Thumbnails.shared.clear() }
             FreedMemory.returnSoon()
         }

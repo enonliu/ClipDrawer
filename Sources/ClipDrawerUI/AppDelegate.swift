@@ -72,7 +72,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        capture?.mayLoseCanvas() == false ? .terminateCancel : .terminateNow
+        capture?.keepsCanvas() == false ? .terminateCancel : .terminateNow
     }
 
     public func applicationWillTerminate(_ notification: Notification) { model?.drawerWillClose() }

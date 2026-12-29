@@ -145,6 +145,23 @@ enum Images {
                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
     }
 
+    /// As large as `PicturePeek` shows it. Of a very long picture this is the top, or the left end.
+    static func large(_ url: URL, in room: CGSize, density: CGFloat) -> (image: CGImage, size: CGSize, isPart: Bool)? {
+        autoreleasepool {
+            guard room.width > 40, room.height > 40, let source = CGImageSourceCreateWithURL(url as CFURL, options), let info = info(source) else { return nil }
+            let turned = info.orientation > 4
+            let pixels = CGSize(width: turned ? info.height : info.width, height: turned ? info.width : info.height)
+            let fit = PicturePeek.fit(pixels, in: room)
+            guard let image = upright(source, maxPixels: Int((max(pixels.width, pixels.height) * min(fit.zoom * density, 1)).rounded(.up))) else { return nil }
+            guard fit.isPart else { return (image, fit.size, false) }
+            let part = CGFloat(image.width) / pixels.width / fit.zoom
+            let shown = CGSize(width: min(fit.size.width * part, CGFloat(image.width)).rounded(), height: min(fit.size.height * part, CGFloat(image.height)).rounded())
+            guard let context = context(width: Int(shown.width), height: Int(shown.height)) else { return nil }
+            context.draw(image, in: CGRect(x: 0, y: shown.height - CGFloat(image.height), width: CGFloat(image.width), height: CGFloat(image.height)))
+            return context.makeImage().map { ($0, fit.size, true) }
+        }
+    }
+
     /// The middle of a picture, just large enough to fill `size`, in pixels.
     static func thumbnail(_ url: URL, filling size: CGSize) -> CGImage? {
         autoreleasepool {

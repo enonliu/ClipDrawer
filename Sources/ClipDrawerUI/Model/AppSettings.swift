@@ -75,6 +75,11 @@ public final class AppSettings: ObservableObject {
     /// Why the shortcuts do not work, if they do not.
     @Published var captureShortcutProblem: ShortcutProblem?
     @Published var repeatShortcutProblem: ShortcutProblem?
+    /// The person knows where to find a canvas that was closed.
+    var hidesCanvasNote: Bool {
+        get { defaults.bool(forKey: "hidesCanvasNote") }
+        set { defaults.set(newValue, forKey: "hidesCanvasNote") }
+    }
     /// Whether a loupe follows the crosshair of a screenshot.
     var showsLoupe: Bool {
         get { defaults.bool(forKey: "showsLoupe") }

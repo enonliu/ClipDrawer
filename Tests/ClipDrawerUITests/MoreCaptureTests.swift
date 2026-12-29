@@ -153,7 +153,8 @@ final class MoreCaptureTests: XCTestCase {
         controller.openCanvas()
         XCTAssertEqual(controller.openedBoard?.pieces.count, 0)
         XCTAssertEqual(NSApp.activationPolicy(), .regular, "in the Dock, so that it can be found again")
-        XCTAssertTrue(controller.mayLoseCanvas(), "nothing on it yet")
+        XCTAssertTrue(controller.keepsCanvas(), "nothing on it yet")
+        XCTAssertTrue(model.canvases.canvases.isEmpty)
         var closed = 0
         model.closeDrawer = { closed += 1 }
         model.combine(model.recentPictures[0])
@@ -163,7 +164,120 @@ final class MoreCaptureTests: XCTestCase {
         model.combine(model.history[0])
         XCTAssertNotNil(model.errorMessage, "text is no picture")
         XCTAssertEqual(closed, 2)
+        XCTAssertTrue(controller.keepsCanvas())
         controller.closeBoard()
+        // It is gone from the controller a moment later.
+        let isClosed = expectation(description: "closed")
+        DispatchQueue.main.async { DispatchQueue.main.async { isClosed.fulfill() } }
+        wait(for: [isClosed], timeout: 5)
+        XCTAssertNil(controller.openedBoard)
+        controller.openCanvas()
+        XCTAssertEqual(controller.openedBoard?.pieces.count, 2, "as it was left")
+        model.combine(model.recentPictures[0])
+        XCTAssertEqual(controller.openedBoard?.pieces.count, 3)
+        controller.closeBoard()
+    }
+
+    func testCanvasesComeBackAsTheyWere() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let png = try XCTUnwrap(Images.payload(from: try image(), dpi: 144)?.png)
+        var text = Mark(tool: .text, start: CGPoint(x: 30, y: 40), end: CGPoint(x: 90, y: 60), color: .red, size: 18)
+        (text.text, text.fill) = ("你好 hi", .yellow)
+        var pen = Mark(tool: .pen, start: CGPoint(x: 5, y: 5), end: CGPoint(x: 50, y: 60), color: .blue, size: 4)
+        pen.path = [CGPoint(x: 5, y: 5), CGPoint(x: 20, y: 30), CGPoint(x: 50, y: 60)]
+        let board = Board(), store = CanvasStore(directory: folder)
+        XCTAssertTrue(board.store(in: store))
+        XCTAssertTrue(store.canvases.isEmpty, "nothing on it")
+        XCTAssertTrue(board.add(png, scale: 2, marks: [text, pen]))
+        XCTAssertTrue(board.add(png, scale: 1))
+        board.isWhite = false
+        XCTAssertTrue(board.store(in: store))
+
+        // As after a restart.
+        let later = CanvasStore(directory: folder), copy = Board()
+        let saved = try XCTUnwrap(later.unfinished)
+        XCTAssertNotNil(NSImage(contentsOf: later.preview(saved)))
+        XCTAssertTrue(copy.open(saved, from: later))
+        XCTAssertEqual(copy.pieces.map(\.frame), board.pieces.map(\.frame))
+        XCTAssertEqual(copy.pieces.map(\.source.scale), [2, 1])
+        XCTAssertFalse(copy.isWhite)
+        XCTAssertFalse(copy.hasChanges)
+        XCTAssertEqual(copy.annotation.marks.map(\.text), board.annotation.marks.map(\.text))
+        XCTAssertEqual(copy.annotation.marks.map(\.path), board.annotation.marks.map(\.path))
+        XCTAssertNotNil(copy.annotation.marks.first?.fill)
+        XCTAssertEqual(copy.export()?.png, board.export()?.png, "the same picture")
+
+        // Changed and closed again it takes the place of what was there.
+        XCTAssertTrue(copy.add(png, scale: 2))
+        XCTAssertTrue(copy.store(in: later))
+        XCTAssertEqual(later.canvases.map(\.pieces.count), [3])
+        XCTAssertTrue(copy.store(in: later, isFinished: true))
+        XCTAssertNil(later.unfinished, "the next picture starts a new one")
+        XCTAssertEqual(later.canvases.count, 1, "it can still be opened")
+    }
+
+    func testOldCanvasesMakeRoom() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let png = try XCTUnwrap(Images.payload(from: try image(), dpi: 144)?.png), store = CanvasStore(directory: folder)
+        var ids: [UUID] = []
+        for _ in 0..<CanvasStore.limit {
+            let board = Board()
+            board.add(png)
+            XCTAssertTrue(board.store(in: store))
+            ids.append(board.id)
+        }
+        // Going from a new one to the oldest: that one must not be the one that goes.
+        let board = Board(), oldest = try XCTUnwrap(store.canvases.last)
+        XCTAssertEqual(oldest.id, ids[0])
+        board.add(png)
+        XCTAssertTrue(board.store(in: store, before: oldest.id))
+        XCTAssertTrue(board.open(oldest, from: store))
+        XCTAssertTrue(board.store(in: store))
+        XCTAssertEqual(store.canvases.first?.id, oldest.id, "closed last")
+        XCTAssertEqual(store.canvases.count, CanvasStore.limit)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, CanvasStore.limit)
+        // A file where the folder should be, as when nothing can be written.
+        let blocked = CanvasStore(directory: folder.appendingPathComponent(oldest.id.uuidString).appendingPathComponent("canvas.json"))
+        board.isWhite.toggle()
+        XCTAssertFalse(board.store(in: blocked))
+    }
+
+    func testLargePicturesStayBesideTheList() {
+        let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        for beside in [CGRect(x: 20, y: 700, width: 420, height: 80), CGRect(x: 1480, y: 30, width: 420, height: 80), CGRect(x: 0, y: 900, width: 1900, height: 80)] {
+            let small = CGRect(x: beside.minX + 40, y: beside.minY + 8, width: 104, height: 64)
+            let room = PicturePeek.room(beside: beside, small: small, screen: screen)
+            for pixels in [CGSize(width: 2560, height: 1440), CGSize(width: 40, height: 30), CGSize(width: 900, height: 12000), CGSize(width: 9000, height: 300)] {
+                let fit = PicturePeek.fit(pixels, in: room.size), frame = PicturePeek.frame(fit.size, in: room, beside: beside)
+                XCTAssertFalse(frame.intersects(beside), "\(pixels) at \(beside)")
+                XCTAssertTrue(screen.contains(frame), "\(pixels) at \(beside)")
+            }
+        }
+        let room = CGSize(width: 1400, height: 1000)
+        XCTAssertEqual(PicturePeek.fit(CGSize(width: 40, height: 30), in: room).zoom, 4)
+        XCTAssertEqual(PicturePeek.fit(CGSize(width: 2560, height: 1440), in: room).size.width, 900, accuracy: 0.5)
+        let long = PicturePeek.fit(CGSize(width: 900, height: 12000), in: room)
+        XCTAssertTrue(long.isPart)
+        XCTAssertEqual(long.size.width, 420, accuracy: 0.5)
+    }
+
+    func testALongPictureShowsItsBeginning() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let context = try XCTUnwrap(Images.context(width: 400, height: 6000))
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 6000))
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 5900, width: 400, height: 100))
+        try XCTUnwrap(Images.payload(from: XCTUnwrap(context.makeImage()), dpi: 72)?.png).write(to: url)
+        let shown = try XCTUnwrap(Images.large(url, in: CGSize(width: 1000, height: 800), density: 1))
+        XCTAssertTrue(shown.isPart)
+        XCTAssertEqual(CGFloat(shown.image.width) / CGFloat(shown.image.height), shown.size.width / shown.size.height, accuracy: 0.02)
+        let payload = Images.payload(from: shown.image, dpi: 72)
+        XCTAssertLessThan(try gray(payload, 100, 20), 10, "the top")
+        XCTAssertGreaterThan(try gray(payload, 100, shown.image.height - 20), 250)
     }
 
     func testReadsTextAndCodes() async throws {

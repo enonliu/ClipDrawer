@@ -13,6 +13,8 @@ struct BoardView: View {
         var paste: () -> Void = {}
         var save: () -> Void = {}
         var finish: () -> Void = {}
+        /// Another canvas, or a new one.
+        var open: (SavedCanvas?) -> Void = { _ in }
     }
 
     /// The width of the recent pictures.
@@ -24,7 +26,7 @@ struct BoardView: View {
         VStack(spacing: 0) {
             BoardToolbar(board: board, annotation: board.annotation, showsShelf: model == nil ? nil : $showsShelf, actions: actions)
             HStack(spacing: 0) {
-                if let model, showsShelf { BoardShelf(model: model, board: board).transition(.move(edge: .leading)) }
+                if let model, showsShelf { BoardShelf(model: model, canvases: model.canvases, board: board, open: actions.open).transition(.move(edge: .leading)) }
                 GeometryReader { BoardCanvas(board: board, annotation: board.annotation, hasShelf: model != nil && showsShelf, available: $0.size) }
             }
             .clipped()
@@ -67,7 +69,7 @@ private struct BoardToolbar: View {
         VStack(spacing: DS.Space.xs) {
             HStack(spacing: 0) {
                 if let showsShelf {
-                    CaptureButton(symbol: "sidebar.left", help: L("最近的图片", "Recent Pictures"), isOn: showsShelf.wrappedValue) {
+                    CaptureButton(symbol: "sidebar.left", help: L("最近的拼图和图片", "Recent Canvases and Pictures"), isOn: showsShelf.wrappedValue) {
                         withAnimation(DS.Motion.move) { showsShelf.wrappedValue.toggle() }
                     }
                     divider
@@ -122,33 +124,82 @@ private struct BoardToolbar: View {
     }
 }
 
-/// The pictures of the clipboard history. Every click puts one on the canvas.
+/// Canvases that were closed, and the pictures of the clipboard history. Every click on a picture puts it on the canvas.
 private struct BoardShelf: View {
     @ObservedObject var model: AppModel
-    let board: Board
+    @ObservedObject var canvases: CanvasStore
+    @ObservedObject var board: Board
+    let open: (SavedCanvas?) -> Void
+    /// Open at first when there is nothing on the canvas. It does not close by itself, or what is below would move away under the pointer.
+    @State private var showsCanvases = false
+    @State private var showsAll = false
     /// How often each one was added here.
     @State private var added: [UUID: Int] = [:]
 
     private static let picture = CGSize(width: 140, height: 90)
 
     var body: some View {
-        let items = model.recentPictures
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            Text(L("最近的图片", "Recent Pictures")).font(DS.Typeface.section).foregroundStyle(DS.Palette.secondaryText)
-                .padding(.horizontal, DS.Space.m).padding(.top, DS.Space.s)
-            if items.isEmpty {
-                Text(L("复制过的图片和截图会出现在这里", "Pictures you copy and screenshots show up here"))
-                    .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText).padding(.horizontal, DS.Space.m)
-                Spacer(minLength: 0)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: DS.Space.s) { ForEach(items) { row($0) } }
-                        .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.m)
+        let items = model.recentPictures, others = canvases.canvases.filter { $0.id != board.id }
+        VStack(spacing: 0) {
+            newCanvas.padding(.horizontal, DS.Space.m).padding(.vertical, DS.Space.s)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DS.Space.s) {
+                    if !others.isEmpty { recentCanvases(others) }
+                    title(L("最近的图片", "Recent Pictures"))
+                    ForEach(items) { row($0) }
+                    if items.isEmpty {
+                        Text(L("复制过的图片和截图会出现在这里", "Pictures you copy and screenshots show up here"))
+                            .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
+                    }
                 }
+                .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.m)
             }
         }
         .frame(width: BoardView.shelf, alignment: .leading)
         .overlay(alignment: .trailing) { Rectangle().fill(DS.Palette.line).frame(width: 1) }
+        .onAppear {
+            canvases.read()
+            showsCanvases = board.pieces.isEmpty
+        }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(DS.Typeface.section).foregroundStyle(DS.Palette.secondaryText)
+    }
+
+    private var newCanvas: some View {
+        Button { open(nil) } label: {
+            Label(L("新建拼图", "New Canvas"), systemImage: "plus").font(DS.Typeface.bodyStrong)
+                .frame(maxWidth: .infinity).frame(height: 30)
+                .background(DS.Palette.chip, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(board.pieces.isEmpty).opacity(board.pieces.isEmpty ? 0.45 : 1)
+        .tip(L("现在这张会留在“最近的拼图”里", "This one stays in Recent Canvases"))
+    }
+
+    @ViewBuilder private func recentCanvases(_ others: [SavedCanvas]) -> some View {
+        Button { showsCanvases.toggle() } label: {
+            HStack(spacing: DS.Space.xs) {
+                title(L("最近的拼图", "Recent Canvases"))
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(DS.Palette.faintText)
+                    .rotationEffect(.degrees(showsCanvases ? 90 : 0))
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityValue(showsCanvases ? L("已展开", "Expanded") : L("已收起", "Collapsed"))
+        if showsCanvases {
+            ForEach(showsAll ? others : Array(others.prefix(3))) { canvas in
+                ShelfPicture(url: canvases.preview(canvas), size: Self.picture, count: 0, addsOne: false,
+                             label: L("继续这张拼图：", "Go on with this canvas: ") + DateLabel.ago(canvas.savedAt, now: Date())) { open(canvas) }
+                    .contextMenu { Button(L("删除这张拼图", "Delete This Canvas"), role: .destructive) { canvases.remove(canvas.id) } }
+            }
+            if others.count > 3, !showsAll {
+                Button(L("显示全部 \(others.count) 张", "Show All \(others.count)")) { showsAll = true }
+                    .buttonStyle(.plain).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+            }
+        }
     }
 
     private func row(_ item: ClipItem) -> some View {
@@ -165,6 +216,8 @@ private struct ShelfPicture: View {
     let url: URL?
     let size: CGSize
     let count: Int
+    /// A click puts it on the canvas.
+    var addsOne = true
     let label: String
     let action: () -> Void
     @State private var hovering = false
@@ -179,7 +232,7 @@ private struct ShelfPicture: View {
             .background(hovering ? DS.Palette.strongHover : DS.Palette.field, in: shape)
             .clipShape(shape)
             .overlay(alignment: .topTrailing) {
-                if count > 0 || hovering {
+                if addsOne, count > 0 || hovering {
                     Group {
                         if count > 0, !hovering { Text(verbatim: count > 1 ? "\(count)" : "✓") } else { Image(systemName: "plus") }
                     }
@@ -193,6 +246,7 @@ private struct ShelfPicture: View {
         .onHover { hovering = $0 }
         .animation(DS.Motion.hover, value: hovering)
         .tip(label)
+        .peek(url, lead: DS.Space.m, width: BoardView.shelf)
         .accessibilityLabel(label)
     }
 }

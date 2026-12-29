@@ -8,6 +8,8 @@ import ClipDrawerCore
 final class Board: ObservableObject {
     /// A picture as it came. It stays compressed, apart from a smaller version to look at.
     final class Source {
+        /// The file itself.
+        let data: Data
         let picture: Images.Compressed
         let preview: ScreenPicture
         /// Pixels per point of the screen it was taken from.
@@ -19,6 +21,7 @@ final class Board: ObservableObject {
             guard let picture = Images.Compressed(png), let preview = autoreleasepool(invoking: {
                 picture.preview(maxHeight: Self.longest * min(picture.size.height / picture.size.width, 1)).flatMap { ScreenPicture($0) }
             }) else { return nil }
+            data = png
             self.picture = picture
             self.preview = preview
             self.scale = scale ?? ((picture.dpi ?? 72) > 100 ? 2 : 1)
@@ -61,8 +64,11 @@ final class Board: ObservableObject {
     @Published var isWhite = true { didSet { hasChanges = true } }
     @Published private var undoSteps: [Step] = []
     @Published private var redoSteps: [Step] = []
-    /// Whether closing would lose something.
-    private(set) var hasChanges = false
+    /// Not copied or saved to a file since.
+    private(set) var hasChanges = false { didSet { if hasChanges { isStored = false } } }
+    /// Exactly like this on disk, to go on with it later.
+    private var isStored = true
+    private(set) var id = UUID()
     private(set) var annotation: AnnotationSession!
     private var dragging: Dragging?
     /// Everything as it was when the drag began.
@@ -127,6 +133,59 @@ final class Board: ObservableObject {
 
     /// It has been copied or saved.
     func isKept() { hasChanges = false }
+
+    // MARK: Keeping it
+
+    /// Keeps it for later. Returns false when that failed. An empty one is not kept, and an old copy of it goes.
+    /// `next` is about to be opened, so it must not make room for this one.
+    func store(in store: CanvasStore, isFinished: Bool = false, before next: UUID? = nil) -> Bool {
+        annotation.commitText()
+        guard !pieces.isEmpty else { store.remove(id); return true }
+        store.read()
+        // The one closed last comes first, also when nothing on it has changed.
+        guard !isStored || isFinished || store.canvases.first?.id != id else { return true }
+        let saved = SavedCanvas(id: id, savedAt: Date(), isFinished: isFinished, isWhite: isWhite,
+                                pieces: pieces.map { .init(id: $0.id, scale: $0.source.scale, frame: $0.frame) }, marks: annotation.marks.map(SavedMark.init))
+        do {
+            try store.save(saved, pictures: Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0.source.data) }), preview: small(), keeping: next)
+        } catch { return false }
+        isStored = true
+        return true
+    }
+
+    /// Goes on with one from disk, or with an empty one. Returns false when its files cannot be read.
+    @discardableResult
+    func open(_ saved: SavedCanvas?, from store: CanvasStore) -> Bool {
+        var found: [Piece] = []
+        for piece in saved?.pieces ?? [] {
+            guard let id = saved?.id, let png = store.picture(piece.id, of: id), let source = Source(png, scale: piece.scale) else { return false }
+            found.append(Piece(id: piece.id, source: source, frame: piece.frame))
+        }
+        annotation.commitText()
+        putAwayTool()
+        annotation.select(nil)
+        selected = nil
+        pieces = found
+        annotation.replace(saved?.marks.compactMap(\.mark) ?? [])
+        annotation.groundChanged()
+        isWhite = saved?.isWhite ?? true
+        undoSteps = []
+        redoSteps = []
+        id = saved?.id ?? UUID()
+        hasChanges = false
+        isStored = true
+        return true
+    }
+
+    /// To recognize it by.
+    private func small() -> Data? {
+        guard let content else { return nil }
+        let part = min(560 / max(content.width, content.height), 1)
+        let size = CGSize(width: max((content.width * part).rounded(), 1), height: max((content.height * part).rounded(), 1))
+        guard let context = context(size: size, showing: content, isWhite: isWhite, full: false) else { return nil }
+        annotation.drawAll(in: context, content)
+        return context.makeImage().flatMap { Images.payload(from: $0, dpi: 72)?.png }
+    }
 
     // MARK: Pictures
 

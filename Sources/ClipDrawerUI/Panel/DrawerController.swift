@@ -183,6 +183,7 @@ public final class DrawerController {
     public func close() {
         guard state.isOpen else { return }
         TipBubble.shared.hide()
+        PicturePeek.shared.hide()
         model.drawerWillClose()
         if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
         outsideClicks = nil

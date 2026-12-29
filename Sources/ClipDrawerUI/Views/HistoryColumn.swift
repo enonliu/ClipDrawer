@@ -43,7 +43,7 @@ struct HistoryColumn: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        SeparatedRows(items: items, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) { HistoryRow(model: model, item: $0, now: now) }
+                        SeparatedRows(items: items, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) { HistoryRow(model: model, item: $0, now: now, columnWidth: width) }
                         if items.isEmpty {
                             EmptyHint(text: model.history.isEmpty ? L("复制过的内容会出现在这里", "What you copy shows up here")
                                 : query.isEmpty ? L("还没有这一类内容", "Nothing of this kind yet") : L("没有找到", "Nothing found"))
@@ -133,6 +133,7 @@ private struct HistoryRow: View {
     let model: AppModel
     let item: ClipItem
     let now: Date
+    let columnWidth: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -204,6 +205,7 @@ private struct HistoryRow: View {
             Thumbnail(url: picture, size: DS.Size.picture)
                 .frame(width: DS.Size.picture.width, height: DS.Size.picture.height)
                 .background(DS.Palette.field).clipShape(shape).overlay(shape.strokeBorder(DS.Palette.line))
+                .peek(picture, lead: DS.Space.list + DS.Space.rowInset + DS.Size.appIcon + DS.Space.m, width: columnWidth)
         } else if let color = item.color {
             let shape = RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
             shape.fill(Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha))

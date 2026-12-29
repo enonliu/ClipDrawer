@@ -22,6 +22,11 @@ actor Thumbnails {
         return image
     }
 
+    /// Large enough to look at closely. It is not kept.
+    func large(_ url: URL, in room: CGSize, density: CGFloat) -> (image: CGImage, size: CGSize, isPart: Bool)? {
+        Task.isCancelled ? nil : Images.large(url, in: room, density: density)
+    }
+
     func clear() { cache.removeAllObjects() }
 }
 

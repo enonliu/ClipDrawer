@@ -248,10 +248,10 @@ final class CaptureController {
         board?.show()
     }
 
-    /// Puts a picture on the canvas, and opens one if there is none.
+    /// Puts a picture on the canvas. Without one on screen it goes on the last one that was closed, unless it `startsNew`.
     @discardableResult
-    private func addToBoard(_ png: Data, scale: CGFloat?, marks: [Mark] = []) -> Bool {
-        let isNew = self.board == nil, board = self.board ?? openBoard()
+    private func addToBoard(_ png: Data, scale: CGFloat?, marks: [Mark] = [], startsNew: Bool = false) -> Bool {
+        let isNew = self.board == nil, board = self.board ?? openBoard(resuming: !startsNew)
         guard board.board.add(png, scale: scale, marks: marks) else {
             if isNew { board.close() }
             return false
@@ -261,7 +261,7 @@ final class CaptureController {
         return true
     }
 
-    /// The canvas as it is, or an empty one, on which recent pictures can be put.
+    /// The canvas as it was left, or an empty one, on which recent pictures can be put.
     func openCanvas() {
         guard covers.isEmpty else { return }
         (board ?? openBoard()).show()
@@ -285,27 +285,18 @@ final class CaptureController {
     /// Opens the last screenshot with marks on a canvas, where they can still be changed.
     func reopen() {
         guard covers.isEmpty, let earlier, let png = try? earlier.picture.mappedAsWritten() else { return }
-        addToBoard(png, scale: earlier.scale, marks: earlier.marks)
+        addToBoard(png, scale: earlier.scale, marks: earlier.marks, startsNew: true)
     }
 
     /// Before the app quits. Returns false to stay.
-    func mayLoseCanvas() -> Bool {
-        guard let board, board.isUnsaved else { return true }
-        board.show()
-        let alert = NSAlert()
-        alert.messageText = L("退出并丢掉这张拼图？", "Quit and lose this canvas?")
-        alert.informativeText = L("它还没有复制或保存，退出后就找不回来了。", "It has not been copied or saved, and cannot be brought back.")
-        alert.addButton(withTitle: L("继续编辑", "Keep Editing"))
-        alert.addButton(withTitle: L("退出", "Quit"))
-        return alert.runModal() == .alertSecondButtonReturn
-    }
+    func keepsCanvas() -> Bool { board?.keep() ?? true }
 
     /// The canvas on screen, if there is one.
     var openedBoard: Board? { board?.board }
     /// Without asking, for tests.
     func closeBoard() { board?.close() }
 
-    private func openBoard() -> BoardWindow {
+    private func openBoard(resuming: Bool = true) -> BoardWindow {
         let window = BoardWindow(model: model, capture: { [weak self] in self?.begin(forBoard: true) },
                                  save: { [weak self] in
                                      let kind = L("拼图", "Canvas")
@@ -314,6 +305,7 @@ final class CaptureController {
                                  },
                                  closed: { [weak self] in self?.board = nil })
         board = window
+        if resuming { window.resume() }
         return window
     }
 
@@ -347,6 +339,7 @@ final class CaptureController {
                 if isForBoard, action != .pin {
                     guard let parts = parts(session) else { return explainNoPicture() }
                     // Its marks can still be changed there.
+                    if let payload = picture(session) { model.keepScreenshot(payload) }
                     addToBoard(parts.png, scale: session.scale, marks: parts.marks)
                     return
                 }
@@ -356,18 +349,22 @@ final class CaptureController {
                 // On screen it stays as sharp as the original. Copied or saved it has the chosen size.
                 let sharp = session.reduction > 1 ? session.annotation.export(crop: session.selectionInPixels)?.png : nil
                 guard let shown = sharp ?? payload.png else { return }
+                model.keepScreenshot(payload)
                 pin(payload, shown, at: Self.onScreen(selection, cover.screen))
                 FreedMemory.returnSoon()
             }
         case .save, .share:
             session.annotation.commitText()
-            guard let png = picture(session)?.png else {
+            guard let payload = picture(session), let png = payload.png else {
                 end()
                 explainNoPicture()
                 return
             }
             keepForLater(session)
-            if action == .share { share(png, from: cover) } else { save(png) }
+            if action == .share {
+                model.keepScreenshot(payload)
+                share(png, from: cover)
+            } else { save(payload, png) }
         }
     }
 
@@ -400,15 +397,17 @@ final class CaptureController {
     }
 
     /// Hides the covers while the file dialog is open, and brings them back if it is cancelled.
-    private func save(_ png: Data) {
+    private func save(_ payload: ClipPayload, _ png: Data) {
         if let url = saveInFolder(png, L("截图", "Screenshot")) {
             end()
+            model.keepScreenshot(payload)
             tellSaved(url)
             return
         }
         for cover in covers { cover.panel.orderOut(nil) }
         if Self.saveFile(png) {
             end()
+            model.keepScreenshot(payload)
         } else {
             for cover in covers { cover.panel.orderFrontRegardless() }
             covers.first { $0.session.selection != nil }?.panel.makeKey()
@@ -531,6 +530,7 @@ final class CaptureController {
             end()
             guard let payload, let png = payload.png else { explainNoPicture(); return }
             // Too much work to lose to a cancelled dialog: the picture is also kept in the history.
+            if action == .save || isForBoard { model.keepScreenshot(payload) }
             if action == .save {
                 if let url = saveInFolder(png, L("截图", "Screenshot")) { return tellSaved(url) }
                 if Self.saveFile(png) { return }

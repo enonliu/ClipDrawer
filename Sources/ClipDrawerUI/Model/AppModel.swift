@@ -71,6 +71,7 @@ public final class AppModel: ObservableObject {
         self.pasteboard = pasteboard
         historyStore = try HistoryStore(directory: supportDirectory.appendingPathComponent("History", isDirectory: true),
                                         limit: settings.historyLimit)
+        canvases = CanvasStore(directory: supportDirectory.appendingPathComponent("Canvases", isDirectory: true))
         localFolder = supportDirectory.appendingPathComponent("Data", isDirectory: true)
         let root = settings.dataFolderPath.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? localFolder
         do {
@@ -87,6 +88,7 @@ public final class AppModel: ObservableObject {
     }
 
     public let localFolder: URL
+    let canvases: CanvasStore
 
     public func start() {
         let monitor = PasteboardMonitor(pasteboard: pasteboard) { [weak self] payload in self?.record(payload) }
@@ -187,11 +189,16 @@ public final class AppModel: ObservableObject {
     /// Keeps a screenshot like any copied picture, and copies it.
     func addScreenshot(_ payload: ClipPayload) {
         guard let png = payload.png else { return }
+        keepScreenshot(payload)
+        copyNewest(or: png)
+    }
+
+    /// Only keeps it. What was copied before stays on the clipboard.
+    func keepScreenshot(_ payload: ClipPayload) {
         var payload = payload
         payload.sourceBundleID = "com.enonliu.clipdrawer"
         payload.sourceName = L("截图", "Screenshot")
         record(payload)
-        copyNewest(or: png)
     }
 
     /// Keeps what was read from a screenshot like any copied text, and copies it.
