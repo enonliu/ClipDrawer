@@ -246,7 +246,7 @@ private struct ShelfPicture: View {
         .onHover { hovering = $0 }
         .animation(DS.Motion.hover, value: hovering)
         .tip(label)
-        .peek(url, lead: DS.Space.m, width: BoardView.shelf)
+        .peek(url)
         .accessibilityLabel(label)
     }
 }

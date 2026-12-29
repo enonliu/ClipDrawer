@@ -244,15 +244,17 @@ final class MoreCaptureTests: XCTestCase {
         XCTAssertFalse(board.store(in: blocked))
     }
 
-    func testLargePicturesStayBesideTheList() {
+    func testLargePicturesStandNextToThePointer() {
         let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        for beside in [CGRect(x: 20, y: 700, width: 420, height: 80), CGRect(x: 1480, y: 30, width: 420, height: 80), CGRect(x: 0, y: 900, width: 1900, height: 80)] {
-            let small = CGRect(x: beside.minX + 40, y: beside.minY + 8, width: 104, height: 64)
-            let room = PicturePeek.room(beside: beside, small: small, screen: screen)
+        for small in [CGRect(x: 60, y: 700, width: 104, height: 64), CGRect(x: 700, y: 990, width: 240, height: 180), CGRect(x: 1780, y: 20, width: 104, height: 64)] {
+            let room = PicturePeek.room(small: small, screen: screen)
             for pixels in [CGSize(width: 2560, height: 1440), CGSize(width: 40, height: 30), CGSize(width: 900, height: 12000), CGSize(width: 9000, height: 300)] {
-                let fit = PicturePeek.fit(pixels, in: room.size), frame = PicturePeek.frame(fit.size, in: room, beside: beside)
-                XCTAssertFalse(frame.intersects(beside), "\(pixels) at \(beside)")
-                XCTAssertTrue(screen.contains(frame), "\(pixels) at \(beside)")
+                let size = PicturePeek.fit(pixels, in: room.size).size
+                for pointer in [CGPoint(x: small.minX, y: small.minY), CGPoint(x: small.midX, y: small.midY), CGPoint(x: small.maxX, y: small.minY + 60)] {
+                    let frame = PicturePeek.frame(size, in: room, pointer: pointer)
+                    if small.minX < 1000 { XCTAssertEqual(frame.minX, pointer.x + 20, accuracy: 0.5) } else { XCTAssertEqual(frame.maxX, pointer.x - 20, accuracy: 1) }
+                    XCTAssertTrue(screen.contains(frame), "\(pixels) at \(pointer)")
+                }
             }
         }
         let room = CGSize(width: 1400, height: 1000)

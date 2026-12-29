@@ -3,22 +3,19 @@ import ClipDrawerCore
 import SwiftUI
 
 extension View {
-    /// Shows a picture large while the pointer rests on its small version. What is beside it, from `lead` points before it
-    /// and `width` points wide, stays free: other rows and buttons are there.
-    /// Without a width, all of the scrolling list it is in stays free.
-    func peek(_ url: URL?, lead: CGFloat = 0, width: CGFloat? = nil) -> some View { modifier(Peek(url: url, lead: lead, width: width)) }
+    /// Shows a picture large, right next to the pointer, while that rests on its small version.
+    func peek(_ url: URL?) -> some View { modifier(Peek(url: url)) }
 }
 
 private struct Peek: ViewModifier {
     let url: URL?
-    let lead: CGFloat, width: CGFloat?
     @State private var hasPointer = false
 
     func body(content: Content) -> some View {
         content
             .background {
                 // Only there while it is needed, as with tips.
-                if hasPointer, let url { PeekAnchor(url: url, lead: lead, width: width).accessibilityHidden(true).transition(.identity) }
+                if hasPointer, let url { PeekAnchor(url: url).accessibilityHidden(true).transition(.identity) }
             }
             .onHover { hasPointer = $0 }
     }
@@ -26,9 +23,8 @@ private struct Peek: ViewModifier {
 
 private struct PeekAnchor: NSViewRepresentable {
     let url: URL
-    let lead: CGFloat, width: CGFloat?
 
-    func makeNSView(context: Context) -> PeekAnchorView { PeekAnchorView(url: url, lead: lead, width: width) }
+    func makeNSView(context: Context) -> PeekAnchorView { PeekAnchorView(url: url) }
     func updateNSView(_ view: PeekAnchorView, context: Context) {}
     static func dismantleNSView(_ view: PeekAnchorView, coordinator: ()) { PicturePeek.shared.hide(from: view) }
 }
@@ -36,29 +32,22 @@ private struct PeekAnchor: NSViewRepresentable {
 /// Lies behind a small picture and knows where it is on the screen.
 final class PeekAnchorView: NSView {
     let url: URL
-    let lead: CGFloat, width: CGFloat?
 
-    init(url: URL, lead: CGFloat, width: CGFloat?) {
-        (self.url, self.lead, self.width) = (url, lead, width)
+    init(url: URL) {
+        self.url = url
         super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    override func mouseMoved(with event: NSEvent) { PicturePeek.shared.follow(self) }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil { PicturePeek.shared.pointerEntered(self) } else { PicturePeek.shared.hide(from: self) }
-    }
-
-    /// What the large picture must not cover, on the screen.
-    var free: CGRect? {
-        guard let window, let place else { return nil }
-        if let width { return CGRect(x: place.minX - lead, y: place.minY, width: width, height: place.height) }
-        guard let list = enclosingScrollView else { return place }
-        let area = window.convertToScreen(list.convert(list.bounds, to: nil))
-        return CGRect(x: min(area.minX, place.minX), y: place.minY, width: max(area.maxX, place.maxX) - min(area.minX, place.minX), height: place.height)
     }
 
     /// Of the small picture, on the screen.
@@ -70,6 +59,8 @@ final class PeekAnchorView: NSView {
 final class PicturePeek {
     static let shared = PicturePeek()
     static let delay = 0.4
+    /// Between the pointer and the large picture.
+    nonisolated static let distance: CGFloat = 20
     nonisolated static let largest = CGSize(width: 900, height: 700)
 
     private(set) var window: NSPanel?
@@ -78,6 +69,8 @@ final class PicturePeek {
     private var loading: Task<Void, Never>?
     private var monitor: Any?
     private var watch: Timer?
+    /// Where the large picture may be, as long as the pointer is on this small one.
+    private var room = CGRect.zero
     private var hiddenAt: TimeInterval = 0
 
     func pointerEntered(_ view: PeekAnchorView) {
@@ -135,7 +128,7 @@ final class PicturePeek {
         guard let anchor, let place = anchor.place, let parent = anchor.window, parent.isVisible, let screen = parent.screen ?? .main,
               // Rows also move under a pointer that rests.
               place.contains(NSEvent.mouseLocation) else { return }
-        show(anchor.url, beside: anchor.free ?? place, small: place, on: screen, above: parent)
+        show(anchor.url, small: place, on: screen, above: parent)
         let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
             MainActor.assumeIsolated { PicturePeek.shared.check() }
         }
@@ -150,15 +143,22 @@ final class PicturePeek {
         }
     }
 
-    func show(_ url: URL, beside: CGRect, small: CGRect, on screen: NSScreen, above parent: NSWindow) {
-        let room = Self.room(beside: beside, small: small, screen: screen.frame), density = screen.backingScaleFactor
+    func show(_ url: URL, small: CGRect, on screen: NSScreen, above parent: NSWindow) {
+        let room = Self.room(small: small, screen: screen.frame), density = screen.backingScaleFactor
+        self.room = room
         loading = Task { [weak self, weak parent] in
             guard let found = await Thumbnails.shared.large(url, in: room.size, density: density), !Task.isCancelled, let self, let parent else { return }
-            self.present(found.image, size: found.size, isPart: found.isPart, frame: Self.frame(found.size, in: room, beside: beside), from: small, above: parent)
+            self.present(found.image, isPart: found.isPart, frame: Self.frame(found.size, in: room, pointer: NSEvent.mouseLocation), above: parent)
         }
     }
 
-    private func present(_ image: CGImage, size: CGSize, isPart: Bool, frame: CGRect, from small: CGRect, above parent: NSWindow) {
+    /// It keeps its distance while the pointer moves on the small picture.
+    func follow(_ view: PeekAnchorView) {
+        guard anchor === view, let window else { return }
+        window.setFrameOrigin(Self.frame(window.frame.size, in: room, pointer: NSEvent.mouseLocation).origin)
+    }
+
+    private func present(_ image: CGImage, isPart: Bool, frame: CGRect, above parent: NSWindow) {
         let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
@@ -173,44 +173,32 @@ final class PicturePeek {
         let view = LargePicture(image, note: isPart ? L("图片很长，只显示开头", "Only the beginning of a long picture") : nil)
         window.contentView = view
         self.window = window
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            window.setFrame(frame, display: true)
-            window.orderFrontRegardless()
-            return
-        }
-        // Out of the small one.
-        let start = CGRect(x: frame.minX + (small.midX - frame.midX) * 0.06 + frame.width * 0.03, y: frame.minY + (small.midY - frame.midY) * 0.06 + frame.height * 0.03,
-                           width: frame.width * 0.94, height: frame.height * 0.94)
-        window.setFrame(start, display: true)
+        window.setFrame(frame, display: true)
         window.alphaValue = 0
         window.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.14
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.duration = 0.12
             window.animator().alphaValue = 1
-            window.animator().setFrame(frame, display: true)
         }
     }
 
     // MARK: Where and how large
 
-    /// Right or left of the list where that leaves enough, or else under or over the row, beside the small pictures.
-    static func room(beside: CGRect, small: CGRect, screen: CGRect) -> CGRect {
-        let gap: CGFloat = 12, all = screen.insetBy(dx: gap, dy: gap)
-        let right = CGRect(x: beside.maxX + gap, y: all.minY, width: max(all.maxX - beside.maxX - gap, 0), height: all.height)
-        let left = CGRect(x: all.minX, y: all.minY, width: max(beside.minX - gap - all.minX, 0), height: all.height)
-        if let side = [right, left].first(where: { $0.width >= 480 }) { return side }
-        // At the right end of a wide list it moves back to the left until it has enough.
-        let x = max(min(small.maxX + gap, all.maxX - 600), all.minX), width = all.maxX - x
-        let under = CGRect(x: x, y: all.minY, width: width, height: max(beside.minY - gap - all.minY, 0))
-        let over = CGRect(x: x, y: beside.maxY + gap, width: width, height: max(all.maxY - beside.maxY - gap, 0))
-        return under.height >= over.height ? under : over
+    /// Right of the pointer wherever it is on the small picture, or left of it at the right end of the screen.
+    nonisolated static func room(small: CGRect, screen: CGRect) -> CGRect {
+        let all = screen.insetBy(dx: 12, dy: 12)
+        let right = CGRect(x: small.minX, y: all.minY, width: max(all.maxX - small.minX, 0), height: all.height)
+        let left = CGRect(x: all.minX, y: all.minY, width: max(small.maxX - all.minX, 0), height: all.height)
+        // As much as is left when the pointer is at the far edge.
+        let taken = small.width + distance
+        return right.width - taken >= min(480, left.width - taken) ? right.divided(atDistance: taken, from: .minXEdge).remainder
+            : left.divided(atDistance: taken, from: .maxXEdge).remainder
     }
 
-    /// Next to the list, level with the row as far as the screen allows.
-    static func frame(_ size: CGSize, in room: CGRect, beside: CGRect) -> CGRect {
-        let x = room.midX < beside.minX ? room.maxX - size.width : room.minX
-        let y = min(max(beside.midY - size.height / 2, room.minY), room.maxY - size.height)
+    /// Level with the pointer as far as the screen allows.
+    nonisolated static func frame(_ size: CGSize, in room: CGRect, pointer: CGPoint) -> CGRect {
+        let x = pointer.x < room.minX ? pointer.x + distance : pointer.x - distance - size.width
+        let y = min(max(pointer.y - size.height / 2, room.minY), room.maxY - size.height)
         return CGRect(x: x.rounded(), y: y.rounded(), width: size.width.rounded(), height: size.height.rounded())
     }
 
