@@ -16,7 +16,8 @@ struct PageSwitch: View {
 
     var body: some View {
         tabs
-            .opacity(isOpen ? 1 : 0)
+            // Too faint to see, but there: at 0 the tabs would be missing for VoiceOver.
+            .opacity(isOpen ? 1 : 0.001)
             .scaleEffect(x: isOpen || reduceMotion ? 1 : 0.55, y: isOpen || reduceMotion ? 1 : 0.8)
             .overlay { dots.opacity(isOpen ? 0 : 1).scaleEffect(isOpen && !reduceMotion ? 1.8 : 1).allowsHitTesting(false) }
             .frame(width: DS.Size.tabs.width + 2 * DS.Space.m, height: DS.Size.tabStrip - 6)
