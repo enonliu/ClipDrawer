@@ -323,6 +323,21 @@ func boardWindow() -> CGRect? { windows { $0.width >= 800 && $0.height >= 460 &&
 key(0, [.maskCommand, .maskShift])
 wait { cover() != nil }
 pause(0.4)
+key(20)
+check("3 puts the screenshot off", wait(1.5) { cover() == nil })
+check("and it comes three seconds later", wait(6) { cover() != nil })
+pause(0.4)
+key(14)
+check("E opens the last screenshot with marks on a canvas", wait { cover() == nil && boardWindow() != nil }, "\(windows { _ in true })")
+pause(1)
+shoot("reopened")
+NSPasteboard.general.clearContents()
+clickOn("完成并复制")
+check("and it can be finished again", wait { copied() != nil && boardWindow() == nil })
+
+key(0, [.maskCommand, .maskShift])
+wait { cover() != nil }
+pause(0.4)
 drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
 clickOn("放进拼图")
 check("the canvas opens", wait { cover() == nil && boardWindow() != nil }, "\(windows { _ in true })")
