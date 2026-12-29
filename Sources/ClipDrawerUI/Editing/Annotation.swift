@@ -104,6 +104,9 @@ struct Mark: Equatable {
             center.y += middle.y - label.height - size * 6 < 0 ? label.height / 2 + size * 6 : -label.height / 2 - size * 6
         } else if !isLevel, rect.height < label.height + size * 16 {
             center.x += label.width / 2 + size * 6
+        } else if !isLevel, rect.height > (label.height + size * 8) * 4 {
+            // Away from the middle, where the label of the width often is.
+            center.y = rect.minY + rect.height / 4
         }
         let area = CGRect(x: center.x - label.width / 2, y: center.y - label.height / 2, width: label.width, height: label.height)
         return (area, CGPoint(x: center.x - text.width / 2, y: center.y - text.height / 2), attributes)

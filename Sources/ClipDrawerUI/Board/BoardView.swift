@@ -133,7 +133,7 @@ private struct BoardCanvas: View {
         } else {
             VStack(spacing: DS.Space.s) {
                 Image(systemName: "rectangle.3.group").font(.system(size: 30, weight: .light)).foregroundStyle(DS.Palette.faintText)
-                Text(L("再截一张，或按 ⌘V 粘贴图片", "Take another screenshot, or press ⌘V to paste a picture"))
+                Text(L("截一张图，或按 ⌘V 粘贴图片", "Take a screenshot, or press ⌘V to paste a picture"))
                     .font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

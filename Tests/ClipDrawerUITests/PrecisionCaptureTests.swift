@@ -127,6 +127,10 @@ final class PrecisionCaptureTests: XCTestCase {
         XCTAssertEqual(session.annotation.marks.last?.measured, "70 px · 35 pt", "by hand, and level")
         session.putAwayTool()
         XCTAssertNil(session.annotation.measuring)
+        session.select(CGRect(x: 20, y: 0, width: 380, height: 300))
+        session.choose(.ruler)
+        session.point(at: CGPoint(x: 50, y: 100))
+        XCTAssertEqual(session.annotation.measuring?.measured, "160 px · 80 pt", "only as far as the selection goes")
     }
 
     func testMovingAndRemovingMarks() throws {

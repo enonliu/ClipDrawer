@@ -425,11 +425,11 @@ final class CaptureController {
         }
     }
 
-    static func fileName(of kind: String = L("截图", "Screenshot"), _ date: Date = Date()) -> String {
+    static func fileName(of kind: String? = nil, _ date: Date = Date()) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return "\(kind) \(format.string(from: date)).png"
+        return "\(kind ?? L("截图", "Screenshot")) \(format.string(from: date)).png"
     }
 
     private func pin(_ payload: ClipPayload, _ shown: Data, at frame: NSRect) {

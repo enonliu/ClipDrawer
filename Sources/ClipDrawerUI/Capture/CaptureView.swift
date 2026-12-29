@@ -26,7 +26,6 @@ struct CaptureView: View {
                         .frame(width: window.width, height: window.height).offset(x: window.minX, y: window.minY)
                         .allowsHitTesting(false)
                 }
-                hint
             }
             if let message = session.message {
                 Text(message).font(DS.Typeface.bodyStrong).foregroundStyle(.white).fixedSize()
@@ -38,27 +37,11 @@ struct CaptureView: View {
             PointerOverlay(pointer: session.pointer, selection: session.selection, isActive: session.isAiming || session.tool == .ruler,
                            showsLines: session.isAiming)
                 .allowsHitTesting(false).accessibilityHidden(true)
+            if session.selection == nil { CaptureHint(session: session, pointer: session.pointer) }
         }
         .frame(width: session.bounds.width, height: session.bounds.height, alignment: .topLeading)
         .environment(\.colorScheme, .dark)
         .ignoresSafeArea()
-    }
-
-    private var hint: some View {
-        VStack(spacing: DS.Space.xs) {
-            Text(L("点一下选中窗口，拖动选择区域，按 Esc 取消", "Click to select a window, drag to select an area, press Esc to cancel"))
-                .font(DS.Typeface.bodyStrong).foregroundStyle(.white)
-            Text(L("WASD 或方向键微移 · 按住 ⌘ 减速 · 按住 Z 放大 · L 放大镜 · C 复制颜色", "WASD or arrows to nudge · Hold ⌘ to slow down · Hold Z to zoom · L for a loupe · C to copy the color")
-                 + "\n" + L("3 延时 3 秒", "3 to wait 3 seconds")
-                 + (session.lastArea == nil ? "" : L(" · R 上次区域", " · R for the last area"))
-                 + (session.canReopen ? L(" · E 继续改上一张", " · E to edit the last one") : ""))
-                .font(DS.Typeface.caption).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
-        }
-        .fixedSize()
-        .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
-        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
-        .position(x: session.bounds.width / 2, y: 96)
-        .allowsHitTesting(false)
     }
 
     /// Plain rectangles around the selection. One shape with a hole would need a bitmap of the whole screen.
@@ -297,6 +280,38 @@ extension View {
         background(DS.Palette.panel, in: Capsule())
             .overlay(Capsule().strokeBorder(DS.Palette.line))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+    }
+}
+
+/// What can be done before anything is selected. It makes way for the crosshair and what that shows.
+private struct CaptureHint: View {
+    @ObservedObject var session: CaptureSession
+    @ObservedObject var pointer: CapturePointer
+
+    private var isInTheWay: Bool {
+        guard pointer.zoomed == nil else { return true }
+        // The loupe is about 190 points wide and may be on either side.
+        guard let point = pointer.point else { return false }
+        return point.y < (pointer.showsLoupe ? 340 : 150) && abs(point.x - session.bounds.width / 2) < (pointer.showsLoupe ? 520 : 320)
+    }
+
+    var body: some View {
+        VStack(spacing: DS.Space.xs) {
+            Text(L("点一下选中窗口，拖动选择区域，按 Esc 取消", "Click to select a window, drag to select an area, press Esc to cancel"))
+                .font(DS.Typeface.bodyStrong).foregroundStyle(.white)
+            Text(L("WASD 或方向键微移 · 按住 ⌘ 减速 · 按住 Z 放大 · L 放大镜 · C 复制颜色", "WASD or arrows to nudge · Hold ⌘ to slow down · Hold Z to zoom · L for a loupe · C to copy the color")
+                 + "\n" + L("3 延时 3 秒", "3 to wait 3 seconds")
+                 + (session.lastArea == nil ? "" : L(" · R 上次区域", " · R for the last area"))
+                 + (session.canReopen ? L(" · E 继续改上一张", " · E to edit the last one") : ""))
+                .font(DS.Typeface.caption).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
+        }
+        .fixedSize()
+        .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
+        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
+        .position(x: session.bounds.width / 2, y: 96)
+        .opacity(isInTheWay ? 0 : 1)
+        .animation(.easeOut(duration: 0.15), value: isInTheWay)
+        .allowsHitTesting(false)
     }
 }
 

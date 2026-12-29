@@ -254,7 +254,7 @@ func renderAll(in language: Language, to output: URL) throws {
     try render(CapturePreview.view(screen: desk, size: screenSize, windows: deskWindows, pointer: CGPoint(x: 700, y: 400)),
                size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-window.png"))
     for close in CapturePreview.Close.allCases {
-        try render(CapturePreview.view(screen: desk, size: screenSize, showing: close, at: CGPoint(x: 700, y: 400),
+        try render(CapturePreview.view(screen: desk, size: screenSize, showing: close, at: close == .ruler ? CGPoint(x: 700, y: 400) : CGPoint(x: 482, y: 266),
                                        selection: CGRect(x: 60, y: 40, width: 1080, height: 520)),
                    size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-\(close.rawValue).png"))
     }

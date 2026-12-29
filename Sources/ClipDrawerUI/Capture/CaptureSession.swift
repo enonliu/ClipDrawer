@@ -371,7 +371,10 @@ final class CaptureSession: ObservableObject {
             if annotation.measuring != nil { annotation.measuring = nil }
             return
         }
-        let x = CGFloat(pixel.x) + 0.5, y = CGFloat(pixel.y) + 0.5, from = CGFloat(span.lowerBound), to = CGFloat(span.upperBound)
+        // What goes on outside of the selection will not be in the picture.
+        let x = CGFloat(pixel.x) + 0.5, y = CGFloat(pixel.y) + 0.5
+        let from = max(CGFloat(span.lowerBound), (measuresDown ? selection.minY : selection.minX) * scale)
+        let to = min(CGFloat(span.upperBound), (measuresDown ? selection.maxY : selection.maxX) * scale)
         let found = measuresDown ? annotation.measurement(from: CGPoint(x: x, y: from), to: CGPoint(x: x, y: to))
             : annotation.measurement(from: CGPoint(x: from, y: y), to: CGPoint(x: to, y: y))
         if found != annotation.measuring { annotation.measuring = found }
