@@ -65,7 +65,7 @@ public enum TextReader {
     static func find(in png: Data) -> Found? {
         guard let image = Images.Compressed(png)?.full() else { return nil }
         // Vision overlooks whole lines of small text and finds them at twice the size, but reads some others better as they are.
-        let sizes = [enlarged(image), image].compactMap { $0 }.map { VNImageRequestHandler(cgImage: $0) }
+        let sizes = [enlarged(image), image].compactMap { $0 }.map(Parts.init)
         let available = Set((try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? [])
         var readings: [[TextLine]] = [], problem: Error?, worked = false
         for wanted in languages {
@@ -73,18 +73,9 @@ public enum TextReader {
             // A Mac that does not know Thai needs no second reading.
             guard known.first == wanted.first else { readings.append([]); continue }
             var found: [[TextLine]] = []
-            for handler in sizes {
-                let request = VNRecognizeTextRequest()
-                request.recognitionLevel = .accurate
-                request.recognitionLanguages = known
-                request.usesLanguageCorrection = true
+            for parts in sizes {
                 // The other readings may still work.
-                do { try handler.perform([request]) } catch { problem = error; continue }
-                found.append((request.results ?? []).compactMap { result in
-                    guard let best = result.topCandidates(1).first else { return nil }
-                    let box = result.boundingBox
-                    return TextLine(text: best.string, confidence: Double(best.confidence), x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
-                })
+                do { found.append(try parts.read(known)) } catch { problem = error }
             }
             worked = worked || !found.isEmpty
             readings.append(found.count == 2 ? TextLines.surer(found[0], found[1]) : found.first ?? [])
@@ -94,15 +85,46 @@ public enum TextReader {
         let codes = VNDetectBarcodesRequest()
         codes.symbologies = [.qr]
         // Text is still worth something without them.
-        try? sizes.last?.perform([codes])
+        try? VNImageRequestHandler(cgImage: image).perform([codes])
         return Found(lines: TextLines.merged(readings[0], readings[1]), codes: (codes.results ?? []).compactMap(\.payloadStringValue))
     }
 }
 
 extension TextReader {
+    /// A picture in parts that are small enough for Vision.
+    private struct Parts {
+        let image: CGImage
+        let tiles: [(tile: TextTiles.Tile, handler: VNImageRequestHandler)]
+
+        init(_ image: CGImage) {
+            self.image = image
+            let all = TextTiles.tiles(width: image.width, height: image.height)
+            tiles = all.compactMap { tile in
+                let part = all.count == 1 ? image : image.cropping(to: CGRect(x: tile.x, y: tile.y, width: tile.width, height: tile.height))
+                return part.map { (tile, VNImageRequestHandler(cgImage: $0)) }
+            }
+        }
+
+        func read(_ languages: [String]) throws -> [TextLine] {
+            let found = try tiles.map { tile, handler in
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.recognitionLanguages = languages
+                request.usesLanguageCorrection = true
+                try handler.perform([request])
+                return (tile: tile, lines: (request.results ?? []).compactMap { result -> TextLine? in
+                    guard let best = result.topCandidates(1).first else { return nil }
+                    let box = result.boundingBox
+                    return TextLine(text: best.string, confidence: Double(best.confidence), x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
+                })
+            }
+            return TextTiles.whole(found, width: image.width, height: image.height)
+        }
+    }
+
     /// nil when it is large enough.
     private static func enlarged(_ image: CGImage) -> CGImage? {
-        guard max(image.width, image.height) <= 2000, let context = Images.context(width: image.width * 2, height: image.height * 2) else { return nil }
+        guard image.width * image.height <= 4_000_000, let context = Images.context(width: image.width * 2, height: image.height * 2) else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
         return context.makeImage()

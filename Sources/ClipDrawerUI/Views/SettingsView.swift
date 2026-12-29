@@ -14,10 +14,12 @@ public struct SettingsView: View {
     @State private var confirmsHidingIcon = false
     @State private var checksAutomatically: Bool
     private let updater: Updater?
+    private let height: CGFloat
 
-    public init(model: AppModel, updater: Updater? = nil) {
+    public init(model: AppModel, updater: Updater? = nil, height: CGFloat = 640) {
         self.model = model
         self.updater = updater
+        self.height = height
         _checksAutomatically = State(initialValue: updater?.checksAutomatically ?? false)
         settings = model.settings
     }
@@ -131,7 +133,7 @@ public struct SettingsView: View {
         } message: {
             Text(hidingIconMeans)
         }
-        .frame(width: 520, height: 640)
+        .frame(width: 520, height: height)
         .environment(\.locale, Language.current.locale)
         .onChange(of: settings.language) {
             pasteboardStatus = Self.currentPasteboardStatus
