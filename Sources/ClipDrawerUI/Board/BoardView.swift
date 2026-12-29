@@ -160,6 +160,8 @@ private struct BoardShelf: View {
     @State private var added: [UUID: Int] = [:]
 
     private static let picture = CGSize(width: 140, height: 90)
+    /// Lower, so that the recent pictures are in sight below them.
+    private static let draft = CGSize(width: 140, height: 64)
 
     var body: some View {
         let items = model.recentPictures, others = canvases.canvases.filter { $0.id != board.id }
@@ -213,7 +215,7 @@ private struct BoardShelf: View {
                 .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
         }
         ForEach(showsAll ? others : Array(others.prefix(2))) { canvas in
-            Draft(url: canvases.preview(canvas), size: Self.picture, age: DateLabel.ago(canvas.changedAt ?? canvas.savedAt, now: Date())) { actions.open(canvas) } delete: {
+            Draft(url: canvases.preview(canvas), size: Self.draft, age: DateLabel.ago(canvas.changedAt ?? canvas.savedAt, now: Date())) { actions.open(canvas) } delete: {
                 if !canvases.remove(canvas.id) { NSSound.beep() }
             }
         }
@@ -222,7 +224,7 @@ private struct BoardShelf: View {
                 .buttonStyle(.plain).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
         }
         if !others.isEmpty {
-            let size = Int64(canvases.bytes).formatted(.byteCount(style: .file))
+            let size = Int64(canvases.bytes).formatted(.byteCount(style: .file)).replacingOccurrences(of: " ", with: "\u{a0}")
             Text(L("草稿只存在这台 Mac 上，不会自动删除，共占 \(size)", "Drafts stay on this Mac until you delete them. \(size) in all"))
                 .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
         }
@@ -244,13 +246,14 @@ private struct Draft: View {
     let age: String
     let open: () -> Void
     let delete: () -> Void
+    @Environment(\.showsHover) private var showsHover
     @State private var hovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             ShelfPicture(url: url, size: size, count: 0, addsOne: false, label: L("继续这张拼图：", "Go on with this canvas: ") + age, action: open)
                 .overlay(alignment: .topTrailing) {
-                    if hovering {
+                    if hovering || showsHover {
                         ActionCluster(isOnPicture: true) { IconButton("trash", help: L("删除这张草稿", "Delete This Draft"), size: 24, action: delete) }.padding(DS.Space.xs)
                     }
                 }
