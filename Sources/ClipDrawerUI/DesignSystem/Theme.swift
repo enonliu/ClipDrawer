@@ -29,6 +29,8 @@ enum DS {
         static let line = overlay(light: 0.09, dark: 0.10)
         /// Between the entries of a list.
         static let separator = overlay(light: 0.07, dark: 0.07)
+        /// Between the columns of a page. A little stronger than in a list, which it has to hold together.
+        static let divider = overlay(light: 0.12, dark: 0.15)
         static let hover = overlay(light: 0.045, dark: 0.07)
         static let strongHover = overlay(light: 0.08, dark: 0.12)
         /// A button that should be seen without being the main one.
@@ -77,7 +79,7 @@ enum DS {
         static let s: CGFloat = 8
         static let m: CGFloat = 12
         static let l: CGFloat = 16
-        /// Around the columns of a page, and between them. Only this space keeps them apart.
+        /// Around the columns of a page, and between them. The space between them has a faint line in its middle.
         static let margin: CGFloat = 12
         static let gap: CGFloat = 20
         /// From the edge of a column to its text, whether that is a title, a choice or an entry.

@@ -61,6 +61,18 @@ struct HoverRow<Content: View>: View {
     }
 }
 
+/// The space between two columns of a page, with a faint line that fades out at both ends.
+struct ColumnGap: View {
+    var body: some View {
+        let color = DS.Palette.divider
+        LinearGradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 0.06),
+                               .init(color: color, location: 0.94), .init(color: color.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+            .frame(width: 1).padding(.top, DS.Space.xs).padding(.bottom, DS.Space.s)
+            .frame(width: DS.Space.gap).frame(maxHeight: .infinity)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Which entry of a list is under the pointer. Only the lines watch it, so the entries are not drawn again.
 @MainActor @Observable
 private final class RowUnderPointer {

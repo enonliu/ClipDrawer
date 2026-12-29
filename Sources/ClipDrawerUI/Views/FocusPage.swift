@@ -11,12 +11,14 @@ struct FocusPage: View {
 
     var body: some View {
         GeometryReader { geometry in
-            HStack(spacing: DS.Space.gap) {
+            HStack(spacing: 0) {
                 TodoColumn(model: model, drawer: drawer, focused: focus.todo, isWorking: focus.isWorking).pane()
                     .lit(.todos, by: spotlight)
+                ColumnGap()
                 FocusDial(model: model, focus: focus)
                     .frame(width: min(max(geometry.size.width * 0.29, DS.Size.tabs.width + 24), 430))
                     .lit(.timer, by: spotlight, isFirst: true, isWarm: focus.isWorking)
+                ColumnGap()
                 SoundMixer(focus: focus).pane()
                     // The light answers the question beside the timer: this is where the sounds are.
                     .lit(.sounds, by: spotlight, isCalling: focus.offersSounds)

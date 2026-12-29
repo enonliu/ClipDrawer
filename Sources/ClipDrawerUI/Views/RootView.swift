@@ -86,7 +86,7 @@ public struct RootView: View {
 
     /// The gap between two panes. Dragging it makes one wider and the other narrower.
     private func divider(_ left: Column, _ right: Column, perPoint: Double) -> some View {
-        Color.clear.frame(width: DS.Space.gap).contentShape(Rectangle())
+        ColumnGap().contentShape(Rectangle())
             .pointerStyle(.columnResize)
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { drag in
