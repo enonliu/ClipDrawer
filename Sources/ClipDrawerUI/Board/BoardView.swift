@@ -213,7 +213,7 @@ private struct BoardShelf: View {
                 .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
         }
         ForEach(showsAll ? others : Array(others.prefix(2))) { canvas in
-            Draft(url: canvases.preview(canvas), size: Self.picture, age: DateLabel.ago(canvas.savedAt, now: Date())) { actions.open(canvas) } delete: {
+            Draft(url: canvases.preview(canvas), size: Self.picture, age: DateLabel.ago(canvas.changedAt ?? canvas.savedAt, now: Date())) { actions.open(canvas) } delete: {
                 if !canvases.remove(canvas.id) { NSSound.beep() }
             }
         }

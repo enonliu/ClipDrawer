@@ -11,6 +11,8 @@ struct SavedCanvas: Codable, Identifiable {
 
     var id: UUID
     var savedAt: Date
+    /// Earlier than that if it was only looked at since.
+    var changedAt: Date?
     /// Made into a picture, or put aside for a new one. Otherwise the next picture still goes on it.
     var isFinished: Bool
     var isWhite: Bool

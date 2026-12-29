@@ -70,6 +70,7 @@ final class Board: ObservableObject {
     private var isFinished = false
     /// Exactly like this on disk, to go on with it later.
     private var isStored = true
+    private var changedAt: Date?
     private(set) var id = UUID()
     private(set) var annotation: AnnotationSession!
     private var dragging: Dragging?
@@ -145,7 +146,8 @@ final class Board: ObservableObject {
         store.read()
         // The one closed last comes first, also when nothing on it has changed.
         guard !isStored || store.canvases.first?.id != id else { return true }
-        let saved = SavedCanvas(id: id, savedAt: Date(), isFinished: isFinished, isWhite: isWhite,
+        if !isStored { changedAt = Date() }
+        let saved = SavedCanvas(id: id, savedAt: Date(), changedAt: changedAt, isFinished: isFinished, isWhite: isWhite,
                                 pieces: pieces.map { .init(id: $0.id, scale: $0.source.scale, frame: $0.frame) }, marks: annotation.marks.map(SavedMark.init))
         do {
             try store.save(saved, pictures: Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0.source.data) }), preview: small())
@@ -175,6 +177,7 @@ final class Board: ObservableObject {
         id = saved?.id ?? UUID()
         hasChanges = false
         isStored = true
+        changedAt = saved.map { $0.changedAt ?? $0.savedAt }
         isFinished = saved?.isFinished ?? false
         return true
     }
