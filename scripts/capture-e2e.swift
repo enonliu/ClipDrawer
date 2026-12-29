@@ -27,9 +27,11 @@ func wait(_ seconds: Double = 5, until done: () -> Bool) -> Bool {
 }
 
 var failures = 0
-func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+@discardableResult
+func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") -> Bool {
     print(ok ? "ok    \(what)" : "FAIL  \(what)  \(detail())")
     if !ok { failures += 1; shoot("fail-\(failures)") }
+    return ok
 }
 
 func shoot(_ name: String) {
@@ -336,9 +338,16 @@ clickOn("完成并复制")
 check("and it can be finished again", wait { copied() != nil && boardWindow() == nil })
 
 key(0, [.maskCommand, .maskShift])
-wait { cover() != nil }
+if !check("⌘⇧A covers the screen right after a canvas", wait { cover() != nil }, "\(windows { _ in true })") {
+    shoot("no-cover")
+    pause(1)
+    key(0, [.maskCommand, .maskShift])
+    check("⌘⇧A covers the screen a while after a canvas", wait { cover() != nil }, "\(windows { _ in true })")
+}
 pause(0.4)
 drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
+check("and stays", cover() != nil, "\(windows { _ in true })")
+shoot("after-canvas")
 clickOn("放进拼图")
 check("the canvas opens", wait { cover() == nil && boardWindow() != nil }, "\(windows { _ in true })")
 pause(1)
