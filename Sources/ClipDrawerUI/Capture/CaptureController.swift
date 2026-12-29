@@ -75,7 +75,7 @@ final class CaptureController {
     init(model: AppModel) { self.model = model }
 
     func start() {
-        model.addToCanvas = { [weak self] in self?.addToBoard($0, scale: nil) ?? false }
+        model.addToCanvas = { [weak self] in self?.addToBoard($0, scale: nil, item: $1) ?? false }
         let settings = model.settings
         settings.$captureShortcut.combineLatest(settings.$isRecordingShortcut).sink { [weak self] in
             self?.listen(for: $1 ? nil : $0, \.hotKey, \.captureShortcutProblem) { self?.begin() }
@@ -250,9 +250,9 @@ final class CaptureController {
 
     /// Puts a picture on the canvas. Without one on screen it goes on the last one that was closed, unless it `startsNew`.
     @discardableResult
-    private func addToBoard(_ png: Data, scale: CGFloat?, marks: [Mark] = [], startsNew: Bool = false) -> Bool {
+    private func addToBoard(_ png: Data, scale: CGFloat?, marks: [Mark] = [], item: UUID? = nil, startsNew: Bool = false) -> Bool {
         let isNew = self.board == nil, board = self.board ?? openBoard(resuming: !startsNew)
-        guard board.board.add(png, scale: scale, marks: marks) else {
+        guard board.board.add(png, scale: scale, marks: marks, item: item) else {
             if isNew { board.close() }
             return false
         }
@@ -339,8 +339,9 @@ final class CaptureController {
                 if isForBoard, action != .pin {
                     guard let parts = parts(session) else { return explainNoPicture() }
                     // Its marks can still be changed there.
-                    if let payload = picture(session) { model.keepScreenshot(payload) }
-                    addToBoard(parts.png, scale: session.scale, marks: parts.marks)
+                    let kept = picture(session)
+                    if let kept { model.keepScreenshot(kept) }
+                    addToBoard(parts.png, scale: session.scale, marks: parts.marks, item: kept.flatMap { _ in model.history.first?.id })
                     return
                 }
                 guard let payload = picture(session) else { return explainNoPicture() }

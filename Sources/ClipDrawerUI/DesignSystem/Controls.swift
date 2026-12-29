@@ -1,6 +1,18 @@
 import ClipDrawerCore
 import SwiftUI
 
+/// Gives way a little while it is held down.
+struct PressFeedback: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.65 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(DS.Motion.hover, value: configuration.isPressed)
+    }
+}
+
 /// A borderless icon button that fills in on hover.
 struct IconButton: View {
     private let symbol: String
@@ -31,8 +43,9 @@ struct IconButton: View {
                             in: RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .onHover { hovering = $0 }
+        .animation(DS.Motion.hover, value: hovering)
         .tip(help)
         .accessibilityLabel(help)
     }

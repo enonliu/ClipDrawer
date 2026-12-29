@@ -24,7 +24,7 @@ public final class AppModel: ObservableObject {
     public var closeDrawer: () -> Void = {}
     public var openSettings: () -> Void = {}
     /// Puts a picture on the canvas. Returns false when it is none.
-    var addToCanvas: (Data) -> Bool = { _ in false }
+    var addToCanvas: (Data, UUID) -> Bool = { _, _ in false }
     /// What was last dragged from the drawer, to find it again when it is dropped inside.
     var dragged: UUID?
     var dragBegan: () -> Void = {}
@@ -365,7 +365,7 @@ public final class AppModel: ObservableObject {
     func picture(_ item: ClipItem) -> Data? { imageURL(item).flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) } }
 
     func combine(_ item: ClipItem) {
-        guard let data = picture(item), addToCanvas(data) else {
+        guard let data = picture(item), addToCanvas(data, item.id) else {
             errorMessage = L("打不开这张图片。", "Couldn’t open this image.")
             return
         }

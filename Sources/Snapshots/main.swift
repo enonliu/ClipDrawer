@@ -268,6 +268,7 @@ func renderAll(in language: Language, to output: URL) throws {
                    to: output.appendingPathComponent("\(name).png"))
     }
     try render(BoardPreview.empty(model), size: NSSize(width: 860, height: 460), theme: .dark, onScreen: true, to: output.appendingPathComponent("board-empty.png"))
+    try render(BoardPreview.deleted(model), size: NSSize(width: 1100, height: 740), theme: .light, onScreen: true, to: output.appendingPathComponent("board-deleted.png"))
     if let note = model.notes.first {
         model.open(note)
         let text = L("周报要点\n• 完成第一阶段\n• 运行 git status --short\n☑ 整理示例图片\n☐ 约下周的会议", "Weekly report\n• Finish the first stage\n• Run git status --short\n☑ Sort the sample images\n☐ Arrange next week’s meeting"), source = text as NSString

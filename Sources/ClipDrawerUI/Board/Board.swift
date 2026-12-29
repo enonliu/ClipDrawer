@@ -32,6 +32,8 @@ final class Board: ObservableObject {
         let id: UUID
         let source: Source
         var frame: CGRect
+        /// The entry of the history it was taken from.
+        var item: UUID?
         static func == (a: Piece, b: Piece) -> Bool { a.id == b.id && a.frame == b.frame }
     }
 
@@ -65,12 +67,17 @@ final class Board: ObservableObject {
     @Published private var undoSteps: [Step] = []
     @Published private var redoSteps: [Step] = []
     /// Not copied or saved to a file since.
-    private(set) var hasChanges = false { didSet { if hasChanges { (isStored, isFinished) = (false, false) } } }
+    private(set) var hasChanges = false { didSet { if hasChanges { (isStored, isFinished) = (false, false); version += 1 } } }
+    /// Goes up with every change, and with another canvas.
+    @Published private(set) var version = 0
+    /// What it looks like now, to recognize it by in the list. nil when it is as on disk.
+    @Published private(set) var thumbnail: CGImage?
     /// Made into a picture, and not changed since.
     private var isFinished = false
     /// Exactly like this on disk, to go on with it later.
     private var isStored = true
     private var changedAt: Date?
+    private var createdAt: Date?
     private(set) var id = UUID()
     private(set) var annotation: AnnotationSession!
     private var dragging: Dragging?
@@ -144,15 +151,18 @@ final class Board: ObservableObject {
         annotation.commitText()
         guard !pieces.isEmpty else { store.erase(id); return true }
         store.read()
-        // The one closed last comes first, also when nothing on it has changed.
-        guard !isStored || store.canvases.first?.id != id else { return true }
+        // Also when nothing on it has changed, it becomes the last one.
+        guard !isStored || store.last?.id != id else { return true }
         if !isStored { changedAt = Date() }
-        let saved = SavedCanvas(id: id, savedAt: Date(), changedAt: changedAt, isFinished: isFinished, isWhite: isWhite,
-                                pieces: pieces.map { .init(id: $0.id, scale: $0.source.scale, frame: $0.frame) }, marks: annotation.marks.map(SavedMark.init))
+        let began = createdAt ?? Date()
+        createdAt = began
+        let saved = SavedCanvas(id: id, savedAt: Date(), createdAt: began, changedAt: changedAt, isFinished: isFinished, isWhite: isWhite,
+                                pieces: pieces.map { .init(id: $0.id, scale: $0.source.scale, frame: $0.frame, item: $0.item) }, marks: annotation.marks.map(SavedMark.init))
         do {
-            try store.save(saved, pictures: Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0.source.data) }), preview: small())
+            try store.save(saved, pictures: Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0.source.data) }), preview: small().flatMap { Images.payload(from: $0, dpi: 72)?.png })
         } catch { return false }
         isStored = true
+        thumbnail = nil
         return true
     }
 
@@ -162,7 +172,7 @@ final class Board: ObservableObject {
         var found: [Piece] = []
         for piece in saved?.pieces ?? [] {
             guard let id = saved?.id, let png = store.picture(piece.id, of: id), let source = Source(png, scale: piece.scale) else { return false }
-            found.append(Piece(id: piece.id, source: source, frame: piece.frame))
+            found.append(Piece(id: piece.id, source: source, frame: piece.frame, item: piece.item))
         }
         annotation.commitText()
         putAwayTool()
@@ -175,34 +185,42 @@ final class Board: ObservableObject {
         undoSteps = []
         redoSteps = []
         id = saved?.id ?? UUID()
+        createdAt = saved?.beganAt
+        thumbnail = nil
         hasChanges = false
         isStored = true
-        changedAt = saved.map { $0.changedAt ?? $0.savedAt }
+        version += 1
+        changedAt = saved?.editedAt
         isFinished = saved?.isFinished ?? false
         return true
     }
 
     /// To recognize it by.
-    private func small() -> Data? {
+    private func small() -> CGImage? {
         guard let content else { return nil }
         let part = min(560 / max(content.width, content.height), 1)
         let size = CGSize(width: max((content.width * part).rounded(), 1), height: max((content.height * part).rounded(), 1))
         guard let context = context(size: size, showing: content, isWhite: isWhite, full: false) else { return nil }
         annotation.drawAll(in: context, content)
-        return context.makeImage().flatMap { Images.payload(from: $0, dpi: 72)?.png }
+        return context.makeImage()
     }
+
+    func drawThumbnail() { if !isStored { thumbnail = small() } }
+
+    /// How many pictures on it come from an entry of the history.
+    func count(of item: UUID) -> Int { pieces.count { $0.item == item } }
 
     // MARK: Pictures
 
     /// Beside what is there already. Returns false when it is no picture. `marks` lie on it, measured in its pixels.
     @discardableResult
-    func add(_ png: Data, scale: CGFloat? = nil, marks: [Mark] = []) -> Bool {
+    func add(_ png: Data, scale: CGFloat? = nil, marks: [Mark] = [], item: UUID? = nil) -> Bool {
         guard let source = Source(png, scale: scale) else { return false }
         let factor = Self.scale / source.scale
         let size = CGSize(width: (source.picture.size.width * factor).rounded(), height: (source.picture.size.height * factor).rounded())
         let content = BoardLayout.bounds(pieces.map(\.frame))
         let origin = content.map { CGPoint(x: $0.maxX + Self.gap, y: $0.minY) } ?? CGPoint(x: Self.size.width / 4, y: Self.size.height / 4)
-        let piece = Piece(id: UUID(), source: source, frame: CGRect(origin: origin, size: size))
+        let piece = Piece(id: UUID(), source: source, frame: CGRect(origin: origin, size: size), item: item)
         change {
             pieces.append(piece)
             let whole = CGRect(origin: .zero, size: source.picture.size)

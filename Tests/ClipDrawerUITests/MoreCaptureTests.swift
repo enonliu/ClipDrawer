@@ -240,7 +240,8 @@ final class MoreCaptureTests: XCTestCase {
         let board = Board(), oldest = try XCTUnwrap(store.canvases.last)
         XCTAssertTrue(board.open(oldest, from: store))
         XCTAssertTrue(board.store(in: store))
-        XCTAssertEqual(store.canvases.first?.id, oldest.id, "closed last")
+        XCTAssertEqual(store.canvases.last?.id, oldest.id, "it keeps its place")
+        XCTAssertEqual(store.unfinished?.id, oldest.id, "closed last")
 
         // Deleted and brought back, it is where it was.
         let order = store.canvases.map(\.id), third = store.canvases[2]
@@ -256,6 +257,8 @@ final class MoreCaptureTests: XCTestCase {
         XCTAssertEqual(try names().count, 11, "nothing of it stays")
         // The app ended before it was forgotten.
         XCTAssertTrue(store.remove(order[1]))
+        XCTAssertEqual(store.neighbor(of: order[0])?.id, order[3])
+        XCTAssertEqual(store.neighbor(of: order[11])?.id, order[10], "the last one has none below")
         let later = CanvasStore(directory: folder)
         later.read()
         XCTAssertEqual(later.canvases.count, 10)
@@ -284,7 +287,7 @@ final class MoreCaptureTests: XCTestCase {
         board.add(png)
         board.add(png)
         let first = board.id
-        window.delete()
+        window.delete(first)
         XCTAssertTrue(board.pieces.isEmpty)
         XCTAssertNotEqual(board.id, first)
         XCTAssertTrue(model.canvases.canvases.isEmpty)
@@ -292,7 +295,7 @@ final class MoreCaptureTests: XCTestCase {
         XCTAssertEqual(board.id, first)
         XCTAssertEqual(board.pieces.count, 2)
         // Something else is on screen by then: it stays, and the other goes to the drafts.
-        window.delete()
+        window.delete(first)
         board.add(png)
         let second = board.id
         window.restore()
@@ -301,6 +304,23 @@ final class MoreCaptureTests: XCTestCase {
         window.open(nil)
         XCTAssertEqual(model.canvases.canvases.map(\.id), [second, first])
         XCTAssertEqual(model.canvases.unfinished?.id, second)
+        // The one next to a deleted one takes its place, and gives it back.
+        window.open(model.canvases.canvases[0])
+        XCTAssertEqual(board.id, second)
+        window.delete(second)
+        XCTAssertEqual(board.id, first)
+        XCTAssertEqual(board.pieces.count, 2)
+        window.restore()
+        XCTAssertEqual(board.id, second)
+        // One that is not on screen goes without changing what is.
+        window.delete(first)
+        XCTAssertEqual(board.id, second)
+        window.restore()
+        XCTAssertEqual(board.id, second)
+        XCTAssertEqual(model.canvases.canvases.map(\.id), [second, first], "the order never changes")
+        let words = BoardWindow.whatGoes(model.canvases.canvases[1], isOnScreen: true, hasOthers: true)
+        XCTAssertTrue(words.contains("2 张图片"), words)
+        window.open(nil)
         XCTAssertTrue(window.keep())
         XCTAssertNil(model.canvases.unfinished, "closed empty, opened empty")
         XCTAssertEqual(model.canvases.canvases.count, 2)

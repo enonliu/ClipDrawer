@@ -9,8 +9,8 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
     private let model: AppModel
     private let savePicture: (Data) -> Bool
     private let closed: () -> Void
-    /// The last one that was deleted while it was on screen.
-    private var removedHere: UUID?
+    /// What took the place of the one deleted last, if that was on screen.
+    private var shownInstead: UUID?
     /// ClipDrawer is not in the Dock, so a window behind others could only be found by chance. While there is a canvas, it is.
     private let usualPolicy = NSApp.activationPolicy()
 
@@ -31,7 +31,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         delegate = self
         let host = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(
             capture: capture, paste: { [weak self] in self?.paste() }, save: { [weak self] in self?.save() }, finish: { [weak self] in self?.finish() }, open: { [weak self] in self?.open($0) },
-            delete: { [weak self] in self?.delete() }, restore: { [weak self] in self?.restore() })))
+            delete: { [weak self] in self?.askToDelete($0) }, restore: { [weak self] in self?.restore() })))
         host.sizingOptions = []
         contentView = host
         // To where it is asked for, not away to where it was.
@@ -41,7 +41,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
 
     /// Keeps the one on screen and shows another, or an empty one.
     func open(_ saved: SavedCanvas?) {
-        guard board.store(in: model.canvases) || mayLose() else { return }
+        guard saved?.id != board.id, board.store(in: model.canvases) || mayLose() else { return }
         if !board.open(saved, from: model.canvases) {
             let alert = NSAlert()
             alert.messageText = L("打不开这张拼图", "This canvas can’t be opened")
@@ -50,20 +50,54 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         FreedMemory.returnSoon()
     }
 
-    /// Deletes the one on screen, after which there is an empty one. For a while it can be taken back.
-    func delete() {
-        let id = board.id
-        guard board.store(in: model.canvases) || mayLose() else { return }
-        model.canvases.remove(id)
-        removedHere = id
-        board.open(nil, from: model.canvases)
+    /// Asks first, and shows which one it is about.
+    func askToDelete(_ id: UUID) {
+        // So that its picture and time are those of now.
+        if id == board.id { guard !board.pieces.isEmpty, board.store(in: model.canvases) || mayLose() else { return } }
+        guard attachedSheet == nil, let saved = model.canvases.canvases.first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = L("删除这张拼图？", "Delete this canvas?")
+        alert.informativeText = BoardWindow.whatGoes(saved, isOnScreen: id == board.id, hasOthers: model.canvases.canvases.count > 1)
+        if let picture = NSImage(contentsOf: model.canvases.preview(saved)) { alert.icon = picture }
+        let delete = alert.addButton(withTitle: L("删除", "Delete"))
+        delete.hasDestructiveAction = true
+        // Not with Return, which people press without reading.
+        delete.keyEquivalent = ""
+        alert.addButton(withTitle: L("取消", "Cancel")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: self) { [weak self] answer in
+            if answer == .alertFirstButtonReturn { DispatchQueue.main.async { self?.delete(id) } }
+        }
+    }
+
+    static func whatGoes(_ saved: SavedCanvas, isOnScreen: Bool, hasOthers: Bool) -> String {
+        let age = DateLabel.ago(saved.editedAt, now: Date())
+        var lines = [L("上面有 \(DraftText.count(saved.pieces.count))，\(age)修改。", "It has \(DraftText.count(saved.pieces.count)) and was changed \(age).")]
+        if isOnScreen {
+            lines.append(hasOthers ? L("它正在右边编辑，删除后右边会打开旁边的草稿。", "You are editing it. After that, the draft next to it opens.")
+                : L("它正在右边编辑，删除后右边会变成空白拼图。", "You are editing it. After that, you get an empty canvas."))
+        }
+        lines.append(L("删除后 \(CanvasStore.undoTime) 秒内可以撤销。", "You can undo this for \(CanvasStore.undoTime) seconds."))
+        return lines.joined(separator: "\n")
+    }
+
+    /// If it is on screen, the one next to it in the list takes its place, or an empty one. For a while it can be taken back.
+    func delete(_ id: UUID) {
+        let isOnScreen = id == board.id, store = model.canvases
+        if isOnScreen { guard board.store(in: store) || mayLose() else { return } }
+        let next = store.neighbor(of: id)
+        guard store.remove(id) else { NSSound.beep(); return }
+        shownInstead = nil
+        guard isOnScreen else { return }
+        if next == nil || !board.open(next, from: store) { board.open(nil, from: store) }
+        shownInstead = board.id
         FreedMemory.returnSoon()
     }
 
     func restore() {
         guard let saved = model.canvases.restore() else { NSSound.beep(); return }
-        // Back on screen, unless something else is there by now.
-        if saved.id == removedHere, board.pieces.isEmpty { open(saved) }
+        // Back on screen, unless work on something else has begun by now.
+        if shownInstead == board.id, !board.hasChanges { open(saved) }
+        shownInstead = nil
     }
 
     /// Goes on with the last one, unless that was finished.
@@ -163,21 +197,11 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         alert.suppressionButton?.title = L("不再提示", "Don’t show this again")
         alert.addButton(withTitle: L("关闭", "Close"))
         alert.addButton(withTitle: L("继续编辑", "Keep Editing")).keyEquivalent = "\u{1b}"
-        let discard = alert.addButton(withTitle: L("删除，不保留", "Delete for Good"))
-        discard.hasDestructiveAction = true
-        discard.keyEquivalent = ""
         alert.beginSheetModal(for: self) { [weak self] answer in
             guard let self else { return }
             if alert.suppressionButton?.state == .on { model.settings.hidesCanvasNote = true }
             // After the sheet is gone, as another may follow.
             if answer == .alertFirstButtonReturn { DispatchQueue.main.async { if self.keep() { self.close() } } }
-            if answer == .alertThirdButtonReturn {
-                DispatchQueue.main.async {
-                    self.model.canvases.erase(self.board.id)
-                    self.model.canvases.setAside()
-                    self.close()
-                }
-            }
         }
         return false
     }

@@ -272,8 +272,9 @@ struct CaptureButton: View {
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .onHover { hovering = $0 }
+        .animation(DS.Motion.hover, value: hovering)
         .tip(help)
         .accessibilityLabel(help)
         .accessibilityAddTraits(isOn ? .isSelected : [])

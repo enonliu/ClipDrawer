@@ -83,11 +83,11 @@ final class PageTests: XCTestCase {
         model.record(payload)
         let board = Board()
         board.add(png, scale: 2)
-        var opened = 0, deleted = 0, restored = 0
+        var opened = 0, deleted: [UUID] = [], restored = 0
         let draft = Board()
         draft.add(png, scale: 2)
         XCTAssertTrue(draft.store(in: model.canvases))
-        panel.contentView = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(open: { _ in opened += 1 }, delete: { deleted += 1 }, restore: { restored += 1 }))
+        panel.contentView = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init(open: { _ in opened += 1 }, delete: { deleted.append($0) }, restore: { restored += 1 }))
             .environment(\.showsHover, true).frame(width: size.width, height: size.height))
         wait(0.5)
         let middle = CGPoint(x: BoardView.shelf + (size.width - BoardView.shelf) / 2, y: 300)
@@ -104,25 +104,53 @@ final class PageTests: XCTestCase {
             XCTAssertNotEqual(board.isWhite, wasWhite, "\(tool)")
             let before = opened
             // New canvas, on the shelf.
-            click(try button("现在这张会留在下面的草稿里"))
+            click(try button("右边变成空白拼图，现在这张留在草稿里"))
             XCTAssertEqual(opened, before + 1, "\(tool)")
             XCTAssertEqual(board.annotation.marks.count, 0, "\(tool)")
         }
-        click(try button("删除整张拼图，可以撤销"))
-        XCTAssertEqual(deleted, 1)
         click(try button("选择和移动"))
         XCTAssertNil(board.tool)
         XCTAssertEqual(board.pieces.count, 1)
-        // The draft below: its picture opens it, and the bin on the picture deletes it.
+        // Both are in the list, the one on the right marked as such and not opened again.
         let before = opened
-        click(try button(XCTUnwrap(anchors(in: panel.contentView!).map(\.text).first { $0.hasPrefix("继续这张拼图：") })))
+        click(try button("右边正在编辑的就是这张"))
+        XCTAssertEqual(opened, before)
+        click(try button("在右边打开这张草稿"))
         XCTAssertEqual(opened, before + 1)
-        XCTAssertNil(model.canvases.removed)
+        XCTAssertTrue(deleted.isEmpty)
+        // The bins, from top to bottom: the newer one is not on disk yet, and comes first.
         click(try button("删除这张草稿"))
+        XCTAssertEqual(deleted.count, 1)
+        click(try button("删除这张草稿", last: true))
+        XCTAssertEqual(Set(deleted), [board.id, draft.id])
         XCTAssertEqual(opened, before + 1)
-        XCTAssertEqual(model.canvases.removed?.id, draft.id)
-        XCTAssertTrue(model.canvases.canvases.isEmpty)
-        XCTAssertEqual(restored, 0)
+        // Deleted, it says so in its place, and can be brought back from there.
+        XCTAssertTrue(model.canvases.remove(draft.id))
+        wait(0.5)
+        XCTAssertFalse(hasButton("在右边打开这张草稿"))
+        click(try button("把删除的拼图放回来"))
+        XCTAssertEqual(restored, 1)
+    }
+
+    func testPicturesSayWhetherTheyAreOnTheCanvas() throws {
+        let context = try XCTUnwrap(Images.context(width: 60, height: 40))
+        model.record(try XCTUnwrap(Images.payload(from: XCTUnwrap(context.makeImage()), dpi: 144)))
+        let item = try XCTUnwrap(model.recentPictures.first), board = Board()
+        panel.contentView = NSHostingView(rootView: BoardView(board: board, model: model, actions: .init())
+            .environment(\.showsHover, true).frame(width: size.width, height: size.height))
+        wait(0.5)
+        let name = "放进拼图：刚刚"
+        click(try button(name))
+        click(try button(name))
+        XCTAssertEqual(board.count(of: item.id), 2)
+        board.undo()
+        XCTAssertEqual(board.count(of: item.id), 1, "as many as there are, not as many as were added")
+        XCTAssertTrue(board.store(in: model.canvases))
+        let saved = try XCTUnwrap(model.canvases.canvases.first)
+        XCTAssertTrue(board.open(nil, from: model.canvases))
+        XCTAssertEqual(board.count(of: item.id), 0, "another canvas")
+        XCTAssertTrue(board.open(saved, from: model.canvases))
+        XCTAssertEqual(board.count(of: item.id), 1)
     }
 
     /// Every pane has to take its own clicks, whatever lies beside it.

@@ -363,7 +363,7 @@ shoot("canvas-two")
 if let frame = boardWindow() {
     // Everything is shown in the middle, at the size it had on screen. The recent pictures are on the left.
     let content = CGSize(width: 120 + 12 + 80, height: 100)
-    let first = CGPoint(x: frame.midX + 82 - content.width / 2 + 60, y: frame.midY + 20)
+    let first = CGPoint(x: frame.midX + 106 - content.width / 2 + 60, y: frame.midY + 20)
     drag(first, CGPoint(x: first.x, y: first.y - 80))
     shoot("canvas-moved")
     key(6, .maskCommand)

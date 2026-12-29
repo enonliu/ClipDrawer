@@ -7,10 +7,14 @@ struct SavedCanvas: Codable, Identifiable {
         var id: UUID
         var scale: CGFloat
         var frame: CGRect
+        /// The entry of the history it was taken from.
+        var item: UUID?
     }
 
     var id: UUID
     var savedAt: Date
+    /// Its place in the list, which stays the same however often it is opened.
+    var createdAt: Date?
     /// Earlier than that if it was only looked at since.
     var changedAt: Date?
     /// Made into a picture, or put aside for a new one. Otherwise the next picture still goes on it.
@@ -18,6 +22,9 @@ struct SavedCanvas: Codable, Identifiable {
     var isWhite: Bool
     var pieces: [Piece]
     var marks: [SavedMark]
+
+    var beganAt: Date { createdAt ?? savedAt }
+    var editedAt: Date { changedAt ?? savedAt }
 }
 
 struct SavedMark: Codable {
@@ -52,7 +59,9 @@ struct SavedMark: Codable {
 /// None of them goes by itself, however many there are.
 @MainActor
 final class CanvasStore: ObservableObject {
-    /// Newest first. Read when it is first needed.
+    static let undoTime = 20
+
+    /// The latest begun first. Read when it is first needed.
     @Published private(set) var canvases: [SavedCanvas] = []
     /// Deleted a moment ago, and still there to be brought back.
     @Published private(set) var removed: SavedCanvas?
@@ -73,7 +82,7 @@ final class CanvasStore: ObservableObject {
             guard let data = try? Data(contentsOf: folder.appendingPathComponent("canvas.json")),
                   let canvas = try? JSONDecoder().decode(SavedCanvas.self, from: data), canvas.id.uuidString == folder.lastPathComponent else { return nil }
             return canvas
-        }.sorted { $0.savedAt > $1.savedAt }
+        }.sorted { $0.beganAt > $1.beganAt }
         measure()
     }
 
@@ -89,13 +98,16 @@ final class CanvasStore: ObservableObject {
         guard var last = unfinished else { return }
         last.isFinished = true
         guard let data = try? JSONEncoder().encode(last), (try? data.write(to: folder(last.id).appendingPathComponent("canvas.json"), options: .atomic)) != nil else { return }
-        canvases[0] = last
+        if let index = canvases.firstIndex(where: { $0.id == last.id }) { canvases[index] = last }
     }
+
+    /// The one that was on screen last.
+    var last: SavedCanvas? { canvases.max { $0.savedAt < $1.savedAt } }
 
     /// The one that was closed last, if it was not finished.
     var unfinished: SavedCanvas? {
         read()
-        return canvases.first.flatMap { $0.isFinished ? nil : $0 }
+        return last.flatMap { $0.isFinished ? nil : $0 }
     }
 
     private func folder(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString, isDirectory: true) }
@@ -133,7 +145,7 @@ final class CanvasStore: ObservableObject {
             try? files.removeItem(at: fresh)
             throw error
         }
-        canvases = [canvas] + canvases.filter { $0.id != canvas.id }
+        canvases = (canvases.filter { $0.id != canvas.id } + [canvas]).sorted { $0.beganAt > $1.beganAt }
         measure()
     }
 
@@ -162,9 +174,15 @@ final class CanvasStore: ObservableObject {
     func restore() -> SavedCanvas? {
         guard let canvas = removed, (try? FileManager.default.moveItem(at: bin(canvas.id), to: folder(canvas.id))) != nil else { return nil }
         removed = nil
-        canvases = (canvases + [canvas]).sorted { $0.savedAt > $1.savedAt }
+        canvases = (canvases + [canvas]).sorted { $0.beganAt > $1.beganAt }
         measure()
         return canvas
+    }
+
+    /// What is shown once this one is gone: the one below it in the list, or else the one above.
+    func neighbor(of id: UUID) -> SavedCanvas? {
+        guard let index = canvases.firstIndex(where: { $0.id == id }) else { return canvases.first }
+        return index + 1 < canvases.count ? canvases[index + 1] : index > 0 ? canvases[index - 1] : nil
     }
 
     func forget() {
