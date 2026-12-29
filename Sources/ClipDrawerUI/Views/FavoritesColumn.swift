@@ -7,12 +7,6 @@ enum TagFilter: Hashable {
     case tag(UUID)
 }
 
-/// What the lists move for.
-private struct Shown: Equatable {
-    let kind: Favorite.Kind?
-    let filter: TagFilter
-}
-
 struct FavoritesColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var drawer: DrawerState
@@ -67,15 +61,15 @@ struct FavoritesColumn: View {
                 TagManagerButton(model: model)
             }
             .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
-            if !isWide { kindBar.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.xs) }
+            if !isWide { kindBar.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, DS.Space.m) }
             if !model.tags.isEmpty {
                 TagBar(model: model, listed: model.favorites.filter { kind == nil || $0.kind == kind }, tags: tags,
                        selection: Binding { filter } set: { chosenFilter = $0 })
-                    .padding(.horizontal, DS.Space.list)
+                    .padding(.horizontal, DS.Space.m)
             }
             lists(texts, images, tags, filter)
                 .scrollIndicators(.never)
-                .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: Shown(kind: kind, filter: filter))
+                .padding(.top, model.tags.isEmpty && isWide ? 0 : DS.Space.xs)
         }
         .onChange(of: drawer.openings) {
             query = ""
@@ -88,7 +82,7 @@ struct FavoritesColumn: View {
     }
 
     private var kindBar: some View {
-        ChoiceRow(chosen: kind) {
+        HStack(spacing: 1) {
             kindChip(L("全部", "All"), L("显示文字和图片", "Show texts and images"), nil)
             kindChip(L("文字", "Text"), L("只看文字", "Show only text"), .text)
             kindChip(L("图片", "Images"), L("只看图片", "Show only images"), .image)
@@ -139,9 +133,9 @@ struct FavoritesColumn: View {
     private func textList(_ texts: [Favorite], _ tags: [UUID: [FavoriteTag]], _ filter: TagFilter) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                SeparatedRows(items: texts) { row($0, shown(tags[$0.id], filter)) }
+                ForEach(texts) { row($0, shown(tags[$0.id], filter)).separated(isLast: $0.id == texts.last?.id) }
             }
-            .padding(.horizontal, DS.Space.list).padding(.top, DS.Space.s).padding(.bottom, DS.Space.pane)
+            .padding(.horizontal, DS.Space.m).padding(.top, DS.Space.s).padding(.bottom, DS.Space.l)
         }
         .fadesOut(top: DS.Space.s)
     }
@@ -151,16 +145,16 @@ struct FavoritesColumn: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: DS.Space.m, alignment: .top)], spacing: DS.Space.l) {
                 ForEach(images) { tile($0, shown(tags[$0.id], filter)) }
             }
-            .padding(.horizontal, DS.Space.pane).padding(.top, DS.Space.m).padding(.bottom, DS.Space.pane)
+            .padding(.horizontal, DS.Space.pane).padding(.top, DS.Space.m).padding(.bottom, DS.Space.l)
         }
         .fadesOut(top: DS.Space.s)
     }
 
-    private func actions(_ favorite: Favorite, on ground: ActionGround) -> some View {
-        ActionCluster(ground: ground) {
+    private func actions(_ favorite: Favorite) -> some View {
+        ActionCluster {
             IconButton("tag", help: L("标签", "Tags"), size: 24) { tagging = favorite.id }
             IconButton("star.fill", help: L("取消收藏", "Remove from Favorites"), tint: DS.Palette.amber, size: 24) {
-                withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion)) { model.delete(favorite) }
+                withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion)) { model.delete(favorite) }
             }
         }
     }
@@ -185,15 +179,16 @@ struct FavoritesColumn: View {
             .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .trailing) {
-                if hovering && renaming != favorite.id { actions(favorite, on: .row).padding(.trailing, DS.Space.s) }
+                if hovering && renaming != favorite.id { actions(favorite).padding(.trailing, 6) }
             }
         }
+        .transition(.scale(scale: 0.97).combined(with: .opacity))
         .modifier(FavoriteActions(model: model, tags: model.tags, favorite: favorite, renaming: $renaming, tagging: $tagging))
     }
 
     private func tile(_ favorite: Favorite, _ tags: [FavoriteTag]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
-        return HoverRow(minHeight: 0, radius: DS.Radius.row) { hovering in
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.picture, style: .continuous)
+        return HoverRow(minHeight: 0, radius: DS.Radius.picture) { hovering in
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear
                     .aspectRatio(4 / 3, contentMode: .fit)
@@ -201,7 +196,7 @@ struct FavoritesColumn: View {
                     .background(DS.Palette.field)
                     .clipShape(shape)
                     .overlay(alignment: .topTrailing) {
-                        if hovering && renaming != favorite.id { actions(favorite, on: .picture).padding(DS.Space.xs) }
+                        if hovering && renaming != favorite.id { actions(favorite).padding(5) }
                     }
                 if renaming == favorite.id {
                     nameField(favorite).padding(.top, DS.Space.line)
@@ -213,7 +208,7 @@ struct FavoritesColumn: View {
             }
             .padding(.bottom, favorite.name.isEmpty && tags.isEmpty && renaming != favorite.id ? 0 : DS.Space.xs)
         }
-        .transition(.intoFocus())
+        .transition(.scale(scale: 0.97).combined(with: .opacity))
         .modifier(FavoriteActions(model: model, tags: model.tags, favorite: favorite, renaming: $renaming, tagging: $tagging))
     }
 

@@ -30,10 +30,10 @@ struct NotesColumn: View {
             .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    SeparatedRows(items: notes) { row($0) }
+                    ForEach(notes) { row($0).separated(isLast: $0.id == notes.last?.id) }
                     if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? L("点 + 写第一条笔记", "Click + to write your first note") : L("没有找到", "Nothing found")) }
                 }
-                .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
+                .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
             }
             .scrollIndicators(.never)
             .fadesOut()
@@ -73,7 +73,7 @@ struct NotesColumn: View {
     }
 
     private func togglePin(_ filename: String) {
-        withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion)) { model.togglePin(filename) }
+        withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion)) { model.togglePin(filename) }
     }
 
     private func row(_ note: Note) -> some View {
@@ -90,10 +90,10 @@ struct NotesColumn: View {
                         }
                         Text(DateLabel.day(note.modified))
                     }
-                        .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
+                        .font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
                         .opacity(hovering ? 0 : 1)
                 }
-                if lines.count > 1 { Text(lines[1]).font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText) }
+                if lines.count > 1 { Text(lines[1]).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText) }
             }
             .lineLimit(1)
             .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)

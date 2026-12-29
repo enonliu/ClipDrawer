@@ -8,7 +8,6 @@ struct HistoryColumn: View {
     @State private var query = ""
     @State private var isSearching = false
     @State private var category: ClipCategory?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var items: [ClipItem] { model.history(matching: query, in: category) }
 
@@ -38,19 +37,18 @@ struct HistoryColumn: View {
             }
             .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
             if !isWide {
-                CategoryBar(category: $category).padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.s)
+                CategoryBar(category: $category).padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
             }
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        SeparatedRows(items: items, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) { HistoryRow(model: model, item: $0, now: now) }
+                        ForEach(items) { HistoryRow(model: model, item: $0, now: now).separated(isLast: $0.id == items.last?.id, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) }
                         if items.isEmpty {
                             EmptyHint(text: model.history.isEmpty ? L("复制过的内容会出现在这里", "What you copy shows up here")
                                 : query.isEmpty ? L("还没有这一类内容", "Nothing of this kind yet") : L("没有找到", "Nothing found"))
                         }
                     }
-                    .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
-                    .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: category)
+                    .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
                 }
                 .scrollIndicators(.never)
                 .fadesOut()
@@ -81,7 +79,7 @@ private struct CategoryBar: View {
     }
 
     private var chips: some View {
-        ChoiceRow(chosen: category) {
+        HStack(spacing: 1) {
             chip(L("全部", "All"), L("显示全部", "Show everything"), isOn: category == nil) { category = nil }
             ForEach(ClipCategory.allCases, id: \.self) { kind in
                 // A second click shows everything again.
@@ -142,7 +140,7 @@ private struct HistoryRow: View {
                 preview
                 VStack(alignment: .leading, spacing: DS.Space.line) {
                     Text(title).font(DS.Typeface.entry).lineLimit(2)
-                    Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText).lineLimit(1)
+                    Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if model.isFavorite(item) {
@@ -171,7 +169,7 @@ private struct HistoryRow: View {
                                        tint: DS.Palette.amber) { toggleFavorite() }
                         }
                     }
-                    .padding(.trailing, DS.Space.rowInset)
+                    .padding(.trailing, DS.Space.s)
                 }
             }
         }
@@ -193,7 +191,7 @@ private struct HistoryRow: View {
     }
 
     private func animate(_ action: () -> Void) {
-        withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), action)
+        withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), action)
     }
 
     private func toggleFavorite() { animate { model.toggleFavorite(item) } }
@@ -201,7 +199,7 @@ private struct HistoryRow: View {
     /// What the entry looks like, where words do not tell.
     @ViewBuilder private var preview: some View {
         if let picture = model.imageURL(item) {
-            let shape = RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: DS.Radius.thumbnail, style: .continuous)
             Thumbnail(url: picture, size: DS.Size.picture)
                 .frame(width: DS.Size.picture.width, height: DS.Size.picture.height)
                 .background(DS.Palette.field).clipShape(shape).overlay(shape.strokeBorder(DS.Palette.line))

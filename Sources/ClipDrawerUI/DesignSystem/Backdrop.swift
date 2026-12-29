@@ -3,15 +3,20 @@ import SwiftUI
 
 /// The landscape behind the panes. The app draws it, so neither the wallpaper nor other windows shine through.
 struct Backdrop: Equatable, @unchecked Sendable {
+    static let space = "drawer"
+
     let size: CGSize
     let isDark: Bool
     /// One pixel per point: the dunes have no fine detail, and at 2x this would take four times the memory.
     let picture: CGImage
+    /// The same, so small that enlarging it blurs it. This is what shows through a pane.
+    let soft: CGImage
 
     @MainActor
     init?(size: CGSize, isDark: Bool) {
-        guard size.width >= 2, size.height >= 2, let picture = Dunes.picture(size, isDark: isDark) else { return nil }
-        (self.size, self.isDark, self.picture) = (size, isDark, picture)
+        guard size.width >= 2, size.height >= 2, let picture = Dunes.picture(size, scale: 1, isDark: isDark),
+              let soft = Dunes.picture(size, scale: 1 / 24, isDark: isDark) else { return nil }
+        (self.size, self.isDark, self.picture, self.soft) = (size, isDark, picture, soft)
     }
 
     static func == (a: Backdrop, b: Backdrop) -> Bool { a.picture === b.picture }
@@ -29,76 +34,88 @@ final class BackdropPainter {
     }
 }
 
-/// Four rows of dunes at night, with the last light along the horizon, or on a pale morning.
+private struct BackdropKey: EnvironmentKey {
+    static let defaultValue: Backdrop? = nil
+}
+
+extension EnvironmentValues {
+    var backdrop: Backdrop? {
+        get { self[BackdropKey.self] }
+        set { self[BackdropKey.self] = newValue }
+    }
+}
+
+/// Five rows of dunes below a low sun, or in the last light of the day.
 private enum Dunes {
-    static let canvas = CGSize(width: 1512, height: 556)
+    static let canvas = CGSize(width: 1600, height: 1000)
+    /// The part that the drawer shows, from top to bottom.
+    static let view: ClosedRange<CGFloat> = 141...727
 
     struct Colors {
-        let sky: [(CGFloat, UInt32)]
-        let sun: (UInt32, CGFloat)
-        /// The light along the crest of a dune, strongest below the sun.
-        let crest: (UInt32, CGFloat)
-        let ridges: [UInt32]
+        let sky: [UInt32]
+        let sun: UInt32
+        let ridges: [(UInt32, UInt32)]
+        /// Lies over the lowest part, where the tabs are written in white.
+        let shade: UInt32
     }
 
-    static let day = Colors(sky: [(0, 0xF7F3EE), (0.25, 0xF3E4D5), (0.55, 0xF6C9A0)], sun: (0xFFFFFF, 0.9), crest: (0xFFFFFF, 0.9),
-                            ridges: [0xEAD9C9, 0xDFC9B6, 0xD2B8A3, 0xC3A48D])
-    static let night = Colors(sky: [(0, 0x060608), (0.25, 0x120F12), (0.55, 0x5A2F22)], sun: (0xFF8A4C, 0.75), crest: (0xFFB788, 0.8),
-                              ridges: [0x1D1716, 0x171314, 0x110F11, 0x0B0A0C])
+    static let day = Colors(
+        sky: [0x6FA5C9, 0xB9CFD8, 0xF3D9BD], sun: 0xFFF0D2,
+        ridges: [(0xC4BFC4, 0xDCC5B8), (0x8FA3B8, 0xC9B3AB), (0x5F87A3, 0x9FA0A6), (0x36697F, 0x6A8694), (0x1F4C5C, 0x2F6070)], shade: 0x16404F)
+    static let night = Colors(
+        sky: [0x0D1730, 0x2B3A66, 0xA7626B], sun: 0xFFB58A,
+        ridges: [(0x7A4F6C, 0xA5606A), (0x4D4068, 0x7C4D68), (0x303459, 0x533F62), (0x1B2546, 0x2C2F55), (0x0D1730, 0x141E3C)], shade: 0x0D1730)
 
     @MainActor
-    static func picture(_ size: CGSize, isDark: Bool) -> CGImage? {
-        let width = Int(size.width.rounded(.up)), height = Int(size.height.rounded(.up))
+    static func picture(_ size: CGSize, scale: CGFloat, isDark: Bool) -> CGImage? {
+        let width = Int((size.width * scale).rounded(.up)), height = Int((size.height * scale).rounded(.up))
         guard let context = Images.context(width: width, height: height) else { return nil }
-        // Draws from the top left. The same view in a drawer of any shape.
+        // Draws from the top left, in points of the drawer.
         context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: CGFloat(width) / canvas.width, y: -CGFloat(height) / canvas.height)
+        context.scaleBy(x: CGFloat(width) / size.width, y: -CGFloat(height) / size.height)
+        // The same view in a drawer of any shape, so the tabs always stand on the darkest dune.
+        context.scaleBy(x: size.width / canvas.width, y: size.height / (view.upperBound - view.lowerBound))
+        context.translateBy(x: 0, y: -view.lowerBound)
         draw(isDark ? night : day, in: context)
         return context.makeImage()
     }
 
     private static func draw(_ colors: Colors, in context: CGContext) {
-        let bounds = CGRect(origin: .zero, size: canvas)
-        fill(colors.sky.map { ($0.0, color($0.1)) }, from: .zero, to: CGPoint(x: 0, y: canvas.height), in: context)
-
-        // Wider than high, like the drawer.
         context.saveGState()
         context.scaleBy(x: canvas.width, y: canvas.height)
-        let sun = CGPoint(x: 0.64, y: 0.46), glow = gradient([(0, color(colors.sun.0, colors.sun.1)), (1, color(colors.sun.0, 0))])
-        context.drawRadialGradient(glow, startCenter: sun, startRadius: 0, endCenter: sun, endRadius: 0.34, options: [])
+        let sky = colors.sky.enumerated().map { (CGFloat($0.offset) / CGFloat(colors.sky.count - 1), color($0.element)) }
+        fill(sky, from: .zero, to: CGPoint(x: 0.25, y: 1), in: context)
         context.restoreGState()
 
-        for (index, shade) in colors.ridges.enumerated() {
-            let crest = ridge(index), dune = CGMutablePath()
-            dune.addPath(crest)
-            dune.addLine(to: CGPoint(x: bounds.maxX, y: bounds.maxY))
-            dune.addLine(to: CGPoint(x: bounds.minX, y: bounds.maxY))
-            dune.closeSubpath()
-            context.setFillColor(color(shade))
-            context.addPath(dune)
-            context.fillPath()
+        let glow = gradient([(0, color(colors.sun, 0.95)), (0.25, color(colors.sun, 0.45)), (1, color(colors.sun, 0))])
+        let sun = CGPoint(x: 1130, y: 300)
+        context.drawRadialGradient(glow, startCenter: sun, startRadius: 0, endCenter: sun, endRadius: 560, options: [])
 
+        for (index, shades) in colors.ridges.enumerated() {
+            let path = ridge(index), top = path.boundingBoxOfPath.minY
             context.saveGState()
-            context.addPath(crest)
-            context.setLineWidth(1.6 - CGFloat(index) * 0.35)
-            context.replacePathWithStrokedPath()
+            context.addPath(path)
             context.clip()
-            let (light, strength) = colors.crest
-            fill([(0.25, color(light, 0)), (0.64, color(light, strength)), (1, color(light, 0))],
-                 from: .zero, to: CGPoint(x: canvas.width, y: 0), in: context)
+            fill([(0, color(shades.0)), (0.55, color(shades.1))], from: CGPoint(x: 0, y: top), to: CGPoint(x: 0, y: canvas.height), in: context)
             context.restoreGState()
         }
+        let shade = CGRect(x: 0, y: view.upperBound - 90, width: canvas.width, height: 90)
+        context.clip(to: shade)
+        fill([(0, color(colors.shade, 0)), (0.5, color(colors.shade, 0.6)), (1, color(colors.shade, 0.7))],
+             from: shade.origin, to: CGPoint(x: 0, y: shade.maxY), in: context)
     }
 
-    /// Two waves on top of each other.
+    /// Two waves on top of each other, and everything below them.
     private static func ridge(_ index: Int) -> CGPath {
-        let row = CGFloat(index), middle = [250, 330, 412, 486][index] as CGFloat
-        let swing = 34 - row * 4, shift = row * 1.9 + 0.6, pace = 0.0036 + row * 0.0005
+        let row = CGFloat(index), middle = 300 + row * 105, swing = 62 - row * 4, shift = row * 1.9 + 0.6, pace = 0.0034 + row * 0.0004
         let path = CGMutablePath()
-        for x in stride(from: CGFloat(0), through: canvas.width, by: 9) {
-            let point = CGPoint(x: x, y: middle + sin(x * pace + shift) * swing + sin(x * pace * 2.3 + shift * 2) * swing * 0.3)
-            if x == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        path.move(to: CGPoint(x: 0, y: canvas.height))
+        for x in stride(from: CGFloat(0), through: canvas.width, by: 10) {
+            let long = sin(x * pace + shift) * swing, short = sin(x * pace * 2.3 + shift * 2) * swing * 0.35
+            path.addLine(to: CGPoint(x: x, y: middle + long + short))
         }
+        path.addLine(to: CGPoint(x: canvas.width, y: canvas.height))
+        path.closeSubpath()
         return path
     }
 
@@ -115,41 +132,64 @@ private enum Dunes {
     }
 }
 
-/// Holds the light back: almost all of it while reading what was copied, some of it on the focus page, and none while focusing.
-private struct Dusk: View {
-    @ObservedObject var drawer: DrawerState
-    @ObservedObject var focus: FocusModel
-    let isAnnotating: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var depth: Double {
-        if isAnnotating || drawer.page == .clipboard { return 0.82 }
-        return focus.isWorking ? 0 : 0.4
-    }
+/// A sheet of frosted glass over the dunes. It is put together here instead of with a system material,
+/// which would show whatever is behind the window.
+struct Glass: View {
+    let radius: CGFloat
+    @Environment(\.backdrop) private var backdrop
 
     var body: some View {
-        DS.Palette.base.opacity(depth)
-            .animation(DS.Motion.resolve(DS.Motion.light, reduceMotion: reduceMotion), value: depth)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        GeometryReader { geometry in
+            let frame = geometry.frame(in: .named(Backdrop.space))
+            ZStack(alignment: .topLeading) {
+                if let backdrop {
+                    Image(decorative: backdrop.soft, scale: 1).resizable().interpolation(.high)
+                        .frame(width: backdrop.size.width, height: backdrop.size.height)
+                        .offset(x: -frame.minX, y: -frame.minY)
+                }
+                LinearGradient(colors: [DS.Palette.paneTop, DS.Palette.paneBottom], startPoint: UnitPoint(x: 0.35, y: 0), endPoint: UnitPoint(x: 0.65, y: 1))
+                    .frame(width: frame.width, height: frame.height)
+            }
+            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+            .clipShape(shape)
+        }
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [.clear, DS.Palette.paneLight, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(height: 1).padding(.horizontal, radius * 0.6)
+        }
+        // A straight line of light would stick out beside a round shape.
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(DS.Palette.paneRim))
+        .background(shape.fill(DS.Palette.panel).shadow(color: DS.Palette.paneShadow, radius: min(radius, 22), y: radius * 0.55))
+        .accessibilityHidden(true)
+        // Clipping hides the rest of the picture, but it would still take the clicks meant for the panes beside it.
+        .allowsHitTesting(false)
     }
 }
 
 extension View {
-    /// Puts a part of a page on a ground of its own.
+    /// Puts a part of a page on its own sheet of glass.
     func pane() -> some View {
-        let shape = RoundedRectangle(cornerRadius: DS.Radius.pane, style: .continuous)
-        return frame(maxWidth: .infinity, maxHeight: .infinity).clipShape(shape).background { shape.fill(DS.Palette.pane).allowsHitTesting(false) }
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.pane, style: .continuous))
+            .background(Glass(radius: DS.Radius.pane))
     }
 
     /// The dunes, in the shape of the drawer.
-    func drawerSurface(_ backdrop: Backdrop?, drawer: DrawerState, focus: FocusModel, isAnnotating: Bool) -> some View {
-        background {
+    func drawerSurface(_ backdrop: Backdrop?) -> some View {
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: DS.Radius.panel, bottomTrailingRadius: DS.Radius.panel, style: .continuous)
+        return background {
             ZStack {
-                DS.Palette.base
+                DS.Palette.panel
                 if let backdrop { Image(decorative: backdrop.picture, scale: 1).resizable() }
-                Dusk(drawer: drawer, focus: focus, isAnnotating: isAnnotating)
             }
             .accessibilityHidden(true)
         }
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: DS.Radius.panel, bottomTrailingRadius: DS.Radius.panel, style: .continuous))
+        // The upper edge stays out of sight below the menu bar.
+        .overlay { shape.strokeBorder(.white.opacity(0.3)).padding(.top, -2).allowsHitTesting(false) }
+        .clipShape(shape)
+        .coordinateSpace(.named(Backdrop.space))
+        .environment(\.backdrop, backdrop)
     }
 }

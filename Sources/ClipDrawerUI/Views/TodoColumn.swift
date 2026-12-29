@@ -44,7 +44,7 @@ struct TodoColumn: View {
                 ExpandingSearch(prompt: L("搜索待办", "Search to-dos"), text: $query)
             }
             .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
-            HStack(spacing: DS.Space.s) {
+            HStack(spacing: 10) {
                 Image(systemName: "plus").font(.system(size: 13, weight: .medium))
                     .foregroundStyle(DS.Palette.secondaryText).accessibilityHidden(true)
                 TextField(L("记一件事，按回车", "Add a to-do, press Return"), text: $draft)
@@ -54,15 +54,15 @@ struct TodoColumn: View {
                         animate { if model.addTodo(draft) != nil { draft = "" } }
                     }
             }
-            .padding(.horizontal, DS.Space.rowInset).frame(height: 40)
-            .background(DS.Palette.field, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
-            .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.s)
+            .padding(.horizontal, DS.Space.margin).frame(height: 42)
+            .background(DS.Palette.field, in: Capsule())
+            .padding(.horizontal, DS.Space.l).padding(.bottom, DS.Space.xs)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(TodoGroup.allCases, id: \.self) { group($0, now: now) }
                     done(now: now)
                 }
-                .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
+                .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.m)
             }
             .scrollIndicators(.never)
             .fadesOut()
@@ -73,7 +73,7 @@ struct TodoColumn: View {
     }
 
     private func animate(_ action: () -> Void) {
-        withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), action)
+        withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), action)
     }
 
     private func group(_ group: TodoGroup, now: Date) -> some View {
@@ -81,8 +81,8 @@ struct TodoColumn: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text(group.title).font(DS.Typeface.section)
-                    .foregroundStyle(DS.Palette.faintText)
-                if !todos.isEmpty { Text("\(todos.count)").font(DS.Typeface.caption.monospacedDigit()).foregroundStyle(DS.Palette.faintText) }
+                    .foregroundStyle(group == .today ? DS.Palette.text : DS.Palette.secondaryText)
+                if !todos.isEmpty { Text("\(todos.count)").font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText) }
                 Spacer()
             }
             .padding(.horizontal, DS.Space.rowInset)
@@ -123,20 +123,10 @@ struct TodoColumn: View {
                         .menuStyle(.borderlessButton).fixedSize()
                 }
             }
-            .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText)
+            .font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText)
             .padding(.horizontal, DS.Space.rowInset).padding(.top, DS.Space.groupAbove).padding(.bottom, DS.Space.groupBelow)
             if showsDone { ForEach(todos) { TodoRow(model: model, todo: $0, now: now) } }
         }
-    }
-}
-
-/// Beside the to-do being worked on. A view of its own, so only this is drawn again every second.
-private struct TimeLeft: View {
-    @ObservedObject var focus: FocusModel
-
-    var body: some View {
-        RollingTime(seconds: focus.secondsLeft).font(DS.Typeface.entryStrong.monospacedDigit()).foregroundStyle(DS.Palette.ringText)
-            .accessibilityLabel(L("专注中", "Focusing"))
     }
 }
 
@@ -155,7 +145,7 @@ private struct TodoRow: View {
     private var isDone: Bool { todo.doneAt != nil }
 
     private func animate(_ action: () -> Void) {
-        withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), action)
+        withAnimation(DS.Motion.resolve(DS.Motion.land, reduceMotion: reduceMotion), action)
     }
 
     private func pickDate() {
@@ -165,7 +155,7 @@ private struct TodoRow: View {
 
     var body: some View {
         HoverRow(minHeight: DS.Size.todoRow) { hovering in
-            HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 CheckCircle(isDone: isDone, label: isDone ? L("恢复", "Restore") : L("完成", "Complete")) { animate { model.setDone(todo, !isDone) } }
                 VStack(alignment: .leading, spacing: DS.Space.line) {
                     if editing {
@@ -178,19 +168,15 @@ private struct TodoRow: View {
                         title(hovering: hovering)
                     }
                     Text(details)
-                        .font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText).lineLimit(1)
+                        .font(DS.Typeface.timestamp).foregroundStyle(DS.Palette.faintText).lineLimit(1)
                         .padding(.trailing, hovering && !editing ? actionsWidth : 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture { if !isDone { editing = true } }
                 if isFocused, !isDone {
-                    Group {
-                        if isWorking { TimeLeft(focus: model.focus) } else {
-                            Text(L("已选", "Chosen")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
-                        }
-                    }
-                    .fixedSize().opacity(hovering && !editing ? 0 : 1)
+                    Text(isWorking ? L("专注中", "Focusing") : L("已选", "Chosen")).font(DS.Typeface.caption)
+                        .fixedSize().opacity(hovering && !editing ? 0 : 1)
                 }
                 if let due = todo.due, !isDone {
                     Text(dueLabel(due)).font(DS.Typeface.caption).foregroundStyle(dueColor(due)).opacity(hovering && !editing ? 0 : 1)
@@ -198,9 +184,9 @@ private struct TodoRow: View {
             }
             .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
             .frame(maxWidth: .infinity, minHeight: DS.Size.todoRow)
-            .background(!isFocused || isDone ? .clear : isWorking ? DS.Palette.ringWash : DS.Palette.hover, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
+            .background(isFocused && !isDone ? DS.Palette.chip : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
             .overlay(alignment: .trailing) {
-                if hovering && !editing { actions.padding(.trailing, DS.Space.xs) }
+                if hovering && !editing { actions.padding(.trailing, 3) }
             }
         }
         .popover(isPresented: $pickingDate) {
@@ -264,10 +250,10 @@ private struct TodoRow: View {
     }
 
     /// What `actions` covers: buttons 24 points wide and 1 apart, with a small gap before them.
-    private var actionsWidth: CGFloat { (isDone ? 1 : CGFloat(TodoGroup.allCases.count) + 2) * 25 + DS.Space.xs }
+    private var actionsWidth: CGFloat { (isDone ? 1 : CGFloat(TodoGroup.allCases.count) + 2) * 25 + 3 }
 
     private var actions: some View {
-        ActionCluster(ground: .none) {
+        ActionCluster {
             if !isDone {
                 IconButton("play.fill", help: focusLabel, size: 24) { focus() }
                 ForEach(TodoGroup.allCases.filter { $0 != todo.group }, id: \.self) { group in

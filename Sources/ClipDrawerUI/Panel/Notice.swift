@@ -103,10 +103,10 @@ struct NoticeView: View {
     let close: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: DS.Radius.pane, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         HStack(spacing: DS.Space.m) {
             Image(systemName: content.symbol).font(.system(size: 20)).foregroundStyle(DS.Palette.ring).frame(width: 28)
-            VStack(alignment: .leading, spacing: DS.Space.line) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(content.title).font(DS.Typeface.entryStrong)
                 Text(content.detail).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
             }
@@ -125,7 +125,7 @@ struct NoticeView: View {
         .padding(.leading, DS.Space.l).padding(.trailing, DS.Space.m).padding(.vertical, DS.Space.m)
         .fixedSize()
         .background(DS.Palette.panel, in: shape)
-        .overlay(shape.strokeBorder(DS.Palette.line))
+        .overlay(shape.strokeBorder(DS.Palette.paneRim))
         .environment(\.locale, Language.current.locale)
     }
 }

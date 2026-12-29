@@ -43,77 +43,32 @@ struct PillLabel<Content: View>: View {
     let isSelected: Bool
     @ViewBuilder let content: Content
     @State private var hovering = false
-    @Environment(\.choices) private var choices
 
     var body: some View {
-        HStack(spacing: DS.Space.xs) { content }
+        HStack(spacing: 6) { content }
             .font(DS.Typeface.body)
             .lineLimit(1)
             .foregroundStyle(isSelected || hovering ? DS.Palette.text : DS.Palette.secondaryText)
-            .padding(.horizontal, DS.Space.rowInset).frame(height: 28)
-            .background { if isSelected { marker } else if hovering { Capsule().fill(DS.Palette.hover) } }
+            .padding(.horizontal, 11).frame(height: 28)
+            .background(isSelected ? DS.Palette.chip : hovering ? DS.Palette.hover : .clear, in: Capsule())
             .contentShape(Capsule())
             .onHover { hovering = $0 }
             .animation(DS.Motion.hover, value: hovering).animation(DS.Motion.hover, value: isSelected)
     }
-
-    @ViewBuilder private var marker: some View {
-        let capsule = Capsule().fill(DS.Palette.chip)
-        if let choices { capsule.matchedGeometryEffect(id: "marker", in: choices) } else { capsule }
-    }
 }
-
-private struct ChoicesKey: EnvironmentKey {
-    static let defaultValue: Namespace.ID? = nil
-}
-
-extension EnvironmentValues {
-    /// Shared by choices of which one is marked at a time.
-    var choices: Namespace.ID? {
-        get { self[ChoicesKey.self] }
-        set { self[ChoicesKey.self] = newValue }
-    }
-}
-
-/// Choices side by side. The marker slides from one to the next.
-struct ChoiceRow<Chosen: Equatable, Content: View>: View {
-    let chosen: Chosen
-    @ViewBuilder let content: Content
-    @Namespace private var namespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: DS.Space.xs) { content }
-            .environment(\.choices, namespace)
-            .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: chosen)
-    }
-}
-
-enum ActionGround { case row, picture, none }
 
 /// Groups the actions that appear over a row on hover.
 struct ActionCluster<Content: View>: View {
-    /// What they stand on. In a row the text below runs out softly, so they need no box around them.
-    var ground = ActionGround.row
     @ViewBuilder let content: Content
 
     var body: some View {
-        let actions = HStack(spacing: 1) { content }
-        switch ground {
-        case .row:
-            actions.padding(.leading, DS.Space.pane).background {
-                HStack(spacing: 0) {
-                    LinearGradient(colors: [DS.Palette.hoveredRow.opacity(0), DS.Palette.hoveredRow], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: DS.Space.pane)
-                    DS.Palette.hoveredRow
-                }
-                .allowsHitTesting(false)
-            }
-        case .picture:
-            actions.padding(2).background(DS.Palette.popover, in: RoundedRectangle(cornerRadius: DS.Radius.control + 2, style: .continuous))
-        case .none:
-            actions
-        }
+        HStack(spacing: 1) { content }
+            .padding(2)
+            .background(
+                DS.Palette.popover,
+                in: RoundedRectangle(cornerRadius: DS.Radius.control + 2, style: .continuous)
+            )
+            .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
     }
 }
 
@@ -146,7 +101,7 @@ struct SearchField: View {
                 .accessibilityLabel(close == nil ? L("清除搜索", "Clear search") : L("结束搜索", "End search"))
             }
         }
-        .padding(.leading, DS.Space.m).padding(.trailing, DS.Space.s)
+        .padding(.horizontal, 10)
         .frame(height: 28)
         .background(DS.Palette.field, in: Capsule())
     }

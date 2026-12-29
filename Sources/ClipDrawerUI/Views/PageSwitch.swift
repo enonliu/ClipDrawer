@@ -19,16 +19,16 @@ struct PageSwitch: View {
             .opacity(isOpen ? 1 : 0)
             .scaleEffect(x: isOpen || reduceMotion ? 1 : 0.55, y: isOpen || reduceMotion ? 1 : 0.8)
             .overlay { dots.opacity(isOpen ? 0 : 1).scaleEffect(isOpen && !reduceMotion ? 1.8 : 1).allowsHitTesting(false) }
-            .frame(width: DS.Size.tabs.width + 2 * DS.Space.m, height: DS.Size.tabStrip - 6)
+            .frame(width: DS.Size.tabs.width + 2 * DS.Space.m, height: DS.Size.tabStrip)
             .contentShape(Rectangle())
             .onHover { hasPointer = $0 }
-            .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: isOpen)
+            .animation(DS.Motion.resolve(DS.Motion.slide, reduceMotion: reduceMotion), value: isOpen)
     }
 
     private var dots: some View {
-        HStack(spacing: DS.Space.s) {
+        HStack(spacing: 9) {
             ForEach(DrawerPage.allCases, id: \.self) { page in
-                Circle().fill(DS.Palette.onDunes.opacity(drawer.page == page ? 1 : 0.35)).frame(width: 6, height: 6)
+                Circle().fill(.white.opacity(drawer.page == page ? 0.95 : 0.35)).frame(width: 6, height: 6)
             }
         }
         .animation(DS.Motion.hover, value: drawer.page)
@@ -47,21 +47,21 @@ struct PageSwitch: View {
             }
         }
         .background(alignment: .leading) {
-            Capsule().fill(DS.Palette.onDunes.opacity(0.13))
+            Capsule().fill(.white.opacity(0.12))
                 .frame(width: tabWidth).offset(x: drawer.page == .clipboard ? 0 : tabWidth)
-                .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: drawer.page)
+                .animation(DS.Motion.resolve(DS.Motion.slide, reduceMotion: reduceMotion), value: drawer.page)
         }
     }
 
     private func tab(_ page: DrawerPage, _ symbol: String, _ title: String, @ViewBuilder detail: () -> some View) -> some View {
         Button { drawer.page = page } label: {
-            HStack(spacing: DS.Space.s) {
-                Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 12, weight: .medium))
                 Text(title)
                 detail().monospacedDigit()
             }
             .font(.system(size: 13, weight: .medium)).lineLimit(1)
-            .foregroundStyle(DS.Palette.onDunes.opacity(drawer.page == page ? 1 : 0.8))
+            .foregroundStyle(drawer.page == page ? .white : DS.Palette.onDunes)
             .frame(width: tabWidth, height: DS.Size.tabs.height)
             .contentShape(Rectangle())
         }
