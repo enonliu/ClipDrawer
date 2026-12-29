@@ -2,7 +2,7 @@ import ClipDrawerCore
 import SwiftUI
 
 enum DraftText {
-    static func count(_ pictures: Int) -> String { L("\(pictures) 张图片", pictures == 1 ? "1 picture" : "\(pictures) pictures") }
+    static func count(_ pictures: Int) -> String { pictures == 1 ? L("1 张图片", "1 picture") : L("\(pictures) 张图片", "\(pictures) pictures") }
 }
 
 /// Says that a canvas was deleted, for as long as that can be taken back.
