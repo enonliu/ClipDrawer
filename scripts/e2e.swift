@@ -132,7 +132,7 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 let isEnglish = ProcessInfo.processInfo.environment["LANGUAGE"] == "en"
 let englishNames = [
     "剪贴板": "Clipboard", "为它专注": "Focus on This", "暂停": "Pause", "继续": "Resume",
-    "记一件事，按回车": "Add a to-do, press Return", "等待": "Waiting", "今天": "Today", "删除": "Delete",
+    "记到今天，按回车": "Add to Today, press Return", "记到收集箱，按回车": "Add to Inbox, press Return", "等待": "Waiting", "今天": "Today", "删除": "Delete",
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
     "文字": "Text", "完成": "Done", "打勾清单": "Checklist", "置顶": "Pin to Top", "取消置顶": "Unpin",
@@ -140,11 +140,12 @@ let englishNames = [
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
 
-func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGRect? {
+/// `isStart` also takes longer texts, such as the lamp of a group, which tells how many to-dos it has.
+func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0, isStart: Bool = false) -> CGRect? {
     let text = named(text)
     let element = element ?? AXUIElementCreateApplication(pid)
     for name in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute] {
-        if let value = attribute(element, name) as? String, value == text,
+        if let value = attribute(element, name) as? String, isStart ? value.hasPrefix(text) : value == text,
            let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute) {
             var origin = CGPoint.zero, extent = CGSize.zero
             AXValueGetValue(position as! AXValue, .cgPoint, &origin)
@@ -156,7 +157,7 @@ func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGR
     let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
     // Not lazy.compactMap: it looks twice, and crashes when the element is gone the second time.
     for child in children {
-        if let frame = find(text, in: child, depth: depth + 1) { return frame }
+        if let frame = find(text, in: child, depth: depth + 1, isStart: isStart) { return frame }
     }
     return nil
 }
@@ -169,6 +170,17 @@ func center(_ text: String) -> CGPoint? {
 }
 
 func clickOn(_ text: String) { if let point = center(text) { click(point); pause(0.4) } }
+
+/// Where the lamp of a group is.
+func lamp(_ group: String) -> CGPoint? {
+    var frame: CGRect?
+    wait(3) { frame = find(named(group) + (isEnglish ? ", " : "，"), isStart: true); return frame != nil }
+    if frame == nil { print("      no lamp: \(group)") }
+    return frame.map { CGPoint(x: $0.midX, y: $0.midY) }
+}
+
+/// Lights the lamp of a group, or puts it out.
+func switchLamp(_ group: String) { if let point = lamp(group) { click(point); pause(0.8) } }
 
 func json(_ path: String) -> [[String: Any]] {
     let url = support.appendingPathComponent(path)
@@ -411,7 +423,7 @@ if let point = start("https://example.com/a") {
 
 clickOn("Focus")
 for title in ["todo 1", "买牛奶", "todo 3"] {
-    clickOn("记一件事，按回车")
+    clickOn("记到今天，按回车")
     type(title)
     key(enter)
     pause(0.5)
@@ -421,13 +433,15 @@ shoot("todos")
 if let from = start("todo 1"), let to = start("买牛奶") {
     drag(from, to)
     check("dragging a to-do down one place", todoTitles() == ["买牛奶", "todo 1", "todo 3"], "\(todoTitles())")
-    if let from = start("todo 3"), let to = start("等待") {
+    if let from = start("todo 3"), let to = lamp("等待") {
         drag(from, to)
         let group = json("Data/Todos").first { $0["title"] as? String == "todo 3" }?["group"] as? String
         check("dragging a to-do to another group", group == "waiting", group ?? "")
     }
     shoot("dragged")
 }
+// Only the to-dos of the lamp that is lit are listed.
+switchLamp("等待")
 if let row = start("todo 3") {
     for (type, count) in [(CGEventType.leftMouseDown, 1), (.leftMouseUp, 1), (.leftMouseDown, 2), (.leftMouseUp, 2)] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: row, mouseButton: .left)
@@ -462,6 +476,7 @@ check("the offer goes away by itself", find("撤销") != nil && wait(7) { find("
 
 // MARK: Focus timer
 
+switchLamp("今天")
 if let row = start("todo 1") {
     move(row)
     pause(0.3)
@@ -534,7 +549,7 @@ shoot("pinned")
 
 // MARK: Text that has to stay as typed
 
-for (field, saved) in [("新建笔记", "Notes"), ("记一件事，按回车", "Todos")] {
+for (field, saved) in [("新建笔记", "Notes"), ("记到今天，按回车", "Todos")] {
     if saved == "Todos" { clickOn("Focus") }
     clickOn(field)
     let line = "claude --permission-mode \"a\" 'b' ... teh "
@@ -675,8 +690,10 @@ for round in 1...8 {
     check("launch \(round) shows the drawer", brightest > 0.5, "\(brightest) row \(String(describing: row))")
     // SwiftUI animations have to run too: the group below moves down when a to-do is added.
     clickOn("Focus")
+    // With no lamp lit, all groups are listed.
+    switchLamp("今天")
     let before = find("今天")?.minY ?? 0
-    clickOn("记一件事，按回车")
+    clickOn("记到收集箱，按回车")
     type("round \(round)")
     key(enter)
     pause(0.8)
