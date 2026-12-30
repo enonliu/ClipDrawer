@@ -110,7 +110,7 @@ extension FocusingTextView {
     }
 
     /// Replaces text as one step that can be undone.
-    private func replace(_ range: NSRange, with content: NSAttributedString) -> Bool {
+    func replace(_ range: NSRange, with content: NSAttributedString) -> Bool {
         breakUndoCoalescing()
         guard let textStorage, shouldChangeText(in: range, replacementString: content.string) else { return false }
         textStorage.replaceCharacters(in: range, with: content)

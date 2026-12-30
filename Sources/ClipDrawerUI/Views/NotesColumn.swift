@@ -211,6 +211,8 @@ private struct NoteTextView: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView, !view.hasMarkedText(), let storage = view.textStorage else { return }
+            // Without any text there is no heading or code to go on with.
+            if storage.length == 0 { view.typingAttributes = parent.session.plainAttributes }
             let stored = NoteText.read(storage).stored()
             shown = stored
             parent.onChange(stored.text, stored.format)

@@ -374,7 +374,11 @@ final class NoteEditingTests: XCTestCase {
         show("1. a\n2. b")
         view.insertNewline(nil)
         type("c")
-        XCTAssertEqual(model.editor?.text, "1. a\n2. b\n3. c")
+        view.insertNewline(nil)
+        type("d")
+        // AppKit ends the last item of a list with a line break of its own.
+        XCTAssertEqual(model.editor?.text.trimmingCharacters(in: .newlines), "1. a\n2. b\n3. c\n4. d")
+        XCTAssertLessThanOrEqual(view.string.components(separatedBy: "\n").count, 5, "and only one")
     }
 
     func testTheMarkdownButtonKeepsWhatHasAFormat() throws {

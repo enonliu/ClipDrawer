@@ -80,9 +80,13 @@ final class FocusingTextView: NSTextView {
         guard NoteText.block(typingAttributes) != .code, let content = formatted(pasteboard) else {
             return super.readSelection(from: pasteboard, type: .string)
         }
-        breakUndoCoalescing()
-        insertText(onLinesOfItsOwn(content), replacementRange: rangeForUserTextChange)
-        breakUndoCoalescing()
+        let range = rangeForUserTextChange
+        guard range.location != NSNotFound else { return false }
+        // Not `insertText`, which changes the fonts of what it is given.
+        let lines = onLinesOfItsOwn(content)
+        guard replace(range, with: lines) else { return false }
+        setSelectedRange(NSRange(location: range.location + lines.length, length: 0))
+        scrollRangeToVisible(selectedRange())
         return true
     }
 
@@ -97,6 +101,14 @@ final class FocusingTextView: NSTextView {
 
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
         super.writablePasteboardTypes + (hasChecklists ? [NoteText.Copied.type] : [])
+    }
+
+    /// All at once: asked for one type after the other, AppKit also writes the text with the tabs around list markers.
+    override func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard isRichText, selectedRange().length > 0 else { return super.writeSelection(to: pasteboard, types: types) }
+        let own: [NSPasteboard.PasteboardType] = [.rtf, .string] + (hasChecklists ? [NoteText.Copied.type] : [])
+        pasteboard.declareTypes(own, owner: nil)
+        return own.map { writeSelection(to: pasteboard, type: $0) }.contains(true)
     }
 
     /// Copied text gets the fonts it is saved with and readable list markers.
