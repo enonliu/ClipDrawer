@@ -24,14 +24,13 @@ public enum Theme: String, CaseIterable, Identifiable {
 }
 
 public enum Column: String, CaseIterable, Identifiable {
-    case history, favorites, todos, notes
+    case history, favorites, notes
     public var id: String { rawValue }
 
     var title: String {
         switch self {
         case .history: return L("剪贴板历史", "Clipboard")
         case .favorites: return L("收藏", "Favorites")
-        case .todos: return L("待办", "To-Dos")
         case .notes: return "Notes"
         }
     }
@@ -41,7 +40,7 @@ public enum Column: String, CaseIterable, Identifiable {
 
 @MainActor
 public final class AppSettings: ObservableObject {
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
 
     @Published public var opensByScrolling: Bool { didSet { defaults.set(opensByScrolling, forKey: "opensByScrolling") } }
     /// Only does something on a Mac with a notch or Dynamic Island.
@@ -67,9 +66,38 @@ public final class AppSettings: ObservableObject {
     @Published public var captureShortcut: Shortcut? {
         didSet { defaults.set(captureShortcut.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: "captureShortcut") }
     }
-    /// Why the shortcut does not work, if it does not.
+    /// Takes a screenshot of the same area as last time. There is none at first.
+    @Published public var repeatShortcut: Shortcut? {
+        didSet { defaults.set(repeatShortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: "repeatShortcut") }
+    }
+    /// Where pictures are saved without asking. nil asks every time.
+    @Published public var saveFolder: String? { didSet { defaults.set(saveFolder, forKey: "saveFolder") } }
+    /// Why the shortcuts do not work, if they do not.
     @Published var captureShortcutProblem: ShortcutProblem?
-    /// The shortcut is off meanwhile, so that pressing the current one can be recorded too.
+    @Published var repeatShortcutProblem: ShortcutProblem?
+    /// The person knows where to find a canvas that was closed.
+    var hidesCanvasNote: Bool {
+        get { defaults.bool(forKey: "hidesCanvasNote") }
+        set { defaults.set(newValue, forKey: "hidesCanvasNote") }
+    }
+    /// Whether a loupe follows the crosshair of a screenshot.
+    var showsLoupe: Bool {
+        get { defaults.bool(forKey: "showsLoupe") }
+        set { defaults.set(newValue, forKey: "showsLoupe") }
+    }
+    /// The area of the last screenshot, and the display it was on.
+    var lastArea: (display: Int, area: CGRect)? {
+        get {
+            guard let numbers = defaults.array(forKey: "lastArea") as? [Double], numbers.count == 5 else { return nil }
+            return (Int(numbers[0]), CGRect(x: numbers[1], y: numbers[2], width: numbers[3], height: numbers[4]))
+        }
+        set {
+            guard let new = newValue else { return defaults.removeObject(forKey: "lastArea") }
+            let numbers: [CGFloat] = [CGFloat(new.display), new.area.minX, new.area.minY, new.area.width, new.area.height]
+            defaults.set(numbers.map { Double($0) }, forKey: "lastArea")
+        }
+    }
+    /// The shortcuts are off meanwhile, so that pressing the current one can be recorded too.
     @Published var isRecordingShortcut = false
 
     /// Holds the languages set for this app in System Settings, or else those of the whole Mac.
@@ -90,10 +118,14 @@ public final class AppSettings: ObservableObject {
         languageAtLaunch = Self.preferredLanguage(defaults)
         hiddenColumns = Set(defaults.stringArray(forKey: "hiddenColumns") ?? [])
         columnWeights = defaults.dictionary(forKey: "columnWeights") as? [String: Double] ?? [:]
-        panelHeight = defaults.object(forKey: "panelHeight") as? Double ?? 480
+        panelHeight = defaults.object(forKey: "panelHeight") as? Double ?? 540
         dataFolderPath = defaults.string(forKey: "dataFolderPath")
         captureShortcut = defaults.data(forKey: "captureShortcut").map { try? JSONDecoder().decode(Shortcut.self, from: $0) }
             ?? .capture
+        saveFolder = defaults.string(forKey: "saveFolder")
+        repeatShortcut = defaults.data(forKey: "repeatShortcut").flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
+        // Before to-dos had a page of their own, they could be the only column shown.
+        if visibleColumns.isEmpty { hiddenColumns = [] }
         applyLanguage()
     }
 

@@ -45,10 +45,10 @@ func shoot(_ name: String) {
 
 func post(_ event: CGEvent?) { event?.post(tap: .cghidEventTap) }
 
-func mouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left) {
+func mouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left, _ flags: CGEventFlags = []) {
     let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
     // ⌘ from the last shortcut would stay, and ⌘-click on a menu bar icon only moves the icon.
-    event?.flags = []
+    event?.flags = flags
     post(event)
 }
 
@@ -131,18 +131,21 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 /// LANGUAGE=en uses the English interface. The names below are the Chinese ones, and this gives those on screen.
 let isEnglish = ProcessInfo.processInfo.environment["LANGUAGE"] == "en"
 let englishNames = [
-    "记一件事，按回车": "Add a to-do, press Return", "等待": "Waiting", "今天": "Today", "删除": "Delete",
+    "剪贴板": "Clipboard", "为它专注": "Focus on This", "暂停": "Pause", "继续": "Resume",
+    "记到今天，按回车": "Add to Today, press Return", "记到收集箱，按回车": "Add to Inbox, press Return", "等待": "Waiting", "今天": "Today", "删除": "Delete",
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
-    "文字": "Text", "完成": "Done",
+    "文字": "Text", "完成": "Done", "打勾清单": "Checklist", "置顶": "Pin to Top", "取消置顶": "Unpin",
+    "更多": "More", "序号": "Number", "只看链接": "Show only links", "显示全部": "Show everything", "荧光笔": "Highlighter",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
 
-func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGRect? {
+/// `isStart` also takes longer texts, such as the lamp of a group, which tells how many to-dos it has.
+func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0, isStart: Bool = false) -> CGRect? {
     let text = named(text)
     let element = element ?? AXUIElementCreateApplication(pid)
     for name in [kAXValueAttribute, kAXDescriptionAttribute, kAXTitleAttribute, kAXPlaceholderValueAttribute] {
-        if let value = attribute(element, name) as? String, value == text,
+        if let value = attribute(element, name) as? String, isStart ? value.hasPrefix(text) : value == text,
            let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute) {
             var origin = CGPoint.zero, extent = CGSize.zero
             AXValueGetValue(position as! AXValue, .cgPoint, &origin)
@@ -154,7 +157,7 @@ func find(_ text: String, in element: AXUIElement? = nil, depth: Int = 0) -> CGR
     let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
     // Not lazy.compactMap: it looks twice, and crashes when the element is gone the second time.
     for child in children {
-        if let frame = find(text, in: child, depth: depth + 1) { return frame }
+        if let frame = find(text, in: child, depth: depth + 1, isStart: isStart) { return frame }
     }
     return nil
 }
@@ -167,6 +170,17 @@ func center(_ text: String) -> CGPoint? {
 }
 
 func clickOn(_ text: String) { if let point = center(text) { click(point); pause(0.4) } }
+
+/// Where the lamp of a group is.
+func lamp(_ group: String) -> CGPoint? {
+    var frame: CGRect?
+    wait(3) { frame = find(named(group) + (isEnglish ? ", " : "，"), isStart: true); return frame != nil }
+    if frame == nil { print("      no lamp: \(group)") }
+    return frame.map { CGPoint(x: $0.midX, y: $0.midY) }
+}
+
+/// Lights the lamp of a group, or puts it out.
+func switchLamp(_ group: String) { if let point = lamp(group) { click(point); pause(0.8) } }
 
 func json(_ path: String) -> [[String: Any]] {
     let url = support.appendingPathComponent(path)
@@ -229,8 +243,8 @@ defaults.removePersistentDomain(forName: bundleID)
 // Skips the first-launch question.
 defaults.set(support.appendingPathComponent("Data").path, forKey: "dataFolderPath")
 defaults.set(10, forKey: "historyLimit")
-// The screen on CI is narrow, and the buttons that appear on a to-do would cover all of it.
-defaults.set(["history": 1.2, "favorites": 0.6, "todos": 1.5, "notes": 0.9], forKey: "columnWeights")
+// The screen on CI is narrow.
+defaults.set(["history": 1.2, "favorites": 0.6, "notes": 0.9], forKey: "columnWeights")
 defaults.set([isEnglish ? "en" : "zh-Hans"], forKey: "AppleLanguages")
 defaults.synchronize()
 try? FileManager.default.removeItem(at: support)
@@ -313,6 +327,34 @@ check("⌘V right after a click pastes into the app in use", editor.string == "f
 check("the entry moves to the top and is not recorded twice",
       history() == ["first copy", "third copy", "second copy"], "\(history())")
 
+// MARK: Copying without the format
+
+NSPasteboard.general.clearContents()
+NSPasteboard.general.setString("styled", forType: .string)
+NSPasteboard.general.setData(Data("{\\rtf1\\b styled}".utf8), forType: .rtf)
+wait { history().first == "styled" }
+for (flags, keeps) in [(CGEventFlags.maskAlternate, false), ([], true)] {
+    open()
+    if let point = start("styled") {
+        move(point)
+        mouse(.leftMouseDown, point, .left, flags)
+        pause(0.05)
+        mouse(.leftMouseUp, point, .left, flags)
+        wait { drawer() == nil }
+        pause(0.3)
+        check(keeps ? "a click copies the format too" : "⌥-click copies plain text",
+              NSPasteboard.general.string(forType: .string) == "styled" && (NSPasteboard.general.data(forType: .rtf) != nil) == keeps)
+    }
+}
+open()
+if let point = start("styled") {
+    move(point)
+    pause(0.3)
+    clickOn("删除")
+}
+key(escape)
+wait { drawer() == nil }
+
 // MARK: Closing by a click elsewhere, and the menu bar icon
 
 open()
@@ -352,18 +394,36 @@ if let point = start("second copy") {
     move(point)
     pause(0.4)
     shoot("hover")
-    // The app icon at the left end of the row turns into the star.
-    if let row = find("second copy") { click(CGPoint(x: row.minX - 26, y: row.midY + 8)) }
+    // The star is the last button of the row, a little to the left of the one that clears the history.
+    if let row = find("second copy"), let more = find("更多") { click(CGPoint(x: more.midX - 6, y: row.midY + 8)) }
     pause(0.8)
     check("the star adds a favorite", json("Data/Favorites").compactMap { $0["text"] as? String } == ["second copy"],
           "\(json("Data/Favorites"))")
     check("the drawer stays open after starring", drawer() != nil)
 }
 
+// MARK: Categories
+
+copyText("https://example.com/a")
+wait { history().first == "https://example.com/a" }
+open()
+wait { find("https://example.com/a") != nil }
+clickOn("只看链接")
+check("only links are shown", find("https://example.com/a") != nil && wait(2) { find("first copy") == nil })
+shoot("links")
+clickOn("显示全部")
+check("everything is shown again", wait(2) { find("first copy") != nil })
+if let point = start("https://example.com/a") {
+    move(point)
+    pause(0.3)
+    clickOn("删除")
+}
+
 // MARK: To-dos
 
+clickOn("Focus")
 for title in ["todo 1", "买牛奶", "todo 3"] {
-    clickOn("记一件事，按回车")
+    clickOn("记到今天，按回车")
     type(title)
     key(enter)
     pause(0.5)
@@ -373,13 +433,15 @@ shoot("todos")
 if let from = start("todo 1"), let to = start("买牛奶") {
     drag(from, to)
     check("dragging a to-do down one place", todoTitles() == ["买牛奶", "todo 1", "todo 3"], "\(todoTitles())")
-    if let from = start("todo 3"), let to = start("等待") {
+    if let from = start("todo 3"), let to = lamp("等待") {
         drag(from, to)
         let group = json("Data/Todos").first { $0["title"] as? String == "todo 3" }?["group"] as? String
         check("dragging a to-do to another group", group == "waiting", group ?? "")
     }
     shoot("dragged")
 }
+// Only the to-dos of the lamp that is lit are listed.
+switchLamp("等待")
 if let row = start("todo 3") {
     for (type, count) in [(CGEventType.leftMouseDown, 1), (.leftMouseUp, 1), (.leftMouseDown, 2), (.leftMouseUp, 2)] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: row, mouseButton: .left)
@@ -412,8 +474,28 @@ check("and the offer goes away", wait(1) { find("撤销") == nil })
 delete("todo 3")
 check("the offer goes away by itself", find("撤销") != nil && wait(7) { find("撤销") == nil })
 
+// MARK: Focus timer
+
+switchLamp("今天")
+if let row = start("todo 1") {
+    move(row)
+    pause(0.3)
+    clickOn("为它专注")
+    check("a to-do starts the timer", wait { find("暂停") != nil })
+    pause(1.5)
+    shoot("focus")
+    key(escape)
+    wait { drawer() == nil }
+    shoot("focus-menu-bar")
+    open()
+    check("it goes on while the drawer is closed, which opens on the same page", find("暂停") != nil)
+    clickOn("暂停")
+    check("the timer pauses", wait { find("继续") != nil })
+}
+
 // MARK: Notes
 
+clickOn("剪贴板")
 clickOn("新建笔记")
 pause(0.4)
 type("hello 你好")
@@ -428,9 +510,47 @@ check("undo and typing in a note, saved by itself", notes.count == 1 && (try? St
 shoot("note")
 clickOn("返回列表")
 
+// MARK: A checklist in a pinned note
+
+func noteTexts() -> [String] {
+    ((try? FileManager.default.contentsOfDirectory(at: support.appendingPathComponent("Data/Notes"), includingPropertiesForKeys: nil)) ?? [])
+        .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+}
+clickOn("新建笔记")
+pause(0.4)
+// In a column this narrow the last buttons of the formatting toolbar have to be scrolled to.
+func moveNotesDivider(by distance: CGFloat) {
+    guard let back = find("返回列表") else { return check("the notes column can be found", false) }
+    let divider = CGPoint(x: back.minX - 18, y: 250)
+    drag(divider, CGPoint(x: divider.x + distance, y: divider.y))
+    pause(0.4)
+}
+moveNotesDivider(by: -120)
+clickOn("打勾清单")
+type("milk")
+key(enter)
+type("eggs")
+pause(1)
+check("Return continues a checklist", noteTexts().contains("☐ milk\n☐ eggs"), "\(noteTexts())")
+if let text = find("\t☐\tmilk\n\t☐\teggs") {
+    click(CGPoint(x: text.minX + 28, y: text.minY + 21))
+    pause(1)
+    check("a click on the box ticks it", noteTexts().contains("☑ milk\n☐ eggs"), "\(noteTexts())")
+} else {
+    check("the checklist is on screen", false)
+}
+clickOn("置顶")
+check("a note is pinned", find("取消置顶") != nil)
+shoot("checklist")
+moveNotesDivider(by: 120)
+clickOn("返回列表")
+pause(0.4)
+shoot("pinned")
+
 // MARK: Text that has to stay as typed
 
-for (field, saved) in [("新建笔记", "Notes"), ("记一件事，按回车", "Todos")] {
+for (field, saved) in [("新建笔记", "Notes"), ("记到今天，按回车", "Todos")] {
+    if saved == "Todos" { clickOn("Focus") }
     clickOn(field)
     let line = "claude --permission-mode \"a\" 'b' ... teh "
     type(line)
@@ -452,6 +572,7 @@ for (field, saved) in [("新建笔记", "Notes"), ("记一件事，按回车", "
 
 // MARK: Editing a copied text
 
+clickOn("剪贴板")
 if let point = start("third copy") {
     move(point)
     pause(0.3)
@@ -501,6 +622,10 @@ if let point = start("图片") {
     let canvas = CGPoint(x: screen.midX, y: 31 + 230)
     clickOn("马赛克")
     drag(CGPoint(x: canvas.x - 60, y: canvas.y - 40), CGPoint(x: canvas.x + 60, y: canvas.y + 40))
+    clickOn("序号")
+    for x in [-150.0, -120] { click(CGPoint(x: canvas.x + x, y: canvas.y + 60)); pause(0.2) }
+    clickOn("荧光笔")
+    drag(CGPoint(x: canvas.x + 80, y: canvas.y - 60), CGPoint(x: canvas.x + 150, y: canvas.y - 60))
     clickOn("文字")
     click(CGPoint(x: canvas.x - 120, y: canvas.y - 80))
     pause(0.5)
@@ -542,18 +667,33 @@ for round in 1...8 {
     NSRunningApplication(processIdentifier: pid)?.terminate()
     let old = pid
     wait { kill(old, 0) != 0 }
+    // Otherwise the to-dos of earlier rounds push the next group out of sight.
+    let todos = support.appendingPathComponent("Data/Todos")
+    for file in (try? FileManager.default.contentsOfDirectory(at: todos, includingPropertiesForKeys: nil)) ?? []
+    where (try? String(contentsOf: file, encoding: .utf8))?.contains("\"round ") == true { try? FileManager.default.removeItem(at: file) }
     launch()
     pause(Double(round) * 0.3)
     open()
     let row = find("bulk 11")
     shoot("launch-\(round)")
     let image = (try? Data(contentsOf: shots.appendingPathComponent("e2e-launch-\(round).png"))).flatMap(NSBitmapImageRep.init(data:))
-    let color = image?.colorAt(x: image!.pixelsWide / 50, y: image!.pixelsHigh / 2)
-    // The desktop on CI is black, the dark drawer is a visible gray.
-    check("launch \(round) shows the drawer", (color?.greenComponent ?? 0) > 0.05, "\(String(describing: color)) row \(String(describing: row))")
+    // The desktop on CI is black and the dark drawer nearly so, but the text of a row is bright.
+    var brightest = 0.0
+    if let image, let row {
+        let scale = CGFloat(image.pixelsWide) / screen.width
+        for x in stride(from: row.minX * scale, to: row.maxX * scale, by: 1) {
+            for y in stride(from: row.minY * scale, to: row.maxY * scale, by: 1) {
+                brightest = max(brightest, image.colorAt(x: Int(x), y: Int(y))?.greenComponent ?? 0)
+            }
+        }
+    }
+    check("launch \(round) shows the drawer", brightest > 0.5, "\(brightest) row \(String(describing: row))")
     // SwiftUI animations have to run too: the group below moves down when a to-do is added.
+    clickOn("Focus")
+    // With no lamp lit, all groups are listed.
+    switchLamp("今天")
     let before = find("今天")?.minY ?? 0
-    clickOn("记一件事，按回车")
+    clickOn("记到收集箱，按回车")
     type("round \(round)")
     key(enter)
     pause(0.8)

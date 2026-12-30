@@ -155,14 +155,16 @@ public class RichTextSession: ObservableObject {
     let undoManager = UndoManager()
     /// Of text without any format.
     let plainAttributes: [NSAttributedString.Key: Any]
+    var hasChecklists: Bool { view.hasChecklists }
 
-    init(paragraph: NSParagraphStyle? = nil) {
+    init(paragraph: NSParagraphStyle? = nil, hasChecklists: Bool = false) {
         var attributes: [NSAttributedString.Key: Any] = [.font: RichText.bodyFont]
         attributes[.paragraphStyle] = paragraph
         plainAttributes = attributes
         scroll = FocusingTextView.inScrollView()
         view = scroll.documentView as! FocusingTextView
         view.isRichText = true
+        view.hasChecklists = hasChecklists
         view.importsGraphics = false
         view.allowsUndo = true
         // Shows colors chosen for a white page legibly in the dark theme, without changing them.
@@ -194,7 +196,12 @@ public class RichTextSession: ObservableObject {
 
     func isOn(_ key: NSAttributedString.Key) -> Bool { (attributes[key] as? Int ?? 0) != 0 }
 
-    var isList: Bool { !((attributes[.paragraphStyle] as? NSParagraphStyle)?.textLists ?? []).isEmpty }
+    var isList: Bool { !((attributes[.paragraphStyle] as? NSParagraphStyle)?.textLists ?? []).isEmpty && !isChecklist }
+
+    var isChecklist: Bool {
+        guard hasChecklists, let storage = view.textStorage else { return false }
+        return Checklist.line(at: view.selectedRange().location, in: storage) != nil
+    }
 
     var link: String { (attributes[.link] as? URL)?.absoluteString ?? attributes[.link] as? String ?? "" }
 
@@ -270,19 +277,21 @@ public class RichTextSession: ObservableObject {
             update(&changed)
             storage.setAttributes(changed, range: run)
         }
+        if hasChecklists { Checklist.style(storage, in: range) }
         storage.endEditing()
         view.didChangeText()
         selectionChanges += 1
     }
 
-    func toggleList() {
+    /// With `boxes` the lines get boxes to tick instead of bullets.
+    func toggleList(boxes: Bool = false) {
         guard let storage = view.textStorage else { return }
         let text = storage.string as NSString
         let selected = view.selectedRange()
         let range = text.paragraphRange(for: selected)
-        let remove = isList
+        let remove = boxes ? isChecklist : isList
         let result = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
-        let list = NSTextList(markerFormat: .disc, options: 0)
+        let list = boxes ? Checklist.list(done: false) : NSTextList(markerFormat: .disc, options: 0)
         let base = plainAttributes[.paragraphStyle] as? NSParagraphStyle ?? NSParagraphStyle()
         let style = remove ? base : RichText.listStyle([list], base)
 
@@ -298,14 +307,18 @@ public class RichTextSession: ObservableObject {
             let current = result.string as NSString
             let paragraph = current.paragraphRange(for: NSRange(location: start, length: 0))
             let marker = current.range(of: "^\\t[^\\t\\n]{1,4}\\t", options: .regularExpression, range: paragraph)
+            if hasChecklists, let line = Checklist.line(at: start, in: result), line.isDone {
+                result.removeAttribute(.strikethroughStyle, range: line.content)
+            }
             if marker.location != NSNotFound { result.deleteCharacters(in: marker) }
             if !remove {
                 var attributes = start < result.length ? result.attributes(at: start, effectiveRange: nil) : view.typingAttributes
                 attributes[.link] = nil
-                result.insert(NSAttributedString(string: RichText.bullet, attributes: attributes), at: start)
+                result.insert(NSAttributedString(string: boxes ? Checklist.marker(done: false) : RichText.bullet, attributes: attributes), at: start)
             }
         }
         result.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: result.length))
+        if boxes && !remove { Checklist.style(result, in: NSRange(location: 0, length: result.length)) }
         guard view.shouldChangeText(in: range, replacementString: result.string) else { return }
         storage.replaceCharacters(in: range, with: result)
         view.didChangeText()

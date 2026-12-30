@@ -10,6 +10,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var drawer: DrawerController!
     private var capture: CaptureController!
     private var statusItem: NSStatusItem?
+    /// Follows the icon being dragged out of the menu bar.
+    private var iconVisibility: AnyCancellable?
+    private let notice = Notice()
     private var settingsWindow: NSWindow?
     private var subscriptions: Set<AnyCancellable> = []
     private let updater: Updater?
@@ -37,6 +40,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         capture.start()
         let settings = model.settings
         settings.$showsMenuBarIcon.sink { [weak self] in self?.showStatusItem($0) }.store(in: &subscriptions)
+        // While the timer runs, the menu bar shows the time left. The published values arrive before they are set.
+        model.focus.$timer.combineLatest(model.focus.$secondsLeft)
+            .sink { [weak self] timer, seconds in self?.showTime(timer.isRunning ? seconds : nil) }.store(in: &subscriptions)
+        model.focus.phaseEnded = { [weak self] in self?.remind($0) }
+        // What it offers has been done in another way.
+        model.focus.$timer.removeDuplicates { $0.phase == $1.phase && $0.isRunning == $1.isRunning }
+            .sink { [weak self] _ in self?.notice.hide() }.store(in: &subscriptions)
         settings.$theme.sink { NSApp.appearance = $0.appearance }.store(in: &subscriptions)
 
         // Sent before the setting changes.
@@ -55,14 +65,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     /// Opening the app again is the way in when the menu bar icon is hidden.
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // With a canvas there is an icon in the Dock, which leads to it.
+        if capture?.openedBoard != nil { capture.openCanvas(); return false }
         showSettings()
         return false
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        capture?.keepsCanvas() == false ? .terminateCancel : .terminateNow
     }
 
     public func applicationWillTerminate(_ notification: Notification) { model?.drawerWillClose() }
 
     private func showStatusItem(_ visible: Bool) {
         if !visible {
+            iconVisibility = nil
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
             statusItem = nil
         } else if statusItem == nil {
@@ -70,13 +87,48 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             item.button?.image = MenuBarIcon.make()
             item.button?.target = self
             item.button?.action = #selector(statusItemClicked)
-            item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+            // Not when the right button goes down: the menu takes the event of it coming up, and the icon goes on waiting
+            // for that. Until the next click on it, the app then handles only the mouse, and no shortcut.
+            item.button?.sendAction(on: [.leftMouseDown, .rightMouseUp])
             statusItem = item
+            // With ⌘ held, macOS lets people drag it out, and remembers that. The setting follows, and is what counts.
+            // macOS tells no app when it is switched off under System Settings > Menu Bar.
+            item.behavior = .removalAllowed
+            item.isVisible = true
+            iconVisibility = item.publisher(for: \.isVisible).dropFirst().receive(on: DispatchQueue.main)
+                .sink { [weak self] in if !$0 { self?.iconWasRemoved() } }
+            let focus = model.focus
+            showTime(focus.timer.isRunning ? focus.secondsLeft : nil)
         }
     }
 
+    private func iconWasRemoved() {
+        guard statusItem != nil else { return }
+        model.settings.showsMenuBarIcon = false
+        notice.show(.iconRemoved)
+    }
+
+    /// Says that a phase is over, by sound and on screen, as either can be missed.
+    private func remind(_ ended: FocusTimer.Phase) {
+        NSSound(named: "Glass")?.play()
+        // The timer itself is in view.
+        if drawer.state.isOpen, drawer.state.page == .focus { return }
+        let todo = model.todos.first { $0.id == model.focus.todo && $0.doneAt == nil }
+        notice.show(.ended(ended, focus: model.focus, todo: todo?.title))
+    }
+
+    private func showTime(_ seconds: Int?) {
+        guard let statusItem, let button = statusItem.button else { return }
+        let title = seconds.map { FocusModel.clock($0) } ?? ""
+        guard button.title != title else { return }
+        button.font = .monospacedDigitSystemFont(ofSize: 0, weight: .regular)
+        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        button.title = title
+        statusItem.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+    }
+
     @objc private func statusItemClicked() {
-        guard NSApp.currentEvent?.type == .rightMouseDown else { drawer.toggle(); return }
+        guard NSApp.currentEvent?.type == .rightMouseUp else { drawer.toggle(); return }
         drawer.close()
         let menu = NSMenu()
         menu.addItem(withTitle: L("打开面板", "Open Drawer"), action: #selector(openDrawer), keyEquivalent: "").target = self
@@ -85,6 +137,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         if let shortcut = model.settings.captureShortcut, shortcut.key.count == 1 {
             shot.keyEquivalent = shortcut.key.lowercased()
             shot.keyEquivalentModifierMask = shortcut.flags
+        }
+        menu.addItem(withTitle: L("3 秒后截图", "Take Screenshot in 3 Seconds"), action: #selector(takeScreenshotLater), keyEquivalent: "").target = self
+        menu.addItem(withTitle: capture.openedBoard == nil ? L("拼图", "Canvas") : L("回到拼图", "Back to the Canvas"), action: #selector(openCanvas), keyEquivalent: "").target = self
+        if capture.canReopen {
+            menu.addItem(withTitle: L("继续修改上一张截图", "Edit the Last Screenshot"), action: #selector(reopenScreenshot), keyEquivalent: "").target = self
         }
         menu.addItem(withTitle: L("设置…", "Settings…"), action: #selector(showSettings), keyEquivalent: "").target = self
         if updater != nil {
@@ -98,6 +155,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     @objc private func takeScreenshot() { capture.begin() }
+
+    @objc private func takeScreenshotLater() { capture.beginLater() }
+
+    @objc private func openCanvas() { capture.openCanvas() }
+
+    @objc private func reopenScreenshot() { capture.reopen() }
 
     @objc private func checkForUpdates() { updater?.check() }
 

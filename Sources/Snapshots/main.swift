@@ -5,8 +5,8 @@ import ClipDrawerUI
 import SwiftUI
 
 @MainActor
-func samplePNG(_ color: NSColor, _ label: String) -> Data {
-    let image = NSImage(size: NSSize(width: 320, height: 200), flipped: false) { rect in
+func samplePNG(_ color: NSColor, _ label: String, size: NSSize = NSSize(width: 320, height: 200)) -> Data {
+    let image = NSImage(size: size, flipped: false) { rect in
         NSGradient(starting: color, ending: .white)!.draw(in: rect, angle: 60)
         label.draw(at: NSPoint(x: 24, y: 80), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 34)])
         return true
@@ -91,8 +91,8 @@ func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = fals
         capture.waitUntilExit()
         return
     }
-    if onScreen {
-        // The text view adapts copied colors to the dark theme itself, so look at the real result.
+    if onScreen || NSScreen.main?.backingScaleFactor == 2 {
+        // The real result, with masks and the colors that the text view adapts to the dark theme itself.
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         capture.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", url.path]
@@ -139,12 +139,16 @@ func renderAll(in language: Language, to output: URL) throws {
     add(ClipPayload(text: "https://example.com/docs/getting-started"), from: "com.apple.Safari", "Safari", star: true)
     add(ClipPayload(png: samplePNG(.systemTeal, "Logo"), width: 320, height: 200), from: "com.apple.Preview", L("预览", "Preview"), star: true)
     add(ClipPayload(png: samplePNG(.systemOrange, L("二维码", "QR code")), width: 320, height: 200), from: "com.apple.Preview", L("预览", "Preview"), star: true)
+    add(ClipPayload(text: "#F6BC45"), from: "com.apple.TextEdit", L("文本编辑", "TextEdit"))
     add(ClipPayload(text: "swift build -c release --arch arm64"), from: "com.apple.Terminal", L("终端", "Terminal"))
     add(ClipPayload(paths: ["/Applications/Safari.app", "/Applications/Mail.app"]), from: "com.apple.finder", L("访达", "Finder"))
     add(ClipPayload(png: samplePNG(.systemPurple, L("截图", "Screenshot")), width: 320, height: 200), from: "com.apple.Safari", "Safari")
     add(ClipPayload(text: L("会议改到周三下午三点，地点不变。\n请提前十分钟到场。", "The meeting is now on Wednesday at 3 pm, same place.\nPlease come ten minutes early.")), from: "com.apple.Notes", L("备忘录", "Notes"))
     if let reply = model.favorites.first(where: { $0.text?.hasPrefix(L("您好", "Hello")) == true }) { model.rename(reply, to: L("常用回复", "Usual reply")) }
     if let logo = model.favorites.first(where: { $0.kind == .image }) { model.rename(logo, to: L("店铺图", "Shop image")) }
+    for (name, places) in [(L("客服回复", "Support"), [3]), (L("开发资料", "Development"), [2]), (L("网店素材", "Shop"), [0, 1]), (L("常用", "Often used"), [3, 0])] {
+        for place in places where model.favorites.indices.contains(place) { model.addTag(name, to: model.favorites[place]) }
+    }
 
     model.addTodo(L("看一下新的显示器", "Look at the new monitor"))
     model.addTodo(L("回复客户邮件", "Answer the client’s email"), to: .today)
@@ -165,35 +169,90 @@ func renderAll(in language: Language, to output: URL) throws {
         model.editNote(text)
         model.closeNote()
     }
+    if let list = model.notes.last { model.togglePin(list.filename) }
     if let step = model.undoable { model.dismissUndo(step.id) }
 
     let drawer = DrawerState(open: true)
     for theme in [Theme.dark, .light] {
         settings.theme = theme
         let root = RootView(model: model, settings: settings, drawer: drawer)
-        try render(root, size: NSSize(width: 1512, height: 480), theme: theme,
+        try render(root, size: NSSize(width: 1512, height: 540), theme: theme,
                    to: output.appendingPathComponent("drawer-\(theme.rawValue).png"))
     }
     let root = RootView(model: model, settings: settings, drawer: drawer)
-    try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark,
+    let focusRoot = RootView(model: model, settings: settings, drawer: DrawerState(open: true, page: .focus))
+    if let report = model.todos.first(where: { $0.title == L("回复客户邮件", "Answer the client’s email") }) {
+        // Hardly to be heard by whoever sits there.
+        model.focus.setVolume(0.05)
+        model.focus.choose(.scene(.cozy))
+        model.focus.start(for: report.id)
+        for (name, theme, width, height) in [("dark", Theme.dark, 1512.0, 540.0), ("light", .light, 1512, 540),
+                                             ("narrow", .dark, 1024, 540), ("small", .dark, 1100, 260)] {
+            settings.theme = theme
+            try render(focusRoot, size: NSSize(width: width, height: height), theme: theme,
+                       to: output.appendingPathComponent("focus-\(name).png"))
+        }
+        for theme in [Theme.dark, .light] {
+            settings.theme = theme
+            // A saved mix, once as it is and once changed.
+            if theme == .dark {
+                model.focus.set(.crickets, to: 0.4)
+                model.focus.saveMix(as: L("自定义 1", "Mix 1"))
+            } else {
+                model.focus.set(.rain, to: 0.7)
+            }
+            try render(focusRoot, size: NSSize(width: 1512, height: 540), theme: theme,
+                       to: output.appendingPathComponent("focus-mix-\(theme.rawValue).png"))
+            try render(NoticePreview.view(focus: model.focus), size: NSSize(width: 560, height: 90), theme: theme,
+                       to: output.appendingPathComponent("notice-\(theme.rawValue).png"))
+        }
+        // Heard during the round, all groups at once, and paused.
+        let all = DrawerState(open: true, page: .focus)
+        all.todoGroup = nil
+        let allRoot = RootView(model: model, settings: settings, drawer: all)
+        model.focus.play()
+        for theme in [Theme.dark, .light] {
+            settings.theme = theme
+            try render(allRoot, size: NSSize(width: 1512, height: 540), theme: theme, to: output.appendingPathComponent("focus-all-\(theme.rawValue).png"))
+        }
+        settings.theme = .dark
+        model.focus.pause()
+        for group in TodoGroup.allCases {
+            all.todoGroup = group
+            try render(allRoot, size: NSSize(width: 1512, height: 540), theme: .dark, to: output.appendingPathComponent("focus-\(group.rawValue).png"))
+        }
+    }
+    let none = output.appendingPathComponent("no-data")
+    let empty = try AppModel(settings: settings, supportDirectory: none, pasteboard: NSPasteboard(name: .init("clipdrawer.snapshots.empty")))
+    for page in DrawerPage.allCases {
+        try render(RootView(model: empty, settings: settings, drawer: DrawerState(open: true, page: page)), size: NSSize(width: 1512, height: 540), theme: .dark,
+                   to: output.appendingPathComponent("empty-\(page).png"))
+    }
+    try? FileManager.default.removeItem(at: none)
+    try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 540), theme: .dark,
                to: output.appendingPathComponent("hover.png"))
-    for (name, tip) in [("history", L("编辑", "Edit")), ("favorite", L("取消收藏", "Remove from Favorites")), ("todo", L("以后", "Later")), ("notes", L("新建笔记", "New Note"))] {
-        try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 480), theme: .dark, tip: tip,
+    for (name, tip) in [("history", L("编辑", "Edit")), ("favorite", L("取消收藏", "Remove from Favorites")), ("todo", L("移到以后：点一下，或按住拖到上面的灯", "Move to Later: click, or drag it to its lamp above")), ("notes", L("新建笔记", "New Note"))] {
+        try render((name == "todo" ? focusRoot : root).environment(\.showsHover, true), size: NSSize(width: 1512, height: 540), theme: .dark, tip: tip,
                    to: output.appendingPathComponent("tip-\(name).png"))
     }
+    try renderManyFavorites(in: language, settings: settings, to: output)
+    for (name, favorite) in [("tags", model.favorites.last), ("tags-all", nil)] {
+        try render(TagPreview.view(model, favorite: favorite), size: NSSize(width: 250, height: 190), theme: .dark,
+                   to: output.appendingPathComponent("\(name).png"))
+    }
     if let report = model.todos.first(where: { $0.title == L("看一下新的显示器", "Look at the new monitor") }) { model.setDone(report, true) }
-    try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("undo.png"))
+    try render(root, size: NSSize(width: 1512, height: 540), theme: .dark, to: output.appendingPathComponent("undo.png"))
     if let step = model.undoable { model.dismissUndo(step.id) }
     if let item = model.history.first(where: { $0.kind == .text }) {
         model.edit(item)
-        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, onScreen: true,
+        try render(root, size: NSSize(width: 1512, height: 540), theme: .dark, onScreen: true,
                    to: output.appendingPathComponent("text-edit.png"))
         model.finishTextEdit()
     }
     if let item = model.history.first(where: { $0.kind == .image }) {
         model.annotate(item)
         model.annotation?.addSamples()
-        try render(root, size: NSSize(width: 1512, height: 480), theme: .dark, to: output.appendingPathComponent("annotate.png"))
+        try render(root, size: NSSize(width: 1512, height: 540), theme: .dark, to: output.appendingPathComponent("annotate.png"))
         try render(root, size: NSSize(width: 2240, height: 560), theme: .light,
                    to: output.appendingPathComponent("annotate-wide-light.png"))
         model.finishAnnotation()
@@ -214,24 +273,74 @@ func renderAll(in language: Language, to output: URL) throws {
     let (desk, deskWindows) = sampleDesktop(screenSize)
     try render(CapturePreview.view(screen: desk, size: screenSize, windows: deskWindows, pointer: CGPoint(x: 700, y: 400)),
                size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-window.png"))
+    for close in CapturePreview.Close.allCases {
+        try render(CapturePreview.view(screen: desk, size: screenSize, showing: close, at: close == .ruler ? CGPoint(x: 700, y: 400) : CGPoint(x: 482, y: 266),
+                                       selection: CGRect(x: 60, y: 40, width: 1080, height: 520)),
+                   size: screenSize, theme: .light, onScreen: true, to: output.appendingPathComponent("capture-\(close.rawValue).png"))
+    }
+    let pictures: [(png: Data, scale: CGFloat)] = [
+        (NSBitmapImageRep(cgImage: desk).representation(using: .png, properties: [:])!, 2),
+        (samplePNG(.systemOrange, L("第二张", "Second"), size: NSSize(width: 640, height: 400)), 1),
+    ]
+    for draft in [pictures, [pictures[1]], [pictures[0]]] { BoardPreview.keep(draft, in: model) }
+    for (theme, name) in [(Theme.dark, "board"), (.light, "board-light")] {
+        try render(BoardPreview.view(pictures, drawing: theme == .dark, model: model), size: NSSize(width: 1100, height: 740), theme: theme, onScreen: true,
+                   to: output.appendingPathComponent("\(name).png"))
+    }
+    try render(BoardPreview.empty(model), size: NSSize(width: 860, height: 460), theme: .dark, onScreen: true, to: output.appendingPathComponent("board-empty.png"))
+    try render(BoardPreview.deleted(model), size: NSSize(width: 1100, height: 740), theme: .light, onScreen: true, to: output.appendingPathComponent("board-deleted.png"))
     if let note = model.notes.first {
         model.open(note)
-        let text = L("周报要点\n• 完成第一阶段\n• 运行 git status --short\n下周继续", "Weekly report\n• Finish the first stage\n• Run git status --short\nMore next week"), source = text as NSString
+        let text = L("周报要点\n• 完成第一阶段\n• 运行 git status --short\n☑ 整理示例图片\n☐ 约下周的会议", "Weekly report\n• Finish the first stage\n• Run git status --short\n☑ Sort the sample images\n☐ Arrange next week’s meeting"), source = text as NSString
+        let sorted = source.range(of: L("整理示例图片", "Sort the sample images"))
         let stage = source.range(of: L("第一阶段", "first stage"))
         model.editNote(text, format: NoteFormat(
             runs: [.init(start: 0, length: source.range(of: "\n").location, style: .init(marks: .bold)),
-                   .init(start: stage.location, length: stage.length, style: .init(color: .orange))],
-            items: [.init(start: source.range(of: "•").location, levels: ["{disc}"]), .init(start: source.range(of: L("• 运行", "• Run")).location, levels: ["{disc}"])]))
+                   .init(start: stage.location, length: stage.length, style: .init(color: .orange)),
+                   .init(start: sorted.location, length: sorted.length, style: .init(marks: .strikethrough))],
+            items: [.init(start: source.range(of: "•").location, levels: ["{disc}"]), .init(start: source.range(of: L("• 运行", "• Run")).location, levels: ["{disc}"]),
+                    .init(start: source.range(of: "☑").location, levels: ["☑"]), .init(start: source.range(of: "☐").location, levels: ["☐"])]))
     }
-    try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 480),
-               theme: .dark, to: output.appendingPathComponent("drawer-note-open.png"))
+    for (theme, name) in [(Theme.light, "drawer-note-open-light"), (.dark, "drawer-note-open")] {
+        settings.theme = theme
+        try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 540),
+                   theme: theme, to: output.appendingPathComponent("\(name).png"))
+    }
     try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 640), theme: .dark,
                to: output.appendingPathComponent("settings.png"))
+    try render(SettingsView(model: model, updater: SampleUpdater(), height: 1500), size: NSSize(width: 520, height: 1500), theme: .dark,
+               to: output.appendingPathComponent("settings-all.png"))
+}
+
+/// Enough favorites to have to look for one, in a drawer as wide as a large screen and in a narrow one.
+@MainActor
+func renderManyFavorites(in language: Language, settings: AppSettings, to output: URL) throws {
+    let support = FileManager.default.temporaryDirectory.appendingPathComponent("snapshots-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: support) }
+    let model = try AppModel(settings: settings, supportDirectory: support, pasteboard: NSPasteboard(name: .init("clipdrawer.snapshots")))
+    let tags = [L("客服回复", "Support"), L("开发资料", "Development"), L("网店素材", "Shop")]
+    for number in 1...24 {
+        if number % 2 == 0 {
+            let wide = number % 4 == 0
+            model.record(ClipPayload(png: samplePNG([.systemTeal, .systemOrange, .systemPurple][number / 2 % 3], "\(number)",
+                                                   size: wide ? NSSize(width: 640, height: 200) : NSSize(width: 240, height: 320)),
+                                     width: wide ? 640 : 240, height: wide ? 200 : 320))
+        } else {
+            model.record(ClipPayload(text: L("第 \(number) 条：您好，资料已收到，我会在两个工作日内回复，如有急事请直接来电。", "No. \(number): Hello, thank you for the documents. I will reply within two working days.")))
+        }
+        model.toggleFavorite(model.history[0])
+        if number % 5 != 0 { model.addTag(tags[number % 3], to: model.favorites[0]) }
+    }
+    if let step = model.undoable { model.dismissUndo(step.id) }
+    let root = RootView(model: model, settings: settings, drawer: DrawerState(open: true))
+    for (name, width) in [("wide", 2240.0), ("narrow", 1280)] {
+        try render(root, size: NSSize(width: width, height: 540), theme: .dark, to: output.appendingPathComponent("favorites-\(name).png"))
+    }
 }
 
 @MainActor
 final class SampleUpdater: Updater {
-    let version = "0.6.0"
+    let version = "0.7.0"
     var checksAutomatically = true
     func check() {}
 }

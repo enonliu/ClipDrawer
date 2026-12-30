@@ -11,12 +11,15 @@ public struct SettingsView: View {
     @State private var canCapture = ScreenCapture.isAllowed
     @State private var hasNotch = NotchTrigger.isAvailable
     @State private var message: String?
+    @State private var confirmsHidingIcon = false
     @State private var checksAutomatically: Bool
     private let updater: Updater?
+    private let height: CGFloat
 
-    public init(model: AppModel, updater: Updater? = nil) {
+    public init(model: AppModel, updater: Updater? = nil, height: CGFloat = 640) {
         self.model = model
         self.updater = updater
+        self.height = height
         _checksAutomatically = State(initialValue: updater?.checksAutomatically ?? false)
         settings = model.settings
     }
@@ -38,7 +41,15 @@ public struct SettingsView: View {
             Section(L("打开方式", "Opening")) {
                 Toggle(L("鼠标移到屏幕顶端并向下滚动", "Scroll down at the top edge of the screen"), isOn: $settings.opensByScrolling)
                 if hasNotch { Toggle(L("鼠标停在刘海或灵动岛上", "Rest the pointer on the notch or Dynamic Island"), isOn: $settings.opensAtNotch) }
-                Toggle(L("显示菜单栏图标", "Show icon in the menu bar"), isOn: $settings.showsMenuBarIcon)
+                Toggle(L("显示菜单栏图标", "Show icon in the menu bar"), isOn: Binding(
+                    get: { settings.showsMenuBarIcon },
+                    set: { if $0 { settings.showsMenuBarIcon = true } else { confirmsHidingIcon = true } }))
+                Text(settings.showsMenuBarIcon
+                     ? L("番茄钟计时时，图标旁会显示剩余时间。如果看不到图标，请在“系统设置 > 菜单栏”里允许 ClipDrawer。",
+                         "The time left is shown next to it while the focus timer runs. If you can’t see the icon, allow ClipDrawer in System Settings > Menu Bar.")
+                     : L("番茄钟的剩余时间只在面板里显示。每个阶段结束时，屏幕顶部仍会弹出提醒。",
+                         "The time left on the focus timer is only shown in the drawer. A reminder still appears at the top of the screen when it ends."))
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle(L("开机启动", "Open at login"), isOn: Binding(get: { opensAtLogin }, set: setOpensAtLogin))
             }
             if let updater {
@@ -68,9 +79,21 @@ public struct SettingsView: View {
                 .onChange(of: settings.historyLimit) { model.applyHistoryLimit() }
             }
             Section(L("截图", "Screenshots")) {
-                ShortcutPicker(settings: settings)
+                ShortcutPicker(title: L("快捷键", "Shortcut"), settings: settings, shortcut: \.captureShortcut, standard: .capture)
                 if let problem = settings.captureShortcutProblem, let shortcut = settings.captureShortcut {
                     Text(problem.text(shortcut)).font(.caption).foregroundStyle(.red)
+                }
+                ShortcutPicker(title: L("再截一次上次的区域", "Same area as last time"), settings: settings, shortcut: \.repeatShortcut)
+                if let problem = settings.repeatShortcutProblem, let shortcut = settings.repeatShortcut {
+                    Text(problem.text(shortcut)).font(.caption).foregroundStyle(.red)
+                }
+                LabeledContent(L("保存位置", "Save to")) {
+                    HStack(spacing: 6) {
+                        Text(settings.saveFolder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? L("每次询问", "Ask every time"))
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Button(L("选择文件夹…", "Choose Folder…")) { chooseSaveFolder() }
+                        if settings.saveFolder != nil { Button(L("每次询问", "Ask Every Time")) { settings.saveFolder = nil } }
+                    }
                 }
                 LabeledContent(L("屏幕录制权限", "Screen recording permission")) {
                     if canCapture {
@@ -104,7 +127,13 @@ public struct SettingsView: View {
             if let message { Text(message).foregroundStyle(.secondary) }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 640)
+        .alert(L("关闭菜单栏图标？", "Hide the menu bar icon?"), isPresented: $confirmsHidingIcon) {
+            Button(L("关闭图标", "Hide Icon")) { settings.showsMenuBarIcon = false }
+            Button(L("取消", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(hidingIconMeans)
+        }
+        .frame(width: 520, height: height)
         .environment(\.locale, Language.current.locale)
         .onChange(of: settings.language) {
             pasteboardStatus = Self.currentPasteboardStatus
@@ -117,6 +146,13 @@ public struct SettingsView: View {
             canCapture = ScreenCapture.isAllowed
             hasNotch = NotchTrigger.isAvailable
         }
+    }
+
+    private var hidingIconMeans: String {
+        let timer = L("菜单栏里就看不到番茄钟的倒计时了，剩余时间只在面板里显示。每个阶段结束时，屏幕顶部仍会弹出提醒。\n\n想再显示图标时，重新打开一次 ClipDrawer，就会进入设置。",
+                      "The countdown of the focus timer is then only shown in the drawer. A reminder still appears at the top of the screen when it ends.\n\nTo bring the icon back, open ClipDrawer again, which shows these settings.")
+        guard !settings.opensByScrolling, !(hasNotch && settings.opensAtNotch) else { return timer }
+        return timer + L("\n\n注意：其他打开面板的方式也都关着，关闭图标后就打不开面板了。", "\n\nThe other ways to open the drawer are off too, so you could no longer open it.")
     }
 
     private var displayPath: String {
@@ -142,6 +178,16 @@ public struct SettingsView: View {
             message = L("设置开机启动失败：\(error.localizedDescription)", "Couldn’t change opening at login: \(error.localizedDescription)")
         }
         opensAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    private func chooseSaveFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.message = L("截图点保存后直接存进这个文件夹。", "Screenshots you save go straight into this folder.")
+        panel.prompt = L("使用", "Use")
+        if panel.runModal() == .OK, let url = panel.url { settings.saveFolder = url.path }
     }
 
     private func importNotes() {

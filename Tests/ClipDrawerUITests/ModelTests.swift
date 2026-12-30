@@ -127,6 +127,21 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(closed, 2)
     }
 
+    func testCopyingAsPlainText() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(text: "styled", rtf: Data("{\\rtf1\\b styled}".utf8), html: Data("<b>styled</b>".utf8)))
+        model.toggleFavorite(model.history[0])
+        for copy in [{ model.copy(model.history[0], plain: true) }, { model.copy(model.favorites[0], plain: true) }] {
+            pasteboard.clearContents()
+            copy()
+            XCTAssertEqual(pasteboard.string(forType: .string), "styled")
+            XCTAssertNil(pasteboard.data(forType: .rtf))
+            XCTAssertNil(pasteboard.data(forType: .html))
+        }
+        model.copy(model.history[0])
+        XCTAssertNotNil(pasteboard.data(forType: .rtf), "the entry itself keeps its format")
+    }
+
     func testStarKeepsItsOwnCopyAndUndoes() throws {
         let model = try makeModel()
         model.record(ClipPayload(png: png(), width: 4, height: 2))
@@ -141,6 +156,32 @@ final class ModelTests: XCTestCase {
         model.undo()
         XCTAssertEqual(model.favorites.map(\.id), [favorite.id])
         XCTAssertNotNil(try? Data(contentsOf: model.imageURL(favorite)))
+    }
+
+    func testFinishedRoundsAreKeptWithTheTodo() throws {
+        let model = try makeModel()
+        let todo = try XCTUnwrap(model.addTodo("a"))
+        model.focus.roundFinished(todo.id)
+        // Also when it was checked off before the round was over.
+        model.setDone(todo, true)
+        model.focus.roundFinished(todo.id)
+        let stored = try XCTUnwrap(makeModel().todos.first)
+        XCTAssertEqual(stored.rounds, 2)
+        XCTAssertNil(stored.editedAt)
+    }
+
+    func testOnlyWhatCanBeDoneNowIsCounted() throws {
+        let model = try makeModel()
+        for group in TodoGroup.allCases { model.addTodo(group.rawValue, to: group) }
+        XCTAssertEqual(model.openTodoCount, 2)
+        model.setDone(model.todos(in: .today)[0], true)
+        XCTAssertEqual(model.openTodoCount, 1)
+    }
+
+    func testTheDrawerIsNotEmptyWhenOnlyTodosWereShown() {
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set(["history", "favorites", "notes"], forKey: "hiddenColumns")
+        XCTAssertEqual(AppSettings(defaults: defaults).visibleColumns, Column.allCases)
     }
 
     func testTodoUndo() throws {

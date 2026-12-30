@@ -55,6 +55,8 @@ final class MemoryTests: XCTestCase {
             XCTAssertGreaterThan(colors.colorAt(x: 10, y: 60)!.redComponent, 0.8)
             XCTAssertGreaterThan(colors.colorAt(x: 198, y: 60)!.blueComponent, 0.8)
         }
+        let all = try XCTUnwrap(Images.thumbnail(try save(picture(400, 100)), filling: size, showsAll: true))
+        XCTAssertEqual(CGFloat(all.width) / CGFloat(all.height), 4, accuracy: 0.1, "nothing cropped away")
         let tiny = try XCTUnwrap(Images.thumbnail(try save(picture(20, 10)), filling: size))
         XCTAssertEqual([tiny.width, tiny.height], [20, 10])
         // Orientation 6 is turned a quarter, so the halves lie above each other.
@@ -69,7 +71,7 @@ final class MemoryTests: XCTestCase {
         model.annotate(model.history[0])
         let session = try XCTUnwrap(model.annotation)
         XCTAssertEqual(session.size, CGSize(width: 3000, height: 2000))
-        XCTAssertLessThanOrEqual(try XCTUnwrap(session.image).height, 960)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(session.image).height, 1080)
         session.press(at: CGPoint(x: 100, y: 100), scale: 2)
         session.drag(to: CGPoint(x: 900, y: 900))
         session.release(scale: 2)
@@ -101,6 +103,9 @@ final class MemoryTests: XCTestCase {
         XCTAssertEqual(model.history(matching: "NEEDLE").map(\.id), [model.history[1].id])
         XCTAssertTrue(model.history(matching: "nowhere").isEmpty)
         XCTAssertEqual(model.history(matching: "").count, 2)
+        XCTAssertEqual(model.history(matching: "", in: .text).count, 2)
+        XCTAssertEqual(model.history(matching: "needle", in: .text).map(\.id), [model.history[1].id])
+        XCTAssertTrue(model.history(matching: "needle", in: .links).isEmpty)
         model.copy(model.history[1])
         XCTAssertEqual(NSPasteboard(name: .init(suite)).string(forType: .string), long)
     }

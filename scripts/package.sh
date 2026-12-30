@@ -3,7 +3,7 @@
 # With TEST=1 builds dist-test/ClipDrawer Test.app instead, which has its own data and settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.6.0}"
+VERSION="${VERSION:-0.10.2}"
 # Sparkle compares this number, so it has to grow with every version: 0.6.0 is 600, 1.2.3 is 10203.
 IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
 BUILD=$((MAJOR * 10000 + MINOR * 100 + PATCH))
@@ -40,6 +40,7 @@ if [ -n "${TEST:-}" ]; then
   # To try an update from a server on this Mac.
   UPDATES="$UPDATES<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>"
 fi
+cp -R Resources/Sounds "$APP/Contents/Resources/"
 ICON=""
 if [ -f Resources/AppIcon.icns ]; then
   cp Resources/AppIcon.icns "$APP/Contents/Resources/"

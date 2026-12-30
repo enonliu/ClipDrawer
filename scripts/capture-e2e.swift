@@ -27,9 +27,11 @@ func wait(_ seconds: Double = 5, until done: () -> Bool) -> Bool {
 }
 
 var failures = 0
-func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+@discardableResult
+func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") -> Bool {
     print(ok ? "ok    \(what)" : "FAIL  \(what)  \(detail())")
     if !ok { failures += 1; shoot("fail-\(failures)") }
+    return ok
 }
 
 func shoot(_ name: String) {
@@ -92,6 +94,7 @@ let isEnglish = ProcessInfo.processInfo.environment["LANGUAGE"] == "en"
 let englishNames = [
     "方框": "Box", "画笔": "Pen", "文字": "Text", "底色": "Fill",
     "按 1 倍输出": "Save at 1×", "分享": "Share", "保存为文件": "Save to File", "钉在屏幕上": "Pin to Screen",
+    "放进拼图": "Add to a canvas", "再截一张放进来": "Add Another Screenshot",
     "长截图": "Scrolling screenshot", "完成并复制": "Done and Copy", "截图": "Screenshot",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
@@ -276,6 +279,12 @@ if let picture = copied() {
 let dragged = taken({ drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350)) }, "window-dragged")
 check("dragging in a window selects freely", dragged == CGSize(width: 120, height: 100), "\(String(describing: dragged))")
 
+let redrawn = taken({
+    click(CGPoint(x: area.midX, y: area.midY))
+    drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
+}, "window-redrawn")
+check("dragging in a window that was clicked selects freely", redrawn == CGSize(width: 120, height: 100), "\(String(describing: redrawn))")
+
 let others = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
     .filter { (0..<20).contains(($0[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) }
     .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
@@ -288,6 +297,86 @@ if let free {
 } else {
     print("skip  no free part of the desktop to click")
 }
+
+// MARK: Precision
+
+let nudged = taken({
+    drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
+    key(124); pause(0.1)
+    key(124, .maskCommand); pause(0.1)
+    key(125, [.maskCommand, .maskShift]); pause(0.3)
+}, "nudged")
+check("the arrows resize the selection by a pixel, or ten", nudged == CGSize(width: 120 + 1 / scale, height: 100 + 10 / scale),
+      "\(String(describing: nudged))")
+let again = taken({ key(15); pause(0.3) }, "repeated")
+check("R selects the same area again", again == nudged, "\(String(describing: again))")
+let placed = taken({
+    mouse(.mouseMoved, CGPoint(x: 300, y: 300)); pause(0.2)
+    for _ in 0..<4 { key(124); pause(0.05) }
+    mouse(.leftMouseDown, CGPoint(x: 300, y: 300)); pause(0.1)
+    for step in 1...10 { mouse(.leftMouseDragged, CGPoint(x: 300 + step * 10, y: 300 + step * 5)); pause(0.02) }
+    mouse(.leftMouseUp, CGPoint(x: 400, y: 350)); pause(0.4)
+}, "placed-with-keys")
+check("the arrows move the crosshair before a selection", placed == CGSize(width: 100 - 4 / scale, height: 50), "\(String(describing: placed))")
+
+// MARK: Canvas
+
+func boardWindow() -> CGRect? { windows { $0.width >= 800 && $0.height >= 460 && $0.width < screen.frame.width }.first }
+key(0, [.maskCommand, .maskShift])
+wait { cover() != nil }
+pause(0.4)
+key(20)
+check("3 puts the screenshot off", wait(1.5) { cover() == nil })
+check("and it comes three seconds later", wait(6) { cover() != nil })
+pause(0.4)
+key(14)
+check("E opens the last screenshot with marks on a canvas", wait { cover() == nil && boardWindow() != nil }, "\(windows { _ in true })")
+pause(1)
+shoot("reopened")
+NSPasteboard.general.clearContents()
+clickOn("完成并复制")
+check("and it can be finished again", wait { copied() != nil && boardWindow() == nil })
+
+key(0, [.maskCommand, .maskShift])
+if !check("⌘⇧A covers the screen right after a canvas", wait { cover() != nil }, "\(windows { _ in true })") {
+    shoot("no-cover")
+    pause(1)
+    key(0, [.maskCommand, .maskShift])
+    check("⌘⇧A covers the screen a while after a canvas", wait { cover() != nil }, "\(windows { _ in true })")
+}
+pause(0.4)
+drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
+check("and stays", cover() != nil, "\(windows { _ in true })")
+shoot("after-canvas")
+clickOn("放进拼图")
+check("the canvas opens", wait { cover() == nil && boardWindow() != nil }, "\(windows { _ in true })")
+pause(1)
+shoot("canvas-one")
+clickOn("再截一张放进来")
+check("it makes way for another screenshot", wait { cover() != nil && boardWindow() == nil })
+pause(0.4)
+drag(CGPoint(x: 150, y: 250), CGPoint(x: 230, y: 330))
+key(36)
+check("and comes back with it", wait { cover() == nil && boardWindow() != nil })
+pause(1)
+shoot("canvas-two")
+if let frame = boardWindow() {
+    // Everything is shown in the middle, at the size it had on screen. The recent pictures are on the left.
+    let content = CGSize(width: 120 + 12 + 80, height: 100)
+    let first = CGPoint(x: frame.midX + 106 - content.width / 2 + 60, y: frame.midY + 20)
+    drag(first, CGPoint(x: first.x, y: first.y - 80))
+    shoot("canvas-moved")
+    key(6, .maskCommand)
+    pause(0.4)
+}
+NSPasteboard.general.clearContents()
+clickOn("完成并复制")
+check("the canvas gives one picture", wait { copied() != nil && boardWindow() == nil })
+let joined = copied().map { CGSize(width: CGFloat($0.pixelsWide) / scale, height: CGFloat($0.pixelsHigh) / scale) }
+check("with both side by side, as moving was taken back", joined == CGSize(width: 212, height: 100), "\(String(describing: joined))")
+window.makeKeyAndOrderFront(nil)
+NSApp.activate(ignoringOtherApps: true)
+pause(0.5)
 
 // MARK: Single scale
 
@@ -383,6 +472,27 @@ if let picture = copied() {
     try? NSPasteboard.general.data(forType: .png)?.write(to: shots.appendingPathComponent("capture-e2e-long.png"))
     check("it holds everything that went by", picture.pixelsHigh == Int((400 + scrolled) * scale),
           "\(picture.pixelsHigh) instead of \(Int((400 + scrolled) * scale))")
+}
+
+// MARK: A window in full screen, on a Space of its own
+
+let full = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 400, height: 300), styleMask: [.titled, .resizable],
+                    backing: .buffered, defer: false)
+full.collectionBehavior = .fullScreenPrimary
+full.contentView = Page(frame: .zero)
+full.makeKeyAndOrderFront(nil)
+pause(0.5)
+full.toggleFullScreen(nil)
+if wait(10, until: { full.styleMask.contains(.fullScreen) && full.frame.width == screen.frame.width }) {
+    pause(2)
+    let inside = CGPoint(x: screen.frame.midX, y: screen.frame.midY), size = CGSize(width: 120, height: 100)
+    func dragInside() { drag(inside, CGPoint(x: inside.x + size.width, y: inside.y + size.height)) }
+    let direct = taken(dragInside, "fullscreen-dragged")
+    check("dragging over a full screen window selects freely", direct == size, "\(String(describing: direct))")
+    let after = taken({ click(inside); dragInside() }, "fullscreen-redrawn")
+    check("also after a click has selected all of it", after == size, "\(String(describing: after))")
+} else {
+    check("a window goes full screen", false, "\(full.frame)")
 }
 check("the app is still running", app.isRunning)
 

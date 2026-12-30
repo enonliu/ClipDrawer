@@ -33,6 +33,9 @@ struct FormatBar: View {
             swatch(L("默认", "Default"), nil, DS.Palette.text, width)
             separator
             FormatButton("list.bullet", L("列表", "List"), on: session.isList, width) { session.toggleList() }
+            if session.hasChecklists {
+                FormatButton("checklist", L("打勾清单", "Checklist"), on: session.isChecklist, width) { session.toggleList(boxes: true) }
+            }
             FormatButton("link", L("链接（先选中文字）", "Link (select text first)"), on: !session.link.isEmpty, width) {
                 address = session.link
                 linking = true

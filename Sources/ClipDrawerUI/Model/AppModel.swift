@@ -7,6 +7,7 @@ import SwiftUI
 public final class AppModel: ObservableObject {
     @Published public private(set) var history: [ClipItem] = []
     @Published public private(set) var favorites: [Favorite] = []
+    @Published public private(set) var tags: [FavoriteTag] = []
     @Published public private(set) var todos: [Todo] = []
     @Published public private(set) var notes: [Note] = []
     @Published public private(set) var editor: NoteEditor?
@@ -19,8 +20,11 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var undoable: Undoable?
 
     public let settings: AppSettings
+    public let focus: FocusModel
     public var closeDrawer: () -> Void = {}
     public var openSettings: () -> Void = {}
+    /// Puts a picture on the canvas. Returns false when it is none.
+    var addToCanvas: (Data, UUID) -> Bool = { _, _ in false }
     /// What was last dragged from the drawer, to find it again when it is dropped inside.
     var dragged: UUID?
     var dragBegan: () -> Void = {}
@@ -63,9 +67,11 @@ public final class AppModel: ObservableObject {
 
     public init(settings: AppSettings, supportDirectory: URL, pasteboard: NSPasteboard = .general) throws {
         self.settings = settings
+        focus = FocusModel(defaults: settings.defaults)
         self.pasteboard = pasteboard
         historyStore = try HistoryStore(directory: supportDirectory.appendingPathComponent("History", isDirectory: true),
                                         limit: settings.historyLimit)
+        canvases = CanvasStore(directory: supportDirectory.appendingPathComponent("Canvases", isDirectory: true))
         localFolder = supportDirectory.appendingPathComponent("Data", isDirectory: true)
         let root = settings.dataFolderPath.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? localFolder
         do {
@@ -78,9 +84,11 @@ public final class AppModel: ObservableObject {
         history = historyStore.items
         // A synced folder may first have to download its files, so `start` reads that one in the background.
         if folder.root == localFolder { loadNow() }
+        focus.roundFinished = { [weak self] todo in self?.updateTodo(todo) { $0.rounds = ($0.rounds ?? 0) + 1 } }
     }
 
     public let localFolder: URL
+    let canvases: CanvasStore
 
     public func start() {
         let monitor = PasteboardMonitor(pasteboard: pasteboard) { [weak self] payload in self?.record(payload) }
@@ -119,15 +127,17 @@ public final class AppModel: ObservableObject {
 
     private struct Contents: Sendable {
         var favorites: [Favorite]
+        var tags: [FavoriteTag]
         var todos: [Todo]
         var notes: [Note]
 
         static func scan(_ folder: DataFolder) -> Contents {
-            for url in [folder.notes.url, folder.todos.url, folder.favorites.url] { SyncConflicts.resolve(in: url) }
+            for url in [folder.notes.url, folder.todos.url, folder.favorites.url, folder.tags.url] { SyncConflicts.resolve(in: url) }
             _ = try? folder.todos.adoptStrays()
             _ = try? folder.favorites.adoptStrays()
-            return Contents(favorites: folder.favorites.loadAll(), todos: folder.todos.loadAll(),
-                            notes: folder.notes.loadAll())
+            try? folder.tags.mergeDuplicates()
+            return Contents(favorites: folder.favorites.loadAll(), tags: folder.tags.loadAll(),
+                            todos: folder.todos.loadAll(), notes: folder.notes.loadAll())
         }
     }
 
@@ -156,6 +166,7 @@ public final class AppModel: ObservableObject {
 
     private func apply(_ contents: Contents) {
         if favorites != contents.favorites { favorites = contents.favorites }
+        if tags != contents.tags { tags = contents.tags }
         if todos != contents.todos { todos = contents.todos }
         if notes != contents.notes { notes = contents.notes }
         // An open note without unsaved typing follows changes from the other Mac.
@@ -178,11 +189,31 @@ public final class AppModel: ObservableObject {
     /// Keeps a screenshot like any copied picture, and copies it.
     func addScreenshot(_ payload: ClipPayload) {
         guard let png = payload.png else { return }
+        keepScreenshot(payload)
+        copyNewest(or: png)
+    }
+
+    /// Only keeps it. What was copied before stays on the clipboard.
+    func keepScreenshot(_ payload: ClipPayload) {
         var payload = payload
         payload.sourceBundleID = "com.enonliu.clipdrawer"
         payload.sourceName = L("截图", "Screenshot")
         record(payload)
-        copyNewest(or: png)
+    }
+
+    /// Keeps what was read from a screenshot like any copied text, and copies it.
+    func addText(_ text: String) {
+        var payload = ClipPayload(text: text)
+        payload.sourceBundleID = "com.enonliu.clipdrawer"
+        payload.sourceName = L("截图", "Screenshot")
+        record(payload)
+        PasteboardWriter.write(text: text, rtf: nil, html: nil, to: pasteboard)
+    }
+
+    /// A picture that was copied, or a file with one. nil when there is none.
+    func copiedPicture() -> Data? {
+        guard case .ready(let payload)? = RawClip.read(pasteboard) else { return RawClip.picture(on: pasteboard) }
+        return payload.paths.first(where: Images.isImageFile).flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
     }
 
     /// Copies the picture just recorded from its file, so that it need not stay in memory.
@@ -191,13 +222,14 @@ public final class AppModel: ObservableObject {
         PasteboardWriter.write(png: stored ?? png, to: pasteboard)
     }
 
-    /// Entries that contain the query. Long texts are looked up in their files, once per query.
-    func history(matching query: String) -> [ClipItem] {
+    /// Entries of a category, or of all, that contain the query. Long texts are looked up in their files, once per query.
+    func history(matching query: String, in category: ClipCategory? = nil) -> [ClipItem] {
         if query != longTextQuery {
             longTextQuery = query
             longTextMatches = [:]
         }
         return history.filter { item in
+            if let category, item.category != category { return false }
             if item.matches(query) { return true }
             guard item.isCut == true else { return false }
             if let known = longTextMatches[item.fingerprint] { return known }
@@ -211,15 +243,16 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    public func copy(_ item: ClipItem) {
+    /// `plain` leaves out fonts, colors and links.
+    public func copy(_ item: ClipItem, plain: Bool = false) {
         switch item.kind {
         case .text:
             guard let text = historyStore.text(of: item) else {
                 errorMessage = L("找不到这段文字的文件。", "The file with this text is missing.")
                 return
             }
-            PasteboardWriter.write(text: text, rtf: historyStore.data(item.id, ext: "rtf"),
-                                   html: historyStore.data(item.id, ext: "html"), to: pasteboard)
+            PasteboardWriter.write(text: text, rtf: plain ? nil : historyStore.data(item.id, ext: "rtf"),
+                                   html: plain ? nil : historyStore.data(item.id, ext: "html"), to: pasteboard)
         case .image:
             guard let png = historyStore.data(item.id, ext: "png") else {
                 errorMessage = L("找不到这张图片的文件。", "The file with this image is missing.")
@@ -326,6 +359,19 @@ public final class AppModel: ObservableObject {
         history = historyStore.items
     }
 
+    /// The newest entries with a picture, to choose from.
+    var recentPictures: [ClipItem] { Array(history.lazy.filter { self.imageURL($0) != nil }.prefix(60)) }
+
+    func picture(_ item: ClipItem) -> Data? { imageURL(item).flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) } }
+
+    func combine(_ item: ClipItem) {
+        guard let data = picture(item), addToCanvas(data, item.id) else {
+            errorMessage = L("打不开这张图片。", "Couldn’t open this image.")
+            return
+        }
+        closeDrawer()
+    }
+
     public func annotate(_ item: ClipItem) {
         guard let url = imageURL(item), let session = AnnotationSession(
             item: item, url: url, maxHeight: max(settings.panelHeight, 480) * 2) else {
@@ -388,7 +434,8 @@ public final class AppModel: ObservableObject {
             return
         }
         attempt(L("收藏", "add it to Favorites")) {
-            let order = Ordering.position(before: nil, in: favorites, moving: nil)
+            // The newest comes first, as in the history.
+            let order = Ordering.position(before: favorites.first?.id, in: favorites, moving: nil)
             var blobs: [String: Data] = [:]
             var favorite = Favorite(kind: .text, text: historyStore.text(of: item), order: order, fingerprint: item.fingerprint)
             if let url = imageURL(item) {
@@ -405,16 +452,16 @@ public final class AppModel: ObservableObject {
                 blobs["html"] = historyStore.data(item.id, ext: "html")
             }
             try folder.favorites.write(favorite, blobs: blobs)
-            changed { favorites.append(favorite) }
+            changed { favorites.insert(favorite, at: 0) }
             offerUndo(L("已收藏", "Added to Favorites")) { [weak self] in self?.remove(favorite) }
         }
     }
 
-    public func copy(_ favorite: Favorite) {
+    public func copy(_ favorite: Favorite, plain: Bool = false) {
         func blob(_ ext: String) -> Data? { try? Data(contentsOf: folder.favorites.file(favorite.id, ext: ext), options: .mappedIfSafe) }
         switch favorite.kind {
         case .text:
-            PasteboardWriter.write(text: favorite.text ?? "", rtf: blob("rtf"), html: blob("html"), to: pasteboard)
+            PasteboardWriter.write(text: favorite.text ?? "", rtf: plain ? nil : blob("rtf"), html: plain ? nil : blob("html"), to: pasteboard)
         case .image:
             guard let png = blob("png") else {
                 errorMessage = L("这张图片还没有从 iCloud 下载完成，请稍后再试。", "This image is still downloading from iCloud. Try again later.")
@@ -484,6 +531,80 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Tags of favorites
+
+    /// The tags of every favorite that has any, in the order of the tags.
+    var tagsByFavorite: [UUID: [FavoriteTag]] {
+        var found: [UUID: [FavoriteTag]] = [:]
+        for tag in tags { for id in tag.favorites { found[id, default: []].append(tag) } }
+        return found
+    }
+
+    /// How many favorites have the tag. It may also list some that are gone.
+    func count(of tag: FavoriteTag) -> Int { favorites.filter { tag.favorites.contains($0.id) }.count }
+
+    public func tag(named name: String) -> FavoriteTag? {
+        let name = FavoriteTag.cleanName(name)
+        return tags.first { $0.isNamed(name) }
+    }
+
+    /// Adds the tag to the favorite too, when there is one. A tag that already has this name is used again.
+    @discardableResult
+    public func addTag(_ typed: String, to favorite: Favorite? = nil) -> FavoriteTag? {
+        let name = FavoriteTag.cleanName(typed)
+        guard !name.isEmpty else { return nil }
+        if let known = tag(named: name) {
+            if let favorite { setTag(known, on: favorite, true) }
+            return tags.first { $0.id == known.id }
+        }
+        var added: FavoriteTag?
+        attempt(L("添加标签", "add the tag")) {
+            let tag = FavoriteTag(name: name, order: Ordering.position(before: nil, in: tags, moving: nil),
+                                  favorites: favorite.map { [$0.id] } ?? [])
+            try folder.tags.write(tag)
+            changed { tags.append(tag) }
+            added = tag
+        }
+        return added
+    }
+
+    public func setTag(_ tag: FavoriteTag, on favorite: Favorite, _ isTagged: Bool) {
+        updateTag(tag.id) { $0.set(favorite.id, isTagged) }
+    }
+
+    public func rename(_ tag: FavoriteTag, to typed: String) {
+        let name = FavoriteTag.cleanName(typed)
+        guard !name.isEmpty else { return }
+        if let other = tags.first(where: { $0.id != tag.id && $0.isNamed(name) }) {
+            errorMessage = L("已经有标签“\(other.name)”了。", "There already is a tag “\(other.name)”.")
+            return
+        }
+        updateTag(tag.id) { $0.name = name }
+    }
+
+    /// The favorites themselves stay.
+    public func delete(_ tag: FavoriteTag) {
+        guard let tag = tags.first(where: { $0.id == tag.id }) else { return }
+        attempt(L("删除标签", "delete the tag")) {
+            try folder.tags.delete(tag.id) { try FileManager.default.removeItem(at: $0) }
+            changed { tags.removeAll { $0.id == tag.id } }
+            offerUndo(L("已删除标签“\(tag.name)”", "Tag “\(tag.name)” deleted")) { [weak self] in
+                guard let self else { return }
+                self.attempt(L("撤销", "undo that")) {
+                    try self.folder.tags.write(tag)
+                    self.changed { self.tags = (self.tags + [tag]).sorted(by: Ordering.precedes) }
+                }
+            }
+        }
+    }
+
+    private func updateTag(_ id: UUID, _ change: (inout FavoriteTag) -> Void) {
+        attempt(L("保存标签", "save the tag")) {
+            guard let updated = try folder.tags.update(id, change) else { return }
+            changed { tags = tags.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes) }
+        }
+    }
+
     // MARK: To-dos
 
     public var today: String { Day.string(Date()) }
@@ -491,6 +612,9 @@ public final class AppModel: ObservableObject {
     public func todos(in group: TodoGroup) -> [Todo] {
         todos.filter { $0.doneAt == nil && $0.group == group }
     }
+
+    /// What is waiting to be done now: neither put off nor waiting for someone else.
+    var openTodoCount: Int { todos.filter { $0.doneAt == nil && ($0.group == .inbox || $0.group == .today) }.count }
 
     public var doneTodos: [Todo] {
         todos.filter { $0.doneAt != nil }.sorted { $0.doneAt! > $1.doneAt! }
@@ -592,7 +716,7 @@ public final class AppModel: ObservableObject {
         guard editor == nil else { return }
         attempt(L("新建笔记", "create a note")) {
             let note = try folder.notes.create()
-            changed { notes.insert(note, at: 0) }
+            changed { add(note) }
             open(note)
         }
     }
@@ -623,11 +747,37 @@ public final class AppModel: ObservableObject {
                 filename = copy
                 errorMessage = L("这条笔记同时在另一台 Mac 上改过，两个版本都已保留。", "This note was also changed on another Mac. Both versions were kept.")
             }
-            let note = Note(filename: filename, text: current.text, format: current.format, modified: Date())
+            let note = Note(filename: filename, text: current.text, format: current.format, modified: Date(),
+                            isPinned: notes.first { $0.filename == filename }?.isPinned == true)
             editor = NoteEditor(note)
             changed {
                 notes.removeAll { $0.filename == filename }
-                notes.insert(note, at: 0)
+                add(note)
+            }
+        }
+    }
+
+    private func add(_ note: Note) { notes = (notes + [note]).sorted(by: Note.precedes) }
+
+    public func isPinned(_ filename: String) -> Bool { notes.first { $0.filename == filename }?.isPinned == true }
+
+    public func togglePin(_ filename: String) {
+        var filename = filename
+        if editor?.filename == filename {
+            saveNote()
+            // The text went to a new file if the note was changed on another Mac too.
+            filename = editor?.filename ?? filename
+        }
+        guard let note = notes.first(where: { $0.filename == filename }) else { return }
+        attempt(note.isPinned ? L("取消置顶", "unpin the note") : L("置顶笔记", "pin the note")) {
+            try folder.notes.setPinned(!note.isPinned, filename)
+            changed {
+                notes = notes.map { other in
+                    var other = other
+                    if other.filename == filename { other.isPinned.toggle() }
+                    return other
+                }
+                .sorted(by: Note.precedes)
             }
         }
     }
@@ -654,14 +804,14 @@ public final class AppModel: ObservableObject {
                         guard let self else { return }
                         self.attempt(L("撤销", "undo that")) {
                             try FileManager.default.moveItem(at: trashed, to: file)
-                            try notesFolder.write(note.format, of: note.filename, text: note.text)
-                            self.changed { self.notes.insert(note, at: 0) }
+                            try notesFolder.write(note.format, of: note.filename, text: note.text, pinned: note.isPinned)
+                            self.changed { self.add(note) }
                         }
                         self.reload()
                     }
                 }
             }
-            try notesFolder.write(NoteFormat(), of: note.filename, text: "")
+            try notesFolder.removeFormat(of: note.filename)
             if editor?.filename == note.filename { editor = nil }
             changed { notes.removeAll { $0.filename == note.filename } }
         }

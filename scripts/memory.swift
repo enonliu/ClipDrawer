@@ -27,6 +27,7 @@ let budgets: [String: (settled: Double, peak: Double)] = [
     "Edit a text": (80, 100),
     "Take a screenshot of the whole screen": (80, 100),
     "Take a long screenshot": (80, 130),
+    "Play sounds with the drawer closed": (80, 100),
     "Open and close 30 times": (70, 90),
     // The state the app is in nearly all day.
     "Quiet for two minutes": (60, 90),
@@ -382,9 +383,13 @@ func close() {
     check("the drawer closes", wait { drawer() == nil })
 }
 
-/// The first picture in the list, with the pointer over it.
+/// The first picture in the list, with the pointer over it. Newer texts may have pushed it out of sight.
 func pointAtPicture() -> CGPoint? {
-    guard let point = center("图片") else { return nil }
+    clickOn("只看图片")
+    pause(0.5)
+    guard let title = center("图片") else { return nil }
+    // The picture itself, left of its title: on this narrow screen the buttons that appear cover the title.
+    let point = CGPoint(x: title.x - 76, y: title.y)
     mouse(.mouseMoved, point)
     pause(0.3)
     return point
@@ -488,6 +493,16 @@ measure("Take a long screenshot", settle: 5) {
         print("      long picture: \(image.pixelsWide) x \(image.pixelsHigh)")
     }
 }
+measure("Play sounds with the drawer closed", settle: 14) {
+    open()
+    clickOn("Focus")
+    clickOn("开始计时")
+    close()
+}
+open()
+clickOn("暂停")
+clickOn("剪贴板")
+close()
 measure("Open and close 30 times", settle: 14) {
     for _ in 0..<30 { open(); close() }
 }

@@ -99,15 +99,15 @@ private func typeText(_ text: String) -> Bool {
 }
 
 @MainActor
-private func samplePicture(_ number: Int) -> Data? {
-    guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2560, pixelsHigh: 1440, bitsPerSample: 8, samplesPerPixel: 4,
+func samplePicture(_ number: Int, width: Int = 2560, height: Int = 1440) -> Data? {
+    guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
                                        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
     else { return nil }
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
     NSColor(calibratedHue: CGFloat(number * 37 % 100) / 100, saturation: 0.6, brightness: 0.8, alpha: 1).setFill()
-    NSRect(x: 0, y: 0, width: 2560, height: 1440).fill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
     "Picture \(number)".draw(at: NSPoint(x: 200, y: 600), withAttributes: [.font: NSFont.systemFont(ofSize: 200)])
     return image.representation(using: .png, properties: [:])
 }

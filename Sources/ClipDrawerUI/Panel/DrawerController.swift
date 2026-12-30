@@ -1,21 +1,43 @@
 import AppKit
+import ClipDrawerCore
 import Combine
 import QuartzCore
 import SwiftUI
+
+public enum DrawerPage: Int, CaseIterable { case clipboard, focus }
 
 @MainActor
 public final class DrawerState: ObservableObject {
     @Published var isOpen = false
     /// Grows by one at every opening, so views can reset a search or refresh the date.
     @Published var openings = 0
+    @Published package var page: DrawerPage
+    /// Grows with every click on a part of the drawer that does nothing itself.
+    @Published private(set) var clicksAside = 0
     /// A to-do being typed. It outlives the views, which are released while the drawer is closed.
     var todoDraft = ""
-    public init(open: Bool = false) { isOpen = open }
+    /// The group of to-dos that is shown. Without one all of them are.
+    @Published package var todoGroup: TodoGroup? = .today
+    public init(open: Bool = false, page: DrawerPage = .clipboard) {
+        self.page = page
+        isOpen = open
+    }
+
+    /// Goes to the page beside this one, if there is one.
+    func turn(_ step: Int) {
+        if let next = DrawerPage(rawValue: page.rawValue + step) { page = next }
+    }
+
+    func clickAside() {
+        // Fields handle their clicks themselves, but SwiftUI may count them here too.
+        if !DrawerPanel.pressedField { clicksAside += 1 }
+    }
 }
 
 @MainActor
 public final class DrawerController {
-    static let animation = 0.22
+    /// Closing is quicker than opening: nobody waits for it.
+    static let closing = 0.24
     /// How long the closed drawer stays ready before its views and pictures are released.
     static let keepReady = 10.0
 
@@ -34,7 +56,11 @@ public final class DrawerController {
     private var notchTrigger: NotchTrigger?
     /// Runs while something is dragged out of the drawer.
     private var dragTimer: Timer?
-    private var outsideClicks: Any?
+    /// Only while the drawer is open: clicks outside, swipes up, and Escape in another window of ClipDrawer.
+    private var monitors: [Any] = []
+    private var swipe = UpwardSwipe()
+    /// The canvas or the settings, if one of them had the keyboard. It gets it back.
+    private weak var windowBefore: NSWindow?
     private var hiding: DispatchWorkItem?
     private var screen: NSScreen?
     private var subscriptions: Set<AnyCancellable> = []
@@ -47,6 +73,12 @@ public final class DrawerController {
         frame.layer?.masksToBounds = true
         panel.contentView = frame
         panel.onEscape = { [weak self] in self?.close() }
+        panel.onTurn = { [weak self] step in if self?.model.annotation == nil { self?.state.turn(step) } }
+        panel.onKey = { [weak self] event in
+            self?.model.annotation?.handle(key: Int(event.keyCode), isFar: event.modifierFlags.contains(.shift), step: 1) ?? false
+        }
+        // The buttons beside a picture change the text being put on it.
+        panel.leavesFields = { [weak self] in self?.model.annotation == nil }
         model.closeDrawer = { [weak self] in self?.close() }
         model.dragBegan = { [weak self] in self?.followDrag() }
         model.settings.$theme.sink { [weak self] in self?.panel.appearance = $0.appearance }.store(in: &subscriptions)
@@ -136,42 +168,87 @@ public final class DrawerController {
         layout()
         model.reload()
         model.promoteDueTodos()
+        windowBefore = NSApp.isActive ? NSApp.keyWindow.flatMap { $0 === panel ? nil : $0 } : nil
         panel.alphaValue = 1
         panel.acceptsKeyboard = true
         panel.makeKeyAndOrderFront(nil)
         state.openings += 1
         state.isOpen = true
         slide(opening: true)
-        if outsideClicks == nil {
-            outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-                let clickedAt = event.timestamp
-                MainActor.assumeIsolated {
-                    // The click on the menu bar icon that opened the drawer can also arrive here, afterwards.
-                    guard let self, clickedAt > self.openedAt else { return }
-                    self.closingClick = clickedAt
-                    self.close()
-                }
+        watch()
+    }
+
+    private func watch() {
+        guard monitors.isEmpty else { return }
+        swipe.reset()
+        // In other apps.
+        let clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            let clickedAt = event.timestamp
+            MainActor.assumeIsolated {
+                // The click on the menu bar icon that opened the drawer can also arrive here, afterwards.
+                guard let self, clickedAt > self.openedAt else { return }
+                self.closingClick = clickedAt
+                self.close()
             }
         }
+        // The pointer may be over the menu bar.
+        let scrolls = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            MainActor.assumeIsolated { _ = self?.scrolled(event, at: NSEvent.mouseLocation) }
+        }
+        // In ClipDrawer itself, whose clicks and keys do not count as another app's.
+        let own = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.takes(event) == true } ? nil : event
+        }
+        monitors = [clicks, scrolls, own].compactMap { $0 }
+    }
+
+    /// Whether an event for one of ClipDrawer's windows is used up by closing the drawer.
+    func takes(_ event: NSEvent) -> Bool {
+        guard state.isOpen else { return false }
+        if event.type == .scrollWheel { return scrolled(event, at: NSEvent.mouseLocation) }
+        // Not the popovers, menus and questions that belong to the drawer.
+        guard let window = event.window, window !== panel, window is PinPanel || window.styleMask.contains(.titled),
+              NSApp.modalWindow == nil, window.sheetParent == nil, window.attachedSheet == nil else { return false }
+        switch event.type {
+        case .keyDown where event.keyCode != 53: return false
+        // It only closes the drawer. On the canvas it could otherwise leave a mark.
+        default: close(); return true
+        }
+    }
+
+    /// Closes after a swipe up over the menu bar, or over a part of the drawer that has nothing to scroll.
+    private func scrolled(_ event: NSEvent, at point: NSPoint) -> Bool {
+        guard state.isOpen, event.momentumPhase.isEmpty, model.annotation == nil, let screen, NSMouseInRect(point, screen.frame, false) else { return false }
+        let isAbove = point.y >= panel.frame.maxY
+        guard isAbove || event.window === panel && !panel.scrollsUpAndDown(at: event.locationInWindow) else { swipe.reset(); return false }
+        let up = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
+        guard swipe.take(up: up, sideways: event.scrollingDeltaX, began: event.phase == .began, isWheel: event.phase.isEmpty),
+              // The wheel may spring back after the turn that opened it.
+              event.timestamp - openedAt > 0.3 else { return false }
+        close()
+        return true
     }
 
     public func close() {
         guard state.isOpen else { return }
         TipBubble.shared.hide()
+        PicturePeek.shared.hide()
         model.drawerWillClose()
-        if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
-        outsideClicks = nil
+        for monitor in monitors { NSEvent.removeMonitor(monitor) }
+        monitors = []
         state.isOpen = false
         // Taking the panel off screen returns the keyboard to the user's app at once, so ⌘V
         // works right away; it comes back without the keyboard to finish the animation.
         panel.acceptsKeyboard = false
         panel.orderOut(nil)
         panel.orderFrontRegardless()
+        if NSApp.isActive, let window = windowBefore, window.isVisible, !window.isKeyWindow { window.makeKey() }
+        windowBefore = nil
         slide(opening: false)
         panel.ignoresMouseEvents = true
         let hide = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
         hiding = hide
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.animation, execute: hide)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.closing, execute: hide)
         unloadLater()
     }
 
@@ -207,12 +284,12 @@ public final class DrawerController {
     private func slide(opening: Bool) {
         guard let layer = host?.layer else { return }
         layer.removeAnimation(forKey: "slide")
-        let hidden = panel.frame.height
+        let hidden = panel.frame.height, curve = DS.Motion.curve
         let slide = CABasicAnimation(keyPath: "transform.translation.y")
         slide.fromValue = opening ? hidden : 0
         slide.toValue = opening ? 0 : hidden
-        slide.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Self.animation
-        slide.timingFunction = CAMediaTimingFunction(name: opening ? .easeOut : .easeIn)
+        slide.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : opening ? DS.Motion.drop : Self.closing
+        slide.timingFunction = opening ? CAMediaTimingFunction(controlPoints: Float(curve.x1), Float(curve.y1), Float(curve.x2), Float(curve.y2)) : CAMediaTimingFunction(name: .easeIn)
         // Once closed it stays out of sight until the panel is taken off screen.
         slide.fillMode = .forwards
         slide.isRemovedOnCompletion = opening

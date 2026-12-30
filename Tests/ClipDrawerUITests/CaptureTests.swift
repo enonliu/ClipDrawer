@@ -126,21 +126,58 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(session.selection, CGRect(x: 110, y: 100, width: 30, height: 20), "dragging still selects freely")
     }
 
+    /// A window in full screen leaves no room around it to start a new selection.
+    func testDraggingInAClickedWindowStartsANewSelection() {
+        let session = CaptureSession(image: screen(), bounds: bounds, windows: [CGRect(origin: .zero, size: bounds)])
+        let click = CGPoint(x: 200, y: 150), end = CGPoint(x: 260, y: 200), part = CGRect(x: 200, y: 150, width: 60, height: 50)
+        drag(session, click, click)
+        XCTAssertEqual(session.selection, CGRect(origin: .zero, size: bounds))
+        XCTAssertFalse(session.moves(at: click))
+        drag(session, click, click)
+        XCTAssertEqual(session.selection, CGRect(origin: .zero, size: bounds), "another click changes nothing")
+        drag(session, click, end)
+        XCTAssertEqual(session.selection, part)
+        XCTAssertTrue(session.moves(at: CGPoint(x: 230, y: 170)))
+        drag(session, CGPoint(x: 230, y: 170), CGPoint(x: 240, y: 170))
+        XCTAssertEqual(session.selection, part.offsetBy(dx: 10, dy: 0), "one drawn by hand is moved")
+
+        session.deselect()
+        drag(session, click, click)
+        session.choose(.rect)
+        session.annotation.addSamples()
+        session.choose(.rect)
+        drag(session, click, end)
+        XCTAssertEqual(session.selection, CGRect(origin: .zero, size: bounds), "marks are not lost")
+    }
+
     func testWhichWindowsCanBeSelected() {
-        func entry(_ frame: CGRect, layer: Int = 0, alpha: CGFloat = 1, owner: pid_t = 1) -> ScreenWindows.Entry {
-            .init(frame: frame, layer: layer, alpha: alpha, owner: owner)
+        func entry(_ frame: CGRect, layer: Int = 0, alpha: CGFloat = 1) -> ScreenWindows.Entry {
+            .init(frame: frame, layer: layer, alpha: alpha)
         }
         // The second screen lies to the right of the main one and a little higher.
         let main = CGRect(x: 0, y: 0, width: 1000, height: 800), second = CGRect(x: 1000, y: -200, width: 1000, height: 800)
-        let entries = [entry(CGRect(x: 10, y: 20, width: 300, height: 200), owner: 7),
+        let entries = [entry(CGRect(x: 10, y: 20, width: 300, height: 200)),
                        entry(CGRect(x: 0, y: 0, width: 1000, height: 30), layer: 24),
                        entry(CGRect(x: 0, y: 0, width: 1000, height: 800), alpha: 0),
                        entry(CGRect(x: 0, y: 0, width: 5, height: 5)),
                        entry(CGRect(x: 900, y: 100, width: 300, height: 200)),
                        entry(CGRect(x: 20, y: 40, width: 100, height: 100), layer: 3)]
-        XCTAssertEqual(ScreenWindows.selectable(entries, on: main, own: 7),
-                       [CGRect(x: 900, y: 100, width: 100, height: 200), CGRect(x: 20, y: 40, width: 100, height: 100)])
-        XCTAssertEqual(ScreenWindows.selectable(entries, on: second, own: 7), [CGRect(x: 0, y: 300, width: 200, height: 200)])
+        XCTAssertEqual(ScreenWindows.selectable(entries, on: main),
+                       [CGRect(x: 10, y: 20, width: 300, height: 200), CGRect(x: 900, y: 100, width: 100, height: 200), CGRect(x: 20, y: 40, width: 100, height: 100)])
+        XCTAssertEqual(ScreenWindows.selectable(entries, on: second), [CGRect(x: 0, y: 300, width: 200, height: 200)])
+    }
+
+    /// The canvas was left out once, and a click on it took the window behind it.
+    func testAWindowOfClipDrawerCanBeSelected() throws {
+        let screen = try XCTUnwrap(NSScreen.main), id = try XCTUnwrap(ScreenCapture.displayID(screen))
+        let window = NSWindow(contentRect: NSRect(x: screen.frame.minX + 200, y: screen.frame.minY + 200, width: 317, height: 211),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        defer { window.close() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let frame = CGRect(x: 200, y: screen.frame.height - 411, width: 317, height: 211)
+        XCTAssertTrue(ScreenWindows.selectable(ScreenWindows.current(), on: CGDisplayBounds(id)).contains(frame))
     }
 
     func testMarksOnAPartOfAScreenPicture() throws {
@@ -269,12 +306,67 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(session.marks.count, 1)
     }
 
+    func testNumbersCountUp() throws {
+        let session = AnnotationSession(screen: screen(), scale: 2)
+        session.tool = .counter
+        func click(_ x: CGFloat) {
+            session.press(at: CGPoint(x: x, y: 100), scale: 2)
+            session.release(scale: 2)
+        }
+        click(100)
+        click(200)
+        XCTAssertEqual(session.marks.map(\.number), [1, 2])
+        session.undo()
+        click(300)
+        XCTAssertEqual(session.marks.map(\.number), [1, 2], "the number of one taken back is used again")
+        // It follows the mouse until the button is released.
+        session.press(at: CGPoint(x: 400, y: 100), scale: 2)
+        session.drag(to: CGPoint(x: 500, y: 300))
+        session.release(scale: 2)
+        XCTAssertEqual(session.marks[2].number, 3)
+        XCTAssertEqual(CGPoint(x: session.marks[2].rect.midX, y: session.marks[2].rect.midY), CGPoint(x: 500, y: 300))
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(session.export()?.png)))
+        let edge = pixel(rep, 500 - 20, 300)
+        XCTAssertTrue(edge[0] > 180 && edge[1] < 120, "red beside the digit, got \(edge)")
+    }
+
+    func testTheHighlighterLetsTheImageThrough() throws {
+        let session = AnnotationSession(screen: screen(), scale: 1)
+        session.tool = .highlighter
+        XCTAssertEqual(session.colorIndex, 2, "yellow at first")
+        session.press(at: CGPoint(x: 100, y: 100), scale: 1)
+        session.drag(to: CGPoint(x: 300, y: 100))
+        session.drag(to: CGPoint(x: 100, y: 100))
+        session.release(scale: 1)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(session.export()?.png)))
+        // Red is 50 there, and 246 in the yellow. Going back over the line does not make it stronger.
+        XCTAssertEqual(pixel(rep, 200, 100)[0], Int(50 * 0.6 + 246 * 0.4), accuracy: 12)
+
+        // Other tools keep their own color, also for text still being typed.
+        session.tool = .text
+        XCTAssertEqual(session.colorIndex, 0)
+        session.press(at: CGPoint(x: 10, y: 10), scale: 1)
+        session.typed = "a"
+        session.tool = .highlighter
+        XCTAssertEqual(session.marks.last?.color, AnnotationSession.colors[0].color)
+        XCTAssertEqual(AnnotationSession.inDrawingOrder(session.marks).map(\.element.tool), [.highlighter, .text])
+    }
+
     func testToolbarStaysOnScreen() {
         let size = CGSize(width: 200, height: 44)
         func origin(_ rect: CGRect) -> CGPoint { Selection.toolbarOrigin(for: rect, size: size, in: bounds) }
         XCTAssertEqual(origin(CGRect(x: 100, y: 50, width: 200, height: 100)), CGPoint(x: 100, y: 160))
         XCTAssertEqual(origin(CGRect(x: 0, y: 200, width: 50, height: 90)), CGPoint(x: 10, y: 146), "above")
         XCTAssertEqual(origin(CGRect(x: 0, y: 0, width: 400, height: 300)), CGPoint(x: 190, y: 246), "inside")
+    }
+
+    func testTheSizeIsNotUnderTheToolbar() {
+        func label(_ rect: CGRect, _ toolbar: CGRect) -> CGPoint { Selection.labelOrigin(for: rect, toolbar: toolbar) }
+        let rect = CGRect(x: 100, y: 200, width: 300, height: 90)
+        XCTAssertEqual(label(rect, CGRect(x: 100, y: 300, width: 300, height: 44)), CGPoint(x: 104, y: 178))
+        XCTAssertEqual(label(rect, CGRect(x: 250, y: 146, width: 150, height: 44)), CGPoint(x: 104, y: 178), "beside it")
+        XCTAssertEqual(label(rect, CGRect(x: 100, y: 146, width: 300, height: 44)), CGPoint(x: 104, y: 206), "covered")
+        XCTAssertEqual(label(CGRect(x: 100, y: 10, width: 300, height: 90), .zero), CGPoint(x: 104, y: 16), "top of the screen")
     }
 
     func testAScreenshotIsCopiedAndKept() throws {
@@ -301,6 +393,20 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(other.title, "⌃⌥X")
         AppSettings(defaults: defaults).captureShortcut = nil
         XCTAssertNil(AppSettings(defaults: defaults).captureShortcut, "removed stays removed")
+    }
+
+    func testTheLastAreaIsRemembered() throws {
+        let suite = "clipdrawer.tests.\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertNil(settings.lastArea)
+        XCTAssertNil(settings.repeatShortcut)
+        settings.lastArea = (7, CGRect(x: 1.5, y: 2, width: 30, height: 40))
+        settings.repeatShortcut = Shortcut(keyCode: 15, flags: [.command, .shift], key: "R")
+        let again = AppSettings(defaults: defaults)
+        XCTAssertEqual(again.lastArea?.display, 7)
+        XCTAssertEqual(again.lastArea?.area, CGRect(x: 1.5, y: 2, width: 30, height: 40))
+        XCTAssertEqual(again.repeatShortcut?.title, "⇧⌘R")
     }
 
     func testWhichKeysCanBeAShortcut() throws {

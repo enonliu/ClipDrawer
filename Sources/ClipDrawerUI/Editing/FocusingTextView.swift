@@ -7,6 +7,8 @@ final class FocusingTextView: NSTextView {
     var formatShortcut: (String) -> Bool = { _ in false }
     /// Reads formatted text for pasting; when it returns nil the plain text is used. Without it AppKit decides.
     var formatted: ((NSPasteboard) -> NSAttributedString?)?
+    /// Boxes at the start of lines can be ticked.
+    var hasChecklists = false
 
     static func inScrollView() -> NSScrollView {
         let scroll = NSScrollView()
@@ -16,6 +18,10 @@ final class FocusingTextView: NSTextView {
         scroll.autohidesScrollers = true
         let view = FocusingTextView(usingTextLayoutManager: true)
         view.drawsBackground = false
+        // The markers of lists are in the text. Otherwise AppKit adds its own and leaves out the end of the line.
+        if #available(macOS 26, *) {
+            (view.textLayoutManager?.textContentManager as? NSTextContentStorage)?.includesTextListMarkers = true
+        }
         view.minSize = .zero
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         view.isVerticallyResizable = true
@@ -32,6 +38,29 @@ final class FocusingTextView: NSTextView {
            event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
            let key = event.charactersIgnoringModifiers?.lowercased(), formatShortcut(key) { return true }
         return super.performKeyEquivalent(with: event)
+    }
+
+    override func insertNewline(_ sender: Any?) {
+        if hasChecklists, continueChecklist() { return }
+        super.insertNewline(sender)
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        if hasChecklists, deleteBox() { return }
+        super.deleteBackward(sender)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if hasChecklists, event.clickCount == 1, let box = box(at: convert(event.locationInWindow, from: nil)) {
+            toggleCheck(at: box)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if hasChecklists, box(at: convert(event.locationInWindow, from: nil)) != nil { return NSCursor.pointingHand.set() }
+        super.mouseMoved(with: event)
     }
 
     /// Pasted and dropped text.

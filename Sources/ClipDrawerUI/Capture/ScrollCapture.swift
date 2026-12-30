@@ -106,6 +106,7 @@ extension ScrollFrame {
 
 struct ScrollCaptureBar: View {
     @ObservedObject var capture: ScrollCapture
+    var isForBoard = false
     let perform: (CaptureSession.Action) -> Void
     static let size = CGSize(width: 440, height: 44)
 
@@ -118,7 +119,7 @@ struct ScrollCaptureBar: View {
                 .padding(.trailing, 6)
             CaptureButton(symbol: "square.and.arrow.down", help: L("保存为文件", "Save to File")) { perform(.save) }
             CaptureButton(symbol: "xmark", help: L("取消（Esc）", "Cancel (Esc)"), tint: Color(red: 0.94, green: 0.36, blue: 0.34)) { perform(.cancel) }
-            CaptureButton(symbol: "checkmark", help: L("完成并复制", "Done and Copy"), tint: CaptureView.frameColor) { perform(.done) }
+            CaptureButton(symbol: "checkmark", help: isForBoard ? L("放进拼图", "Add to the Canvas") : L("完成并复制", "Done and Copy"), tint: CaptureView.frameColor) { perform(.done) }
         }
         .disabled(capture.isFinishing)
         .foregroundStyle(DS.Palette.text)

@@ -50,11 +50,71 @@ package final class CaptureRehearsal {
         session.annotation.fillsText = true
     }
 
+    /// The loupe, the ruler and the enlarged screen, each at a few places.
+    package func lookClosely() {
+        guard let session else { return }
+        session.pointer.showsLoupe = true
+        for step in 1...20 { session.point(at: CGPoint(x: step * 30, y: step * 20)) }
+        session.pointer.setZoomed(true)
+        for step in 1...20 { session.point(at: CGPoint(x: 600 + step, y: 400 + step)) }
+        session.pointer.setZoomed(false)
+        session.fit()
+    }
+
+    private var board: Board?
+
+    /// Puts pictures as large as the first screen on a canvas and draws on it.
+    package func combine(_ count: Int) {
+        guard let screen = NSScreen.screens.first else { return }
+        let scale = screen.backingScaleFactor, board = Board()
+        for number in 0..<count {
+            autoreleasepool {
+                let page = Self.page(width: Int(screen.frame.width * scale), height: Int(screen.frame.height * scale), from: number * 700)
+                if let png = page?.image().flatMap({ Images.payload(from: $0, dpi: 72 * scale) })?.png { board.add(png, scale: scale) }
+            }
+        }
+        board.choose(.mosaic)
+        let frame = board.pieces[0].frame
+        board.annotation.press(at: frame.origin, scale: 4)
+        board.annotation.drag(to: CGPoint(x: frame.midX, y: frame.midY))
+        board.annotation.release(scale: 4)
+        self.board = board
+    }
+
+    /// Makes the finished picture of the canvas and lets go of the canvas.
+    package func finishCombining() -> CGSize {
+        defer { board = nil; FreedMemory.returnSoon() }
+        guard let payload = board?.export() else { return .zero }
+        model.addScreenshot(payload)
+        return CGSize(width: payload.width ?? 0, height: payload.height ?? 0)
+    }
+
     package func useSingleScale() { session?.isSingleScale = true }
     package func finish() { session?.perform(.done) }
     package func cancel() { session?.perform(.cancel) }
     package func pin() { session?.perform(.pin) }
     package func closePins() { PinnedImage.closeAll() }
+
+    /// Reads the text in the selection, as the button does. Returns what was copied, or nil after half a minute without.
+    package func read() async -> String? {
+        session?.perform(.read)
+        for _ in 0..<300 where !controller.covers.isEmpty {
+            if session?.isReading != true { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard controller.covers.isEmpty else { cancel(); return nil }
+        controller.notice.hide()
+        return model.history.first?.text
+    }
+
+    /// Opens the last screenshot with marks on the canvas, closes that again, and returns how many marks could be changed.
+    package func reopen() async -> Int {
+        controller.reopen()
+        try? await Task.sleep(for: .seconds(1))
+        let count = controller.openedBoard?.annotation.marks.count ?? 0
+        controller.closeBoard()
+        return count
+    }
 
     /// Joins a long picture behind the covers, as when a page is scrolled by hand. Returns its size.
     package func scroll(steps: Int) async -> CGSize {

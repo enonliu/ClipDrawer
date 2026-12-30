@@ -14,7 +14,7 @@ final class NotchTrigger {
     static let rest = 0.4
 
     private let onTrigger: (NSScreen) -> Void
-    private let areas: () -> [Area]
+    private let areas: @MainActor () -> [Area]
     private let pointer: () -> NSPoint
     private var monitors: [Any] = []
     private var pending: DispatchWorkItem?
@@ -23,7 +23,7 @@ final class NotchTrigger {
     private var subscription: AnyCancellable?
     var isEnabled = true { didSet { update() } }
 
-    init(areas: @escaping () -> [Area] = NotchTrigger.current, pointer: @escaping () -> NSPoint = { NSEvent.mouseLocation },
+    init(areas: @escaping @MainActor () -> [Area] = NotchTrigger.current, pointer: @escaping () -> NSPoint = { NSEvent.mouseLocation },
          onTrigger: @escaping (NSScreen) -> Void) {
         self.areas = areas
         self.pointer = pointer

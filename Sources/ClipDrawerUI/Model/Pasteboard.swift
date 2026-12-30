@@ -145,13 +145,31 @@ enum Images {
                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
     }
 
-    /// The middle of a picture, just large enough to fill `size`, in pixels.
-    static func thumbnail(_ url: URL, filling size: CGSize) -> CGImage? {
+    /// As large as `PicturePeek` shows it. Of a very long picture this is the top, or the left end.
+    static func large(_ url: URL, in room: CGSize, density: CGFloat) -> (image: CGImage, size: CGSize, isPart: Bool)? {
+        autoreleasepool {
+            guard room.width > 40, room.height > 40, let source = CGImageSourceCreateWithURL(url as CFURL, options), let info = info(source) else { return nil }
+            let turned = info.orientation > 4
+            let pixels = CGSize(width: turned ? info.height : info.width, height: turned ? info.width : info.height)
+            let fit = PicturePeek.fit(pixels, in: room)
+            guard let image = upright(source, maxPixels: Int((max(pixels.width, pixels.height) * min(fit.zoom * density, 1)).rounded(.up))) else { return nil }
+            guard fit.isPart else { return (image, fit.size, false) }
+            let part = CGFloat(image.width) / pixels.width / fit.zoom
+            let shown = CGSize(width: min(fit.size.width * part, CGFloat(image.width)).rounded(), height: min(fit.size.height * part, CGFloat(image.height)).rounded())
+            guard let context = context(width: Int(shown.width), height: Int(shown.height)) else { return nil }
+            context.draw(image, in: CGRect(x: 0, y: shown.height - CGFloat(image.height), width: CGFloat(image.width), height: CGFloat(image.height)))
+            return context.makeImage().map { ($0, fit.size, true) }
+        }
+    }
+
+    /// The middle of a picture, just large enough to fill `size`, in pixels. Or all of it, to fit in there.
+    static func thumbnail(_ url: URL, filling size: CGSize, showsAll: Bool = false) -> CGImage? {
         autoreleasepool {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, options), let info = info(source) else { return nil }
             let turned = info.orientation > 4
             let width = CGFloat(turned ? info.height : info.width), height = CGFloat(turned ? info.width : info.height)
-            let scale = min(max(size.width / width, size.height / height), 1)
+            let across = size.width / width, down = size.height / height
+            let scale = min(showsAll ? min(across, down) : max(across, down), 1)
             guard let small = upright(source, maxPixels: Int((max(width, height) * scale).rounded(.up))) else { return nil }
             // What is cropped away, most of a long screenshot, is not kept.
             let shown = CGSize(width: min(size.width, CGFloat(small.width)), height: min(size.height, CGFloat(small.height)))

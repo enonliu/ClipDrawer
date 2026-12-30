@@ -8,8 +8,13 @@ extension Mark.Tool {
         case .rect: return L("方框", "Box")
         case .oval: return L("圆圈", "Oval")
         case .pen: return L("画笔", "Pen")
+        case .highlighter: return L("荧光笔", "Highlighter")
+        case .counter: return L("序号", "Number")
         case .text: return L("文字", "Text")
         case .mosaic: return L("马赛克", "Mosaic")
+        case .spotlight: return L("聚光：其余部分变暗", "Spotlight: Dim the Rest")
+        case .magnifier: return L("局部放大", "Magnifier")
+        case .ruler: return L("测量", "Ruler")
         }
     }
 
@@ -19,8 +24,13 @@ extension Mark.Tool {
         case .rect: return "rectangle"
         case .oval: return "circle"
         case .pen: return "pencil"
+        case .highlighter: return "highlighter"
+        case .counter: return "1.circle"
         case .text: return "t.square"
         case .mosaic: return "checkerboard.rectangle"
+        case .spotlight: return "rectangle.inset.filled"
+        case .magnifier: return "plus.magnifyingglass"
+        case .ruler: return "ruler"
         }
     }
 }
@@ -38,8 +48,8 @@ struct AnnotationView: View {
 
     /// Just wide enough for the image, so the tools stay next to it on a wide screen.
     private func contentWidth(in available: CGSize) -> CGFloat {
-        let sides = 2 * (104 + DS.Space.l) + 2 * DS.Space.l
-        let height = max(available.height - DS.Size.header - 6 - DS.Space.s, 1)
+        let sides = 132 + 104 + 4 * DS.Space.l
+        let height = max(available.height - DS.Size.toolbar - 6 - DS.Space.s - DS.Space.l, 1)
         let imageWidth = session.size.width * min(height / session.size.height, 2)
         return min(max(imageWidth + sides, 640), available.width)
     }
@@ -48,45 +58,61 @@ struct AnnotationView: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 IconButton("chevron.left", help: L("返回，不保存", "Back without saving")) { model.cancelAnnotation() }
-                Text(L("标注图片", "Annotate Image")).font(DS.Typeface.title).accessibilityAddTraits(.isHeader)
+                Text(L("标注图片", "Annotate Image")).font(DS.Typeface.toolbar).accessibilityAddTraits(.isHeader)
                 Spacer()
                 QuietButton(title: L("撤销一步", "Undo Last Step")) { session.undo() }
                     // While typing, ⌘Z belongs to the text field.
                     .keyboardShortcut(session.typing == nil ? KeyboardShortcut("z") : nil)
-                    .disabled(session.marks.isEmpty && session.typing == nil)
+                    .disabled(!session.canUndo)
+                QuietButton(title: L("重做", "Redo")) { session.redo() }
+                    .keyboardShortcut(session.typing == nil ? KeyboardShortcut("z", modifiers: [.command, .shift]) : nil)
+                    .disabled(!session.canRedo)
                 PrimaryButton(title: L("完成", "Done")) { model.finishAnnotation() }
                     .tip(Self.doneHint).accessibilityHint(Self.doneHint)
             }
-            .frame(height: DS.Size.header)
+            .frame(height: DS.Size.toolbar)
             HStack(alignment: .top, spacing: DS.Space.l) {
-                tools.frame(width: 118)
+                // A low drawer has no room for all of them.
+                ViewThatFits(in: .vertical) {
+                    tools
+                    ScrollView { tools }.scrollIndicators(.never)
+                }
+                .frame(width: 132)
                 GeometryReader { canvas(in: $0.size) }
                 options.frame(width: 104)
             }
         }
-        .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.s)
+        .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.s).padding(.bottom, DS.Space.l)
     }
 
     private static var doneHint: String { L("存为新记录并复制，原图保留", "Save as a new entry and copy it. The original is kept") }
 
     private var tools: some View {
         VStack(spacing: DS.Space.xs) {
+            choice(L("选择", "Select"), "cursorarrow", isOn: session.isPicking) { session.isPicking = true }
+                .tip(L("点一个标注选中它，拖动移动，按 Delete 删除", "Click a mark to select it, drag to move it, press Delete to remove it"))
             ForEach(Mark.Tool.allCases) { tool in
-                Button { session.tool = tool } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: tool.symbol).frame(width: 17)
-                        Text(tool.title).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, DS.Space.m).frame(height: 32)
-                    .background(session.tool == tool ? DS.Palette.popover : .clear,
-                                in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .contentShape(Rectangle())
+                choice(tool == .spotlight ? L("聚光", "Spotlight") : tool.title, tool.symbol, isOn: !session.isPicking && session.tool == tool) {
+                    session.isPicking = false
+                    session.tool = tool
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(session.tool == tool ? .isSelected : [])
             }
         }
+    }
+
+    private func choice(_ title: String, _ symbol: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 17)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, DS.Space.m).frame(height: 32)
+            .background(isOn ? DS.Palette.popover : .clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private var options: some View {
@@ -110,7 +136,7 @@ struct AnnotationView: View {
             }
             if session.tool == .text {
                 TextFillButton(session: session)
-            } else if session.tool != .mosaic {
+            } else if ![.mosaic, .ruler, .spotlight].contains(session.tool) {
                 widths
             }
         }
@@ -119,16 +145,18 @@ struct AnnotationView: View {
 
     private var widths: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(L("粗细", "Thickness")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
+            Text(session.tool == .counter ? L("大小", "Size") : session.tool == .magnifier ? L("倍数", "Magnification") : L("粗细", "Thickness")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
             ForEach(AnnotationSession.widths.indices, id: \.self) { index in
                 let option = AnnotationSession.widths[index], on = session.widthIndex == index
                 Button { session.widthIndex = index } label: {
-                    Capsule().fill(DS.Palette.text).frame(height: option.points)
+                    Capsule().fill(DS.Palette.text)
+                        .frame(width: session.tool == .counter ? 8 + option.points * 1.5 : nil,
+                               height: session.tool == .counter ? 8 + option.points * 1.5 : option.points)
                         .padding(.horizontal, DS.Space.m).frame(width: 96, height: 28)
                         .background(on ? DS.Palette.popover : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).tip(option.name).accessibilityLabel(option.name)
+                .buttonStyle(.plain).tip(session.widthName(index)).accessibilityLabel(session.widthName(index))
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -186,31 +214,53 @@ struct AnnotationCanvas: View {
     let fit: CGFloat
     /// The part of the image that shows marks and can be drawn on, in points.
     let area: CGRect
+    /// What spotlights dim, if that is less than `area`.
+    var shaded: CGRect?
     /// Leaves a margin inside `area` for something else to be dragged there.
     var margin: CGFloat = 0
     @FocusState private var textFocused: Bool
     @State private var typingID = UUID()
+    @State private var hasPressed = false
+    /// On screen, around what is looked for.
+    static let reach: CGFloat = 6
 
     var body: some View {
         let scale = 1 / fit
         return ZStack(alignment: .topLeading) {
             Color.clear
-            let marks = session.marks + [session.drawing].compactMap { $0 }
+            // While a line is drawn with the ruler, that one counts.
+            let marks = session.marks + [session.unfinished].compactMap { $0 }
             // One canvas over everything would take 45 MB or more on a large Retina screen, even for a single arrow.
-            ForEach(AnnotationSession.inDrawingOrder(marks), id: \.offset) { drawn($0.element) }
+            let ordered = AnnotationSession.inDrawingOrder(marks)
+            ForEach(ordered.filter(\.element.isBelowShade), id: \.offset) { drawn($0.element) }
+            shade
+            ForEach(ordered.filter { !$0.element.isBelowShade }, id: \.offset) { drawn($0.element) }
+            if let index = session.selected, session.marks.indices.contains(index) { outline(session.marks[index]) }
             if let typing = session.typing { textField(typing) }
         }
         .contentShape(Path(area.insetBy(dx: margin, dy: margin)))
-        .pointerStyle(.rectSelection)
+        .pointerStyle(session.isPicking ? .default : .rectSelection)
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { drag in
                 func pixels(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x * scale, y: point.y * scale) }
+                if session.isPicking {
+                    if !hasPressed {
+                        hasPressed = true
+                        session.select(session.mark(at: pixels(drag.startLocation), reach: Self.reach * scale))
+                        session.startMoving(at: pixels(drag.startLocation))
+                    }
+                    session.move(to: pixels(drag.location))
+                    return
+                }
                 if session.tool == .text { return }
                 if session.drawing == nil { session.press(at: pixels(drag.startLocation), scale: scale) }
-                session.drag(to: pixels(drag.location))
+                session.drag(to: pixels(drag.location), isEven: NSEvent.modifierFlags.contains(.shift))
             }
             .onEnded { drag in
-                if session.tool == .text {
+                if session.isPicking {
+                    hasPressed = false
+                    session.endMoving()
+                } else if session.tool == .text {
                     session.press(at: CGPoint(x: drag.location.x * scale, y: drag.location.y * scale), scale: scale)
                     textFocused = true
                 } else {
@@ -218,6 +268,17 @@ struct AnnotationCanvas: View {
                 }
             })
         .accessibilityLabel(L("图片画布", "Image canvas"))
+    }
+
+    /// Plain rectangles need no bitmap, however large they are.
+    private var shade: some View {
+        let shaded = shaded ?? area
+        let parts = session.shade(in: shaded.applying(CGAffineTransform(scaleX: 1 / fit, y: 1 / fit)))
+        return ForEach(parts.indices, id: \.self) { index in
+            let part = parts[index].applying(CGAffineTransform(scaleX: fit, y: fit))
+            Color.black.opacity(AnnotationSession.shadeAlpha).frame(width: part.width, height: part.height).offset(x: part.minX, y: part.minY)
+        }
+        .allowsHitTesting(false)
     }
 
     /// A canvas just large enough for one mark.
@@ -236,6 +297,17 @@ struct AnnotationCanvas: View {
             .frame(width: part.width, height: part.height)
             .offset(x: part.minX, y: part.minY)
         }
+    }
+
+    /// Around the mark that is chosen.
+    private func outline(_ mark: Mark) -> some View {
+        let extent = session.extent(of: mark).applying(CGAffineTransform(scaleX: fit, y: fit)).insetBy(dx: -2, dy: -2)
+        return RoundedRectangle(cornerRadius: 3)
+            .strokeBorder(.white, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            .background(RoundedRectangle(cornerRadius: 3).strokeBorder(.black.opacity(0.7), lineWidth: 1))
+            .frame(width: max(extent.width, 1), height: max(extent.height, 1))
+            .offset(x: extent.minX, y: extent.minY)
+            .allowsHitTesting(false)
     }
 
     private func textField(_ typing: Mark) -> some View {
