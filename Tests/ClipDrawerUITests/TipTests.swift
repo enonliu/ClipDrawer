@@ -71,11 +71,13 @@ final class TipTests: XCTestCase {
         model.editNote("note")
         model.closeNote()
 
-        let focusPanel = onScreen(RootView(model: model, settings: settings, drawer: DrawerState(open: true, page: .focus)),
+        let everything = DrawerState(open: true, page: .focus)
+        everything.todoGroup = nil
+        let focusPanel = onScreen(RootView(model: model, settings: settings, drawer: everything),
                                   size: NSSize(width: 1400, height: 440))
         checkTips(language == .chinese
-                  ? ["搜索待办", "为它专注", "今天", "等待", "以后", "日期", "删除", "减 5 分钟", "开始计时", "加 5 分钟", "跳到休息", "播放声音，不用开始计时", "设置"]
-                  : ["Search to-dos", "Focus on This", "Today", "Waiting", "Later", "Date", "Delete", "5 minutes less", "Start",
+                  ? ["搜索待办", "为它专注", "移到今天：点一下，或按住拖到上面的灯", "移到等待：点一下，或按住拖到上面的灯", "移到以后：点一下，或按住拖到上面的灯", "日期", "删除", "减 5 分钟", "开始计时", "加 5 分钟", "跳到休息", "播放声音，不用开始计时", "设置"]
+                  : ["Search to-dos", "Focus on This", "Move to Today: click, or drag it to its lamp above", "Move to Waiting: click, or drag it to its lamp above", "Move to Later: click, or drag it to its lamp above", "Date", "Delete", "5 minutes less", "Start",
                      "5 minutes more", "Skip to the break", "Play without the timer", "Settings"], in: focusPanel)
         focusPanel.orderOut(nil)
 

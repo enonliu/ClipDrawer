@@ -30,6 +30,7 @@ struct PageSwitch: View {
         HStack(spacing: DS.Space.s) {
             ForEach(DrawerPage.allCases, id: \.self) { page in
                 Circle().fill(DS.Palette.text.opacity(drawer.page == page ? 1 : 0.35)).frame(width: 6, height: 6)
+                    .background { if page == .focus { Color.clear.lightTarget(.focusTab) } }
             }
         }
         .animation(DS.Motion.hover, value: drawer.page)

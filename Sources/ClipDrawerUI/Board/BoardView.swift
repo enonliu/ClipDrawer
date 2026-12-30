@@ -32,6 +32,7 @@ struct BoardView: View {
             HStack(spacing: 0) {
                 if let model, showsShelf { BoardShelf(model: model, canvases: model.canvases, board: board, actions: actions).transition(.move(edge: .leading)) }
                 GeometryReader { BoardCanvas(board: board, annotation: board.annotation, hasShelf: model != nil && showsShelf, available: $0.size) }
+                    .background { Stage() }
             }
             .clipped()
             .overlay(alignment: .bottom) { if let model { UndoDelete(canvases: model.canvases, restore: actions.restore) } }
@@ -55,11 +56,30 @@ struct BoardView: View {
     }
 }
 
+/// What the pictures lie on: faint dots under a little green light.
+private struct Stage: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let dots = Image(size: CGSize(width: 22, height: 22)) { context in
+            context.fill(Path(ellipseIn: CGRect(x: 10, y: 10, width: 2, height: 2)), with: .color(.gray.opacity(0.28)))
+        }
+        ZStack {
+            DS.Palette.stage
+            Rectangle().fill(ImagePaint(image: dots))
+            EllipticalGradient(colors: [DS.Palette.shot.opacity(colorScheme == .dark ? 0.15 : 0.10), DS.Palette.shot.opacity(0)], center: .top, startRadiusFraction: 0, endRadiusFraction: 0.7)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 private struct BoardToolbar: View {
     @ObservedObject var board: Board
     @ObservedObject var annotation: AnnotationSession
     let showsShelf: Binding<Bool>?
     let actions: BoardView.Actions
+    @Namespace private var marker
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The ruler counts pixels of a screen, and pictures here may have another size.
     private static let tools: [Mark.Tool] = [.rect, .oval, .arrow, .pen, .highlighter, .counter, .mosaic, .text, .spotlight, .magnifier]
@@ -79,9 +99,9 @@ private struct BoardToolbar: View {
                     }
                     divider
                 }
-                CaptureButton(symbol: "cursorarrow", help: L("选择和移动", "Select and Move"), isOn: board.tool == nil) { board.putAwayTool() }
+                CaptureButton(symbol: "cursorarrow", help: L("选择和移动", "Select and Move"), isOn: board.tool == nil, isTool: true) { board.putAwayTool() }
                 ForEach(Self.tools) { tool in
-                    CaptureButton(symbol: tool.symbol, help: tool.title, isOn: board.tool == tool) { board.choose(tool) }
+                    CaptureButton(symbol: tool.symbol, help: tool.title, isOn: board.tool == tool, isTool: true) { board.choose(tool) }
                 }
                 .disabled(isEmpty)
                 Spacer(minLength: DS.Space.s)
@@ -110,11 +130,13 @@ private struct BoardToolbar: View {
                 Group {
                     CaptureButton(symbol: "square.and.arrow.down", help: L("保存为文件（⌘S）", "Save to File (⌘S)"), action: actions.save)
                         .keyboardShortcut(shortcut("s"))
-                    CaptureButton(symbol: "checkmark", help: L("完成并复制（回车）", "Done and Copy (Return)"), tint: CaptureView.frameColor, action: actions.finish)
+                    CaptureButton(symbol: "checkmark", help: L("完成并复制（回车）", "Done and Copy (Return)"), isMain: true, action: actions.finish)
                 }
                 .disabled(isEmpty)
             }
             .frame(height: DS.Size.toolbar)
+            .environment(\.choices, marker)
+            .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: board.tool)
             // Always there, so that the canvas does not jump.
             ZStack {
                 if board.tool != nil { MarkOptions(annotation: annotation, tool: board.tool) }
@@ -137,6 +159,7 @@ private struct BoardCanvas: View {
     /// The part of the canvas that was shown when a drag began. It stays until the end, or the picture would run from the mouse.
     @State private var held: CGRect?
     @State private var pointer: CGPoint?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let margin: CGFloat = 32
 
@@ -154,12 +177,9 @@ private struct BoardCanvas: View {
         if let shown {
             canvas(shown, fit: available.width / shown.width)
         } else {
-            VStack(spacing: DS.Space.s) {
-                Image(systemName: "rectangle.3.group").font(.system(size: 30, weight: .light)).foregroundStyle(DS.Palette.faintText)
-                Text(hasShelf ? L("点左边的图片放进来，也可以截一张，或按 ⌘V 粘贴", "Click pictures on the left, take a screenshot, or press ⌘V to paste one")
-                     : L("截一张图，或按 ⌘V 粘贴图片", "Take a screenshot, or press ⌘V to paste a picture"))
-                    .font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
-            }
+            EmptyPicture(picture: .canvas, color: DS.Palette.shot, title: L("空白拼图", "Empty canvas"),
+                         detail: hasShelf ? L("点左边的图片放进来，也可以截一张，或按 ⌘V 粘贴", "Click pictures on the left, take a screenshot, or press ⌘V to paste one")
+                             : L("截一张图，或按 ⌘V 粘贴图片", "Take a screenshot, or press ⌘V to paste a picture"))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -198,18 +218,24 @@ private struct BoardCanvas: View {
                 PieceView(picture: piece.source.preview)
                     .frame(width: area.width, height: area.height).offset(x: area.minX, y: area.minY)
                     .allowsHitTesting(false)
+                    // From the shelf.
+                    .transition(.asymmetric(insertion: .offset(x: reduceMotion ? 0 : -160).combined(with: .scale(scale: reduceMotion ? 1 : 0.5)).combined(with: .opacity), removal: .opacity))
             }
             marks(shown, fit)
             if let piece = board.pieces.first(where: { $0.id == board.selected }) { frame(place(piece.frame)) }
             ForEach(board.guides.indices, id: \.self) { index in
                 let guide = board.guides[index]
-                Rectangle().fill(CaptureView.frameColor)
+                LinearGradient(stops: [.init(color: CaptureView.frameColor.opacity(0), location: 0), .init(color: CaptureView.frameColor, location: 0.2),
+                                       .init(color: CaptureView.frameColor, location: 0.8), .init(color: CaptureView.frameColor.opacity(0), location: 1)],
+                               startPoint: guide.isUpright ? .top : .leading, endPoint: guide.isUpright ? .bottom : .trailing)
                     .frame(width: guide.isUpright ? 1 : available.width, height: guide.isUpright ? available.height : 1)
                     .offset(x: guide.isUpright ? (guide.place - shown.minX) * fit - 0.5 : 0, y: guide.isUpright ? 0 : (guide.place - shown.minY) * fit - 0.5)
+                    .shadow(color: CaptureView.frameColor, radius: 5)
                     .allowsHitTesting(false)
             }
         }
         .frame(width: available.width, height: available.height, alignment: .topLeading)
+        .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: board.pieces.map(\.id))
     }
 
     private func style(_ hold: Board.Hold?) -> PointerStyle? {

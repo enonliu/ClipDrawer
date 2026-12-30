@@ -67,6 +67,7 @@ struct FavoritesColumn: View {
                 TagManagerButton(model: model)
             }
             .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
+            .background(alignment: .leading) { Color.clear.frame(width: 40, height: 20).padding(.leading, DS.Space.pane).lightTarget(.favorites) }
             if !isWide { kindBar.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.xs) }
             if !model.tags.isEmpty {
                 TagBar(model: model, listed: model.favorites.filter { kind == nil || $0.kind == kind }, tags: tags,
@@ -76,6 +77,7 @@ struct FavoritesColumn: View {
             lists(texts, images, tags, filter)
                 .scrollIndicators(.never)
                 .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: Shown(kind: kind, filter: filter))
+                .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: model.favorites.count)
         }
         .onChange(of: drawer.openings) {
             query = ""
@@ -93,6 +95,7 @@ struct FavoritesColumn: View {
             kindChip(L("文字", "Text"), L("只看文字", "Show only text"), .text)
             kindChip(L("图片", "Images"), L("只看图片", "Show only images"), .image)
         }
+        .environment(\.choiceTint, kind == .text ? DS.Palette.today : kind == .image ? DS.Palette.waiting : DS.Palette.all)
     }
 
     private func kindChip(_ title: String, _ label: String, _ value: Favorite.Kind?) -> some View {
@@ -121,7 +124,11 @@ struct FavoritesColumn: View {
         } else if showsImages {
             imageGrid(images, tags, filter)
         } else {
-            EmptyHint(text: emptyText(filter)).frame(maxHeight: .infinity, alignment: .top)
+            if query.isEmpty, filter == .all {
+                EmptyPicture(picture: .star, color: DS.Palette.amber, title: L("还没有收藏", "No favorites yet"), detail: emptyText(filter))
+            } else {
+                EmptyHint(text: emptyText(filter)).frame(maxHeight: .infinity, alignment: .top)
+            }
         }
     }
 
@@ -199,7 +206,7 @@ struct FavoritesColumn: View {
                     .overlay(alignment: .topTrailing) {
                         if hovering && renaming != favorite.id { ActionCluster(isOnPicture: true) { actions(favorite) }.padding(DS.Space.xs) }
                     }
-                    .peek(model.imageURL(favorite))
+                    .peek(model.imageURL(favorite), radius: DS.Radius.row)
                 if renaming == favorite.id {
                     nameField(favorite).padding(.top, DS.Space.line)
                 } else if !favorite.name.isEmpty {
@@ -242,10 +249,16 @@ private struct FavoriteActions: ViewModifier {
     let favorite: Favorite
     @Binding var renaming: UUID?
     @Binding var tagging: UUID?
+    @State private var copies = 0
 
     func body(content: Content) -> some View {
         content
-            .onTapGesture { if renaming != favorite.id { model.copy(favorite, plain: NSEvent.isOptionClick) } }
+            .sweep(copies)
+            .onTapGesture {
+                guard renaming != favorite.id else { return }
+                copies += 1
+                model.copy(favorite, plain: NSEvent.isOptionClick)
+            }
             .accessibilityAction(named: L("复制", "Copy")) { model.copy(favorite) }
             .onDrag { model.drag(favorite) }
             .onDrop(of: [.clipDrawerItem], isTargeted: nil) { _ in

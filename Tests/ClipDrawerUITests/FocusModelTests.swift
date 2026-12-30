@@ -33,7 +33,7 @@ final class FocusModelTests: XCTestCase {
         model.start()
         XCTAssertFalse(model.isPlaying)
         XCTAssertTrue(model.offersSounds)
-        model.playForThisRound()
+        model.play()
         XCTAssertTrue(model.isPlaying)
         XCTAssertFalse(model.offersSounds)
         model.pause()
@@ -87,6 +87,45 @@ final class FocusModelTests: XCTestCase {
         XCTAssertTrue(model.offersSounds)
         model.skip()
         XCTAssertFalse(model.offersSounds, "the round it was for is over")
+    }
+
+    /// Whichever button was used: the offer, the one of the sounds, or a tile.
+    func testSoundsStartedDuringARoundEndWithIt() {
+        let model = makeModel()
+        model.phaseEnded = { _ in }
+        model.start()
+        model.play()
+        now += 1500
+        model.tick()
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertTrue(model.soundsEnded)
+        now += 300
+        model.tick()
+        model.start()
+        model.set(.wind, to: 0.4)
+        XCTAssertTrue(model.isPlaying)
+        model.pause()
+        XCTAssertFalse(model.isPlaying)
+        model.start()
+        XCTAssertTrue(model.isPlaying)
+        model.skip()
+        XCTAssertFalse(model.isPlaying)
+    }
+
+    func testTheButtonOfATodoPausesAndGoesOn() {
+        let model = makeModel(), todo = UUID(), other = UUID()
+        model.toggle(for: todo)
+        XCTAssertTrue(model.isWorking)
+        now += 600
+        model.toggle(for: todo)
+        XCTAssertFalse(model.timer.isRunning)
+        model.toggle(for: todo)
+        XCTAssertEqual(model.secondsLeft, 900)
+        model.toggle(for: other)
+        XCTAssertEqual(model.todo, other)
+        XCTAssertTrue(model.isWorking)
+        XCTAssertEqual(model.secondsLeft, 900, "the time goes on for another to-do")
+        model.pause()
     }
 
     func testTurningASoundUpPlaysIt() {

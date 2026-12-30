@@ -25,6 +25,19 @@ enum DS {
         static let ringWash = adaptive(light: rgb(0xFF9A5C, 0.17), dark: rgb(0xFF9C62, 0.15))
         /// Breaks of the focus timer.
         static let rest = dynamic(light: 0x2FA36B, dark: 0x7AD3A3)
+        /// The four groups of to-dos, and what goes with them: a light each.
+        static let inbox = dynamic(light: 0x2F6FD6, dark: 0x7FB2FF)
+        static let today = dynamic(light: 0xD2405C, dark: 0xFF8B9C)
+        static let waiting = dynamic(light: 0x0F8577, dark: 0x5FD3C4)
+        static let later = dynamic(light: 0x6A52D6, dark: 0xB3A1FF)
+        /// A choice that stands for everything.
+        static let all = dynamic(light: 0x8A7A64, dark: 0xE9DFCF)
+        static let cozy = dynamic(light: 0xC93D58, dark: 0xF58A9B)
+        /// Screenshots and canvases.
+        static let shot = dynamic(light: 0x2F9E58, dark: 0x54C278)
+        /// What a canvas lies on.
+        static let stage = dynamic(light: 0xF1EFEA, dark: 0x0D0D0D)
+        static let overdue = dynamic(light: 0xC22F22, dark: 0xFF7A70)
         static let field = overlay(light: 0.05, dark: 0.075)
         static let line = overlay(light: 0.09, dark: 0.10)
         /// Between the entries of a list.
@@ -68,12 +81,14 @@ enum DS {
         /// A message that floats on its own.
         static let notice: CGFloat = 24
         /// Rows, pictures, tiles and fields.
-        static let row: CGFloat = 12
+        static let row: CGFloat = 14
+        /// The tiles of the sounds and the groups of to-dos.
+        static let tile: CGFloat = 16
         /// Small things: a thumbnail in a row, a button under the pointer.
         static let control: CGFloat = 8
     }
 
-    /// Every distance is one of these: 4, 8, 12, 16 or 20.
+    /// Every distance is one of these: 4, 8, 12, 16, 20 or 28.
     enum Space {
         static let xs: CGFloat = 4
         static let s: CGFloat = 8
@@ -83,10 +98,10 @@ enum DS {
         static let margin: CGFloat = 12
         static let gap: CGFloat = 20
         /// From the edge of a column to its text, whether that is a title, a choice or an entry.
-        static let pane: CGFloat = 20
+        static let pane: CGFloat = 28
         /// From the edge of a column to the highlight of a row or a choice, and from there to the text.
-        static let list: CGFloat = 8
-        static let rowInset: CGFloat = 12
+        static let list: CGFloat = 12
+        static let rowInset: CGFloat = 16
         /// Above and below what stands in a row.
         static let rowPadding: CGFloat = 12
         /// Between the first line of an entry and the smaller line that belongs to it.
@@ -106,10 +121,10 @@ enum DS {
         static let appIcon: CGFloat = 28
         /// A copied picture in the history.
         static let picture = CGSize(width: 104, height: 64)
-        static let historyRow: CGFloat = 64
+        static let historyRow: CGFloat = 68
         static let favoriteRow: CGFloat = 44
-        static let noteRow: CGFloat = 64
-        static let todoRow: CGFloat = 60
+        static let noteRow: CGFloat = 68
+        static let todoRow: CGFloat = 68
         /// The switch between the pages while the pointer is over it. What stands above it in the middle of a page is as wide.
         static let tabs = CGSize(width: 268, height: 28)
         /// The strip below the panes that holds the tabs.

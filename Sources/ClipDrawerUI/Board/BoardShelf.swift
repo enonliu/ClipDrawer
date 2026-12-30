@@ -28,6 +28,7 @@ struct BoardShelf: View {
     @ObservedObject var canvases: CanvasStore
     @ObservedObject var board: Board
     let actions: BoardView.Actions
+    @Namespace private var marker
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Entry: Identifiable {
@@ -108,6 +109,8 @@ struct BoardShelf: View {
                 }
                 .padding(.horizontal, DS.Space.s)
                 .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: entries.map(\.id))
+                .environment(\.choices, marker)
+                .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: board.id)
             }
             .onAppear { scroll.scrollTo(board.id) }
             .onChange(of: board.id) { withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion)) { scroll.scrollTo(board.id) } }
@@ -186,6 +189,7 @@ private struct DraftRow: View {
     let delete: (() -> Void)?
 
     private static let picture = CGSize(width: 64, height: 44)
+    @Environment(\.choices) private var choices
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
@@ -209,8 +213,12 @@ private struct DraftRow: View {
                 if let delete { IconButton("trash", help: L("删除这张草稿", "Delete This Draft"), action: delete) }
             }
         }
-        .background(isCurrent ? DS.Palette.chip : .clear, in: shape)
-        .overlay { if isCurrent { shape.strokeBorder(CaptureView.frameColor, lineWidth: 2) } }
+        .background {
+            if isCurrent {
+                let mark = shape.fill(DS.Palette.shot.opacity(0.13)).overlay(shape.strokeBorder(DS.Palette.shot, lineWidth: 1.5))
+                if let choices { mark.matchedGeometryEffect(id: "draft", in: choices) } else { mark }
+            }
+        }
         .contextMenu {
             if !isCurrent { Button(L("打开", "Open"), action: open) }
             if let delete { Button(L("删除这张草稿", "Delete This Draft"), role: .destructive, action: delete) }
@@ -231,7 +239,7 @@ private struct DraftRow: View {
         .frame(width: Self.picture.width, height: Self.picture.height)
         .background(DS.Palette.field).clipShape(shape).overlay(shape.strokeBorder(DS.Palette.line))
         // What is on the right is large enough already.
-        .peek(isCurrent ? nil : url)
+        .peek(isCurrent ? nil : url, radius: DS.Radius.control)
     }
 }
 
@@ -245,7 +253,8 @@ private struct RemovedDraft: View {
             Text(L("已删除", "Deleted")).font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText)
             Spacer(minLength: 0)
             Button(action: restore) {
-                Label(L("撤销", "Undo"), systemImage: "arrow.uturn.backward").font(DS.Typeface.bodyStrong).lineLimit(1).fixedSize()
+                Label { Text(L("撤销", "Undo")) } icon: { CountdownRing(seconds: Double(CanvasStore.undoTime)).frame(width: 14, height: 14) }
+                    .font(DS.Typeface.bodyStrong).lineLimit(1).fixedSize()
                     .padding(.horizontal, DS.Space.m).frame(height: 28)
                     .background(hovering ? DS.Palette.strongHover : DS.Palette.chip, in: Capsule()).contentShape(Capsule())
             }
@@ -277,7 +286,7 @@ private struct RecentPicture: View {
                 if let url { Thumbnail(url: url, size: size, showsAll: true, radius: DS.Radius.control).padding(DS.Space.xs) }
             }
             .frame(width: size.width, height: size.height)
-            .background(hovering ? DS.Palette.strongHover : DS.Palette.field, in: shape)
+            .background(DS.Palette.field, in: shape)
             .clipShape(shape)
             .overlay(alignment: .bottomLeading) {
                 if count > 0 {
@@ -300,7 +309,7 @@ private struct RecentPicture: View {
         .onHover { hasPointer = $0 }
         .animation(DS.Motion.hover, value: hovering).animation(DS.Motion.hover, value: count)
         .tip(label)
-        .peek(url)
+        .peek(url, radius: DS.Radius.row)
         .accessibilityLabel(label).accessibilityValue(count > 0 ? L("已在拼图里", "On the canvas") : "")
     }
 }

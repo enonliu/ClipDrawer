@@ -5,6 +5,7 @@ import SwiftUI
 struct CaptureView: View {
     @ObservedObject var session: CaptureSession
     @State private var pointer: CGPoint?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let frameColor = Color(red: 0.33, green: 0.76, blue: 0.47)
 
@@ -23,11 +24,16 @@ struct CaptureView: View {
                         .offset(x: selection.minX, y: selection.minY)
                 }
                 frame(selection)
-                if !session.isScrolling && !session.isDragging { toolbar(selection) }
+                ZStack(alignment: .topLeading) {
+                    if !session.isScrolling && !session.isDragging { toolbar(selection).transition(.scale(scale: 0.92).combined(with: .opacity)) }
+                }
+                .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: session.isDragging)
             } else if !session.isScrolling {
                 if let window = session.highlighted {
                     Rectangle().strokeBorder(Self.frameColor, lineWidth: 3)
                         .frame(width: window.width, height: window.height).offset(x: window.minX, y: window.minY)
+                        // From window to window it glides.
+                        .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: window)
                         .allowsHitTesting(false)
                 }
             }
@@ -53,6 +59,7 @@ struct CaptureView: View {
             part(0, hole.minY, hole.minX, hole.height)
             part(hole.maxX, hole.minY, all.width - hole.maxX, hole.height)
         }
+        .animation(session.selection == nil ? DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion) : nil, value: session.highlighted)
         .allowsHitTesting(false)
     }
 
@@ -81,6 +88,9 @@ struct CaptureView: View {
             Rectangle().strokeBorder(Self.frameColor, lineWidth: 2)
                 .frame(width: selection.width + 4, height: selection.height + 4)
                 .offset(x: selection.minX - 2, y: selection.minY - 2)
+            RunningFrame(isSet: !session.isDragging && !session.isScrolling)
+                .frame(width: selection.width + 2, height: selection.height + 2)
+                .offset(x: selection.minX - 1, y: selection.minY - 1)
             if !session.isScrolling {
                 ForEach(Selection.Grip.allCases, id: \.self) { grip in
                     RoundedRectangle(cornerRadius: 1.5).fill(Self.frameColor).frame(width: 7, height: 7)
@@ -110,6 +120,33 @@ struct CaptureView: View {
     }
 }
 
+/// Light that runs around the selection once it is made.
+private struct RunningFrame: View {
+    let isSet: Bool
+    @State private var progress = 1.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        RunningPart(progress: progress).stroke(Color(red: 0.85, green: 1, blue: 0.9), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            .opacity(progress < 1 ? 1 : 0)
+            .onChange(of: isSet, initial: true) {
+                guard isSet, !reduceMotion else { return }
+                progress = 0
+                withAnimation(.easeInOut(duration: 0.6)) { progress = 1 }
+            }
+    }
+}
+
+private struct RunningPart: Shape {
+    var progress: Double
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path { Path(rect).trimmedPath(from: max(progress * 1.2 - 0.2, 0), to: min(progress * 1.2, 1)) }
+}
+
 struct CaptureToolbar: View {
     @ObservedObject var session: CaptureSession
     @ObservedObject var annotation: AnnotationSession
@@ -124,6 +161,9 @@ struct CaptureToolbar: View {
     }
     /// The same with every tool, so that the buttons stay where they are.
     static let height = bar + gap + options
+
+    @Namespace private var tools
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Self.gap) {
@@ -140,9 +180,9 @@ struct CaptureToolbar: View {
     private var buttons: some View {
         HStack(spacing: 0) {
             CaptureButton(symbol: "cursorarrow", help: L("选择：拖动标注可移动，按 Delete 删除（V）", "Select: drag a mark to move it, press Delete to remove it (V)"),
-                          isOn: session.tool == nil) { session.putAwayTool() }
+                          isOn: session.tool == nil, isTool: true) { session.putAwayTool() }
             ForEach(Self.tools) { tool in
-                CaptureButton(symbol: tool.symbol, help: tool.title, isOn: session.tool == tool) { session.choose(tool) }
+                CaptureButton(symbol: tool.symbol, help: tool.title, isOn: session.tool == tool, isTool: true) { session.choose(tool) }
             }
             divider
             CaptureButton(symbol: "crop", help: L("贴合最近的边框或内容（A）。点一下边框只贴合那一边", "Fit to the nearest outline or content (A). Click an edge to fit only that one")) { session.fit() }
@@ -169,8 +209,10 @@ struct CaptureToolbar: View {
             CaptureButton(symbol: "pin", help: L("钉在屏幕上", "Pin to Screen")) { session.perform(.pin) }
             CaptureButton(symbol: "square.and.arrow.up", help: L("分享", "Share")) { session.perform(.share) }
             CaptureButton(symbol: "xmark", help: L("取消（Esc）", "Cancel (Esc)"), tint: Color(red: 0.94, green: 0.36, blue: 0.34)) { session.perform(.cancel) }
-            CaptureButton(symbol: "checkmark", help: session.isForBoard ? L("放进拼图（回车）", "Add to the Canvas (Return)") : L("完成并复制（回车）", "Done and Copy (Return)"), tint: CaptureView.frameColor) { session.perform(.done) }
+            CaptureButton(symbol: "checkmark", help: session.isForBoard ? L("放进拼图（回车）", "Add to the Canvas (Return)") : L("完成并复制（回车）", "Done and Copy (Return)"), isMain: true) { session.perform(.done) }
         }
+        .environment(\.choices, tools)
+        .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: session.tool)
         .padding(.horizontal, 10)
         .frame(width: Self.width(session), height: Self.bar)
         .captureSurface()
@@ -253,10 +295,15 @@ struct CaptureButton: View {
     var label: String?
     let help: String
     var isOn = false
+    /// One of the tools, of which one is in hand at a time. The mark of that one slides to the next.
+    var isTool = false
+    /// What finishes the picture.
+    var isMain = false
     var tint: Color?
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.choices) private var choices
 
     var body: some View {
         Button(action: action) {
@@ -264,11 +311,10 @@ struct CaptureButton: View {
                 if let label { Text(label) } else { Image(systemName: symbol) }
             }
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(tint ?? (isOn ? CaptureView.frameColor : DS.Palette.text))
+                .foregroundStyle(isMain || isTool && isOn ? Color(red: 0.03, green: 0.07, blue: 0.05) : tint ?? (isOn ? CaptureView.frameColor : DS.Palette.text))
                 .opacity(isEnabled ? 1 : 0.35)
                 .frame(width: 30, height: 30)
-                .background(isOn || hovering ? DS.Palette.strongHover : .clear,
-                            in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                .background { ground }
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
         }
@@ -278,6 +324,20 @@ struct CaptureButton: View {
         .tip(help)
         .accessibilityLabel(help)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    @ViewBuilder private var ground: some View {
+        if isMain {
+            // Brighter under the pointer, never darker: that looks as if it could not be used.
+            Circle().fill(hovering ? CaptureView.frameColor.mix(with: .white, by: 0.16) : CaptureView.frameColor)
+                .background { Circle().fill(CaptureView.frameColor.opacity(0.28)).padding(hovering && isEnabled ? -4 : 0) }
+                .opacity(isEnabled ? 1 : 0.35)
+        } else if isTool, isOn {
+            let marker = Circle().fill(CaptureView.frameColor).shadow(color: CaptureView.frameColor.opacity(0.5), radius: 7, y: 3)
+            if let choices { marker.matchedGeometryEffect(id: "tool", in: choices) } else { marker }
+        } else if isOn || hovering {
+            RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous).fill(DS.Palette.strongHover)
+        }
     }
 }
 

@@ -3,12 +3,14 @@ import ClipDrawerCore
 import SwiftUI
 
 extension View {
-    /// Shows a picture large, right next to the pointer, while that rests on its small version.
-    func peek(_ url: URL?) -> some View { modifier(Peek(url: url)) }
+    /// Shows a picture larger on a card right next to the pointer, while that rests on its small version.
+    /// The small one only gets a quiet edge meanwhile.
+    func peek(_ url: URL?, radius: CGFloat? = nil) -> some View { modifier(Peek(url: url, radius: radius)) }
 }
 
 private struct Peek: ViewModifier {
     let url: URL?
+    let radius: CGFloat?
     @State private var hasPointer = false
 
     func body(content: Content) -> some View {
@@ -16,6 +18,12 @@ private struct Peek: ViewModifier {
             .background {
                 // Only there while it is needed, as with tips.
                 if hasPointer, let url { PeekAnchor(url: url).accessibilityHidden(true).transition(.identity) }
+            }
+            .overlay {
+                if let radius {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(DS.Palette.faintText, lineWidth: 1.5)
+                        .opacity(hasPointer ? 1 : 0).animation(DS.Motion.hover, value: hasPointer).allowsHitTesting(false)
+                }
             }
             .onHover { hasPointer = $0 }
     }
@@ -61,7 +69,9 @@ final class PicturePeek {
     static let delay = 0.3
     /// Between the pointer and the large picture.
     nonisolated static let distance: CGFloat = 20
-    nonisolated static let largest = CGSize(width: 900, height: 700)
+    /// Of the picture. With the edge of the card around it that makes 320 by 240.
+    nonisolated static let largest = CGSize(width: 308, height: 228)
+    nonisolated static let edge: CGFloat = 6
 
     private(set) var window: NSPanel?
     private weak var anchor: PeekAnchorView?
@@ -87,7 +97,7 @@ final class PicturePeek {
             }
             return event
         }
-        wait(isMovingOn ? 0.15 : Self.delay)
+        wait(isMovingOn ? 0.12 : Self.delay)
     }
 
     private func wait(_ delay: TimeInterval) {
@@ -147,8 +157,9 @@ final class PicturePeek {
         let room = Self.room(small: small, screen: screen.frame), density = screen.backingScaleFactor
         self.room = room
         loading = Task { [weak self, weak parent] in
-            guard let found = await Thumbnails.shared.large(url, in: room.size, density: density), !Task.isCancelled, let self, let parent else { return }
-            self.present(found.image, isPart: found.isPart, frame: Self.frame(found.size, in: room, pointer: NSEvent.mouseLocation), above: parent)
+            let inner = CGSize(width: room.width - 2 * Self.edge, height: room.height - 2 * Self.edge)
+            guard let found = await Thumbnails.shared.large(url, in: inner, density: density), !Task.isCancelled, let self, let parent else { return }
+            self.present(found.image, isPart: found.isPart, frame: Self.frame(CGSize(width: found.size.width + 2 * Self.edge, height: found.size.height + 2 * Self.edge), in: room, pointer: NSEvent.mouseLocation), above: parent)
         }
     }
 
@@ -170,14 +181,15 @@ final class PicturePeek {
         window.ignoresMouseEvents = true
         window.animationBehavior = .none
         window.hasShadow = true
-        let view = LargePicture(image, note: isPart ? L("图片很长，只显示开头", "Only the beginning of a long picture") : nil)
+        let view = PictureCard(image, note: isPart ? L("图片很长，只显示开头", "Only the beginning of a long picture") : nil)
         window.contentView = view
         self.window = window
         window.setFrame(frame, display: true)
         window.alphaValue = 0
         window.orderFrontRegardless()
+        view.grow(fromLeft: frame.midX > NSEvent.mouseLocation.x)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
+            context.duration = 0.14
             window.animator().alphaValue = 1
         }
     }
@@ -191,7 +203,7 @@ final class PicturePeek {
         let left = CGRect(x: all.minX, y: all.minY, width: max(small.maxX - all.minX, 0), height: all.height)
         // As much as is left when the pointer is at the far edge.
         let taken = small.width + distance
-        return right.width - taken >= min(480, left.width - taken) ? right.divided(atDistance: taken, from: .minXEdge).remainder
+        return right.width - taken >= min(320, left.width - taken) ? right.divided(atDistance: taken, from: .minXEdge).remainder
             : left.divided(atDistance: taken, from: .maxXEdge).remainder
     }
 
@@ -221,6 +233,41 @@ final class PicturePeek {
     }
 }
 
+private final class PictureCard: NSView {
+    init(_ image: CGImage, note: String?) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(DS.Palette.popover).cgColor
+        layer?.cornerRadius = DS.Radius.tile
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.gray.withAlphaComponent(0.3).cgColor
+        let picture = LargePicture(image, note: note)
+        picture.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(picture)
+        let edge = PicturePeek.edge
+        NSLayoutConstraint.activate([picture.leadingAnchor.constraint(equalTo: leadingAnchor, constant: edge), picture.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -edge),
+                                     picture.topAnchor.constraint(equalTo: topAnchor, constant: edge), picture.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -edge)])
+    }
+
+    /// Opens from the side of the pointer.
+    func grow(fromLeft: Bool) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer else { return }
+        let anchor = CGPoint(x: fromLeft ? 0 : bounds.width, y: bounds.height / 2), scale: CGFloat = 0.96
+        // Around that point, wherever AppKit keeps the anchor of the layer.
+        let pivot = CGPoint(x: anchor.x - bounds.width * layer.anchorPoint.x, y: anchor.y - bounds.height * layer.anchorPoint.y)
+        let small = CATransform3DConcat(CATransform3DMakeScale(scale, scale, 1), CATransform3DMakeTranslation(pivot.x * (1 - scale), pivot.y * (1 - scale), 0))
+        let growth = CABasicAnimation(keyPath: "transform")
+        growth.fromValue = NSValue(caTransform3D: small)
+        growth.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        growth.duration = 0.24
+        growth.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
+        layer.add(growth, forKey: "grow")
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+}
+
 private final class LargePicture: NSView {
     init(_ image: CGImage, note: String?) {
         super.init(frame: .zero)
@@ -228,11 +275,9 @@ private final class LargePicture: NSView {
         layerContentsRedrawPolicy = .never
         layer?.contents = image
         layer?.contentsGravity = .resize
-        layer?.cornerRadius = DS.Radius.row
+        layer?.cornerRadius = 10
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.gray.withAlphaComponent(0.4).cgColor
         // Behind transparent pictures.
         layer?.backgroundColor = NSColor(DS.Palette.panel).cgColor
         guard let note else { return }

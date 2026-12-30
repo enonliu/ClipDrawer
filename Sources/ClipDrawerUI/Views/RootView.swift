@@ -9,6 +9,7 @@ public struct RootView: View {
     @State private var heightAtDragStart: Double?
     @State private var weightsAtDragStart: (Double, Double)?
     @State private var spotlight = Spotlight()
+    @State private var lights = LightShow()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(model: AppModel, settings: AppSettings, drawer: DrawerState, onResize: @escaping () -> Void = {}) {
@@ -48,6 +49,9 @@ public struct RootView: View {
             .environment(\.dismissals, drawer.openings + drawer.clicksAside)
             .contentShape(Rectangle())
             .onTapGesture { drawer.clickAside() }
+            .overlay { LightFlights(show: lights) }
+            .coordinateSpace(.named(LightShow.space))
+            .environment(\.lights, lights)
             .drawerSurface()
         }
         .clipped()
@@ -57,8 +61,8 @@ public struct RootView: View {
         .id(Language.current)
     }
 
-    /// A page comes in from its own side and leaves to it.
-    private func turning(from side: CGFloat) -> AnyTransition { .offset(x: side * DS.Space.l).combined(with: .intoFocus(scale: 1)) }
+    /// A page glides in from its own side and leaves to it. With less motion it only fades.
+    private func turning(from side: CGFloat) -> AnyTransition { reduceMotion ? .opacity : .offset(x: side * 72).combined(with: .opacity) }
 
     private func columns(width: CGFloat) -> some View {
         let visible = settings.visibleColumns

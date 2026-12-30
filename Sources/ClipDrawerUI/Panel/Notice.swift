@@ -78,7 +78,7 @@ extension Notice.Content {
         }
         let minutes = Int(focus.timer.phase.length / 60)
         return Self(symbol: "cup.and.saucer", title: L("专注结束，休息 \(minutes) 分钟", "Well done. Take \(minutes) minutes off"),
-                    detail: todo ?? L("今天完成 \(focus.roundsToday) 轮", "Rounds today: \(focus.roundsToday)"),
+                    detail: focus.soundsEnded ? L("白噪音已停", "The sounds have stopped") : todo ?? L("今天完成 \(focus.roundsToday) 轮", "Rounds today: \(focus.roundsToday)"),
                     action: (L("跳过休息", "Skip the Break"), { focus.skip() }))
     }
 

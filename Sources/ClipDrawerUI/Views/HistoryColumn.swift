@@ -44,16 +44,14 @@ struct HistoryColumn: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         SeparatedRows(items: items, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) { HistoryRow(model: model, item: $0, now: now) }
-                        if items.isEmpty {
-                            EmptyHint(text: model.history.isEmpty ? L("复制过的内容会出现在这里", "What you copy shows up here")
-                                : query.isEmpty ? L("还没有这一类内容", "Nothing of this kind yet") : L("没有找到", "Nothing found"))
-                        }
                     }
                     .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
                     .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: category)
+                    .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: items.first?.id)
                 }
                 .scrollIndicators(.never)
                 .fadesOut()
+                .overlay { if items.isEmpty { nothing } }
                 .onChange(of: drawer.openings) {
                     query = ""
                     isSearching = false
@@ -64,6 +62,18 @@ struct HistoryColumn: View {
                     if let first = self.items.first { scroll.scrollTo(first.id, anchor: .top) }
                 }
             }
+        }
+        .background { GroupLight(color: category?.color ?? DS.Palette.all, x: width / 2, width: min(800, width)).opacity(category == nil ? 0 : 1) }
+        .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: category)
+    }
+
+    @ViewBuilder private var nothing: some View {
+        if !query.isEmpty {
+            EmptyHint(text: L("没有找到", "Nothing found")).frame(maxHeight: .infinity, alignment: .top)
+        } else if model.history.isEmpty {
+            EmptyPicture(picture: .copy, title: L("还没有复制过内容", "Nothing copied yet"), detail: L("复制过的内容会出现在这里", "What you copy shows up here"))
+        } else {
+            EmptyPicture(picture: .copy, color: category?.color ?? DS.Palette.all, title: L("还没有这一类内容", "Nothing of this kind yet"))
         }
     }
 }
@@ -88,6 +98,7 @@ private struct CategoryBar: View {
                 chip(kind.title, kind.label, isOn: category == kind) { category = category == kind ? nil : kind }
             }
         }
+        .environment(\.choiceTint, category?.color ?? DS.Palette.all)
         .fixedSize()
     }
 
@@ -99,6 +110,16 @@ private struct CategoryBar: View {
 }
 
 private extension ClipCategory {
+    var color: Color {
+        switch self {
+        case .text: return DS.Palette.today
+        case .links: return DS.Palette.inbox
+        case .images: return DS.Palette.waiting
+        case .files: return DS.Palette.all
+        case .colors: return DS.Palette.later
+        }
+    }
+
     var title: String {
         switch self {
         case .text: return L("文字", "Text")
@@ -133,6 +154,8 @@ private struct HistoryRow: View {
     let model: AppModel
     let item: ClipItem
     let now: Date
+    @State private var copies = 0
+    @Environment(\.lights) private var lights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -156,7 +179,7 @@ private struct HistoryRow: View {
             .rowActions(isShown: hovering, trailing: DS.Space.rowInset) {
                 if item.kind == .text {
                     IconButton("pencil", help: L("编辑", "Edit")) { model.edit(item) }
-                    IconButton("checkmark.circle", help: L("转为待办", "Make a To-Do")) { animate { model.addTodo(from: item) } }
+                    IconButton("checkmark.circle", help: L("转为待办", "Make a To-Do")) { makeTodo() }
                 }
                 if model.imageURL(item) != nil {
                     IconButton("pencil.tip.crop.circle", help: L("标注", "Annotate")) { model.annotate(item) }
@@ -171,7 +194,12 @@ private struct HistoryRow: View {
                 }
             }
         }
-        .onTapGesture { model.copy(item, plain: NSEvent.isOptionClick) }
+        .sweep(copies)
+        .onTapGesture {
+            // Seen while the drawer leaves, which does not wait for it.
+            copies += 1
+            model.copy(item, plain: NSEvent.isOptionClick)
+        }
         .modifier(DragOut(isOn: model.canDrag(item)) { model.drag(item) })
         .accessibilityAction(named: L("复制", "Copy")) { model.copy(item) }
         .contextMenu {
@@ -185,7 +213,7 @@ private struct HistoryRow: View {
                 Button(L("标注", "Annotate")) { model.annotate(item) }
                 Button(L("放进拼图", "Add to Canvas")) { model.combine(item) }
             }
-            if item.kind == .text { Button(L("转为待办", "Make a To-Do")) { animate { model.addTodo(from: item) } } }
+            if item.kind == .text { Button(L("转为待办", "Make a To-Do")) { makeTodo() } }
             Divider()
             Button(L("删除", "Delete"), role: .destructive) { animate { model.delete(item) } }
         }
@@ -195,7 +223,15 @@ private struct HistoryRow: View {
         withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), action)
     }
 
-    private func toggleFavorite() { animate { model.toggleFavorite(item) } }
+    private func toggleFavorite() {
+        if !model.isFavorite(item) { lights?.fly(to: .favorites, color: DS.Palette.amber) }
+        animate { model.toggleFavorite(item) }
+    }
+
+    private func makeTodo() {
+        lights?.fly(to: .focusTab, color: DS.Palette.inbox)
+        animate { model.addTodo(from: item) }
+    }
 
     /// What the entry looks like, where words do not tell.
     @ViewBuilder private var preview: some View {
@@ -204,7 +240,7 @@ private struct HistoryRow: View {
             Thumbnail(url: picture, size: DS.Size.picture)
                 .frame(width: DS.Size.picture.width, height: DS.Size.picture.height)
                 .background(DS.Palette.field).clipShape(shape).overlay(shape.strokeBorder(DS.Palette.line))
-                .peek(picture)
+                .peek(picture, radius: DS.Radius.control)
         } else if let color = item.color {
             let shape = RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
             shape.fill(Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha))

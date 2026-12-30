@@ -109,6 +109,7 @@ final class CaptureController {
         countdown?.invalidate()
         countdown = nil
         notice.hide()
+        CopiedFlash.hide()
         guard ScreenCapture.isAllowed else { askForPermission(); return }
         isStarting = true
         isForBoard = forBoard
@@ -346,7 +347,11 @@ final class CaptureController {
                 }
                 guard let payload = picture(session) else { return explainNoPicture() }
                 keepForLater(session)
-                if action == .done { model.addScreenshot(payload); return }
+                if action == .done {
+                    model.addScreenshot(payload)
+                    CopiedFlash.show(Self.onScreen(selection, cover.screen))
+                    return
+                }
                 // On screen it stays as sharp as the original. Copied or saved it has the chosen size.
                 let sharp = session.reduction > 1 ? session.annotation.export(crop: session.selectionInPixels)?.png : nil
                 guard let shown = sharp ?? payload.png else { return }

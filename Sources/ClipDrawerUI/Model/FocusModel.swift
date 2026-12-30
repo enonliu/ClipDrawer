@@ -6,12 +6,16 @@ import ClipDrawerCore
 public final class FocusModel: ObservableObject {
     @Published public private(set) var timer: FocusTimer
     @Published public private(set) var sounds: Soundscape
-    /// Sounds started by hand. They go on whatever the timer does, until they are stopped by hand.
+    /// Sounds started without a round. They go on whatever the timer does, until they are stopped by hand.
     @Published private var playsOnItsOwn = false
-    /// Sounds that were asked for at the start of a round. They pause with the timer and end with the round.
+    /// Sounds started during a round, whichever button was used. They pause with the timer and end with the round.
     @Published private var playsForThisRound = false
     /// Whether to ask, because a round has just begun in silence. The timer never starts a sound by itself.
     @Published public private(set) var offersSounds = false
+    /// How many phases have ended by themselves.
+    @Published private(set) var phasesEnded = 0
+    /// Whether the round that ended last took its sounds with it.
+    private(set) var soundsEnded = false
     /// Whole seconds left, so that views change once a second.
     @Published public private(set) var secondsLeft = 0
     /// The to-do being worked on.
@@ -75,7 +79,13 @@ public final class FocusModel: ObservableObject {
         start()
     }
 
+    /// The button of a to-do and the one below the time work the same timer.
+    public func toggle(for id: UUID) {
+        if todo == id, isWorking { pause() } else { start(for: id) }
+    }
+
     private func endRound() {
+        soundsEnded = playsForThisRound && !playsOnItsOwn && !sounds.levels.isEmpty
         playsForThisRound = false
         offersSounds = false
     }
@@ -87,6 +97,7 @@ public final class FocusModel: ObservableObject {
             defaults.set(today, forKey: "focusDay")
             endRound()
             update()
+            phasesEnded += 1
             if ended == .focus, let todo { roundFinished(todo) }
             phaseEnded(ended)
         } else {
@@ -119,17 +130,10 @@ public final class FocusModel: ObservableObject {
 
     // MARK: Sounds
 
-    /// Plays without the timer, until it is stopped by hand.
+    /// Until the round is over, or without one until it is stopped by hand.
     public func play() {
         guard !sounds.levels.isEmpty else { return }
-        playsOnItsOwn = true
-        offersSounds = false
-        mix()
-    }
-
-    /// The answer to the offer.
-    public func playForThisRound() {
-        playsForThisRound = true
+        if isWorking { playsForThisRound = true } else { playsOnItsOwn = true }
         offersSounds = false
         mix()
     }

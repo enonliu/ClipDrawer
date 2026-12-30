@@ -15,8 +15,14 @@ struct NotesColumn: View {
 
     var body: some View {
         Group {
-            if let editor = model.editor { self.editor(editor) } else { list }
+            // The note unfolds in the place of the list.
+            if let editor = model.editor {
+                self.editor(editor).transition(.offset(y: DS.Space.l).combined(with: .opacity))
+            } else {
+                list.transition(.opacity)
+            }
         }
+        .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: model.editor == nil)
         .onChange(of: drawer.openings) { query = "" }
     }
 
@@ -31,12 +37,18 @@ struct NotesColumn: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     SeparatedRows(items: notes) { row($0) }
-                    if notes.isEmpty { EmptyHint(text: model.notes.isEmpty ? L("点 + 写第一条笔记", "Click + to write your first note") : L("没有找到", "Nothing found")) }
                 }
                 .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
             }
             .scrollIndicators(.never)
             .fadesOut()
+            .overlay {
+                if model.notes.isEmpty {
+                    EmptyPicture(picture: .note, color: DS.Palette.shot, title: L("还没有笔记", "No notes yet"), detail: L("点 + 写第一条笔记", "Click + to write your first note"))
+                } else if notes.isEmpty {
+                    EmptyHint(text: L("没有找到", "Nothing found")).frame(maxHeight: .infinity, alignment: .top)
+                }
+            }
         }
     }
 
@@ -44,7 +56,8 @@ struct NotesColumn: View {
         VStack(spacing: 0) {
             HStack(spacing: DS.Space.xs) {
                 IconButton("chevron.left", help: L("返回列表", "Back to the list")) { model.closeNote() }
-                Text(L("自动保存", "Saved automatically")).font(.system(size: 12)).foregroundStyle(DS.Palette.secondaryText)
+                SavingDot(isSaved: editor.isSaved)
+                Text(L("自动保存", "Saved automatically")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)
                 Spacer()
                 pinButton(editor.filename, isPinned: model.isPinned(editor.filename))
                 IconButton("trash", help: L("移到废纸篓", "Move to Trash")) { deleteOpenNote() }
@@ -83,9 +96,10 @@ struct NotesColumn: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(lines.first.map(String.init) ?? L("空白笔记", "Empty note")).font(DS.Typeface.entryStrong)
                     Spacer(minLength: 0)
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
+                        if let steps = Checklist.progress(of: note.text) { ProgressRing(done: steps.done, all: steps.all) }
                         if note.isPinned {
-                            Image(systemName: "pin.fill").font(.system(size: 9))
+                            Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(DS.Palette.amber)
                                 .accessibilityLabel(L("已置顶", "Pinned"))
                         }
                         Text(DateLabel.day(note.modified))
@@ -109,6 +123,32 @@ struct NotesColumn: View {
             Divider()
             Button(L("移到废纸篓", "Move to Trash"), role: .destructive) { model.delete(note) }
         }
+    }
+}
+
+/// Yellow while there is something that is not on disk yet.
+private struct SavingDot: View {
+    let isSaved: Bool
+
+    var body: some View {
+        Circle().fill(isSaved ? DS.Palette.shot : DS.Palette.amber).frame(width: 7, height: 7)
+            .animation(DS.Motion.move, value: isSaved).accessibilityHidden(true)
+    }
+}
+
+/// How much of a checklist is done.
+private struct ProgressRing: View {
+    let done: Int
+    let all: Int
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(DS.Palette.strongHover, lineWidth: 2)
+            Circle().trim(from: 0, to: Double(done) / Double(all)).stroke(DS.Palette.shot, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 11, height: 11)
+        .accessibilityElement().accessibilityLabel(L("清单完成 \(done)/\(all)", "\(done) of \(all) done"))
     }
 }
 

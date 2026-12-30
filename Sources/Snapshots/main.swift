@@ -206,12 +206,32 @@ func renderAll(in language: Language, to output: URL) throws {
             try render(NoticePreview.view(focus: model.focus), size: NSSize(width: 560, height: 90), theme: theme,
                        to: output.appendingPathComponent("notice-\(theme.rawValue).png"))
         }
+        // Heard during the round, all groups at once, and paused.
+        let all = DrawerState(open: true, page: .focus)
+        all.todoGroup = nil
+        let allRoot = RootView(model: model, settings: settings, drawer: all)
+        model.focus.play()
+        for theme in [Theme.dark, .light] {
+            settings.theme = theme
+            try render(allRoot, size: NSSize(width: 1512, height: 540), theme: theme, to: output.appendingPathComponent("focus-all-\(theme.rawValue).png"))
+        }
         settings.theme = .dark
         model.focus.pause()
+        for group in TodoGroup.allCases {
+            all.todoGroup = group
+            try render(allRoot, size: NSSize(width: 1512, height: 540), theme: .dark, to: output.appendingPathComponent("focus-\(group.rawValue).png"))
+        }
     }
+    let none = output.appendingPathComponent("no-data")
+    let empty = try AppModel(settings: settings, supportDirectory: none, pasteboard: NSPasteboard(name: .init("clipdrawer.snapshots.empty")))
+    for page in DrawerPage.allCases {
+        try render(RootView(model: empty, settings: settings, drawer: DrawerState(open: true, page: page)), size: NSSize(width: 1512, height: 540), theme: .dark,
+                   to: output.appendingPathComponent("empty-\(page).png"))
+    }
+    try? FileManager.default.removeItem(at: none)
     try render(root.environment(\.showsHover, true), size: NSSize(width: 1512, height: 540), theme: .dark,
                to: output.appendingPathComponent("hover.png"))
-    for (name, tip) in [("history", L("编辑", "Edit")), ("favorite", L("取消收藏", "Remove from Favorites")), ("todo", L("以后", "Later")), ("notes", L("新建笔记", "New Note"))] {
+    for (name, tip) in [("history", L("编辑", "Edit")), ("favorite", L("取消收藏", "Remove from Favorites")), ("todo", L("移到以后：点一下，或按住拖到上面的灯", "Move to Later: click, or drag it to its lamp above")), ("notes", L("新建笔记", "New Note"))] {
         try render((name == "todo" ? focusRoot : root).environment(\.showsHover, true), size: NSSize(width: 1512, height: 540), theme: .dark, tip: tip,
                    to: output.appendingPathComponent("tip-\(name).png"))
     }

@@ -8,22 +8,26 @@ struct FocusPage: View {
     @ObservedObject var focus: FocusModel
     let drawer: DrawerState
     let spotlight: Spotlight
+    @State private var light = FocusLight()
 
     var body: some View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
-                TodoColumn(model: model, drawer: drawer, focused: focus.todo, isWorking: focus.isWorking).pane()
-                    .lit(.todos, by: spotlight)
+                // It brings a light of its own, in the color of the group that is shown.
+                TodoColumn(model: model, drawer: drawer, focus: focus, light: light)
+                    .lit(.todos, by: spotlight, hasLamp: false)
                 ColumnGap()
-                FocusDial(model: model, focus: focus)
+                FocusDial(model: model, focus: focus, light: light)
                     .frame(width: min(max(geometry.size.width * 0.29, DS.Size.tabs.width + 24), 430))
                     .lit(.timer, by: spotlight, isFirst: true, isWarm: focus.isWorking)
                 ColumnGap()
-                SoundMixer(focus: focus).pane()
+                SoundMixer(focus: focus, light: light).pane()
                     // The light answers the question beside the timer: this is where the sounds are.
                     .lit(.sounds, by: spotlight, isCalling: focus.offersSounds)
             }
         }
+        .overlay { FocusBeams(focus: focus, light: light) }
+        .coordinateSpace(.named(FocusLight.space))
         .padding([.horizontal, .top], DS.Space.margin)
     }
 }
@@ -33,7 +37,12 @@ struct FocusPage: View {
 private struct FocusDial: View {
     @ObservedObject var model: AppModel
     @ObservedObject var focus: FocusModel
+    let light: FocusLight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var overButton = false
+    /// Grows when a phase is over by itself, and when light sets out around the ring.
+    @State private var ends = 0
+    @State private var starts = 0
 
     private var isFocus: Bool { focus.timer.phase == .focus }
 
@@ -56,7 +65,13 @@ private struct FocusDial: View {
             Circle().trim(from: 0, to: min(Double(focus.secondsLeft) / focus.timer.total, 1))
                 .stroke(isFocus ? DS.Palette.ring : DS.Palette.rest, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90)).padding(size * 0.047)
+                // Dim until it runs.
+                .opacity(focus.timer.isRunning ? 1 : 0.4)
                 .animation(reduceMotion ? nil : .linear(duration: 1), value: focus.secondsLeft)
+                .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: focus.timer.isRunning)
+                .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: isFocus)
+            RunningLight(count: starts, line: line).padding(size * 0.047)
+            Ripples(count: ends, color: isFocus ? DS.Palette.ring : DS.Palette.rest).padding(size * 0.03)
             VStack(spacing: size * 0.034) {
                 if size > 200 { Text(status).foregroundStyle(DS.Palette.secondaryText) }
                 RollingTime(seconds: focus.secondsLeft, stepsBackColon: true)
@@ -82,6 +97,9 @@ private struct FocusDial: View {
             .lineLimit(1)
         }
         .frame(width: size, height: size)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(FocusLight.space)) } action: { light.disc = $0 }
+        .onChange(of: focus.isWorking) { if focus.isWorking { starts += 1 } }
+        .onChange(of: focus.phasesEnded) { ends += 1 }
         .accessibilityElement(children: focus.offersSounds ? .contain : .ignore)
         .accessibilityLabel(status)
         .accessibilityValue(FocusModel.clock(focus.secondsLeft) + L("，\(roundsLabel)", ", \(roundsLabel)"))
@@ -111,18 +129,25 @@ private struct FocusDial: View {
     private var controls: some View {
         HStack(spacing: inset) {
             step("−5", L("减 5 分钟", "5 minutes less")) { focus.add(minutes: -5) }
-            Button { focus.timer.isRunning ? focus.pause() : focus.start() } label: {
+            Button {
+                light.beganInRow = false
+                focus.timer.isRunning ? focus.pause() : focus.start()
+            } label: {
                 HStack(spacing: DS.Space.s) {
                     Image(systemName: focus.timer.isRunning ? "pause.fill" : "play.fill")
+                        .contentTransition(.symbolEffect(.replace)).scaleEffect(overButton && !reduceMotion ? 1.15 : 1)
                     Text(focus.timer.isRunning ? startLabel : focus.timer.isUntouched ? L("开始", "Start") : startLabel)
                 }
                 .font(DS.Typeface.entryStrong).lineLimit(1)
                 .foregroundStyle(DS.Palette.onAccent)
                 .frame(maxWidth: .infinity).frame(height: button)
                 .background(DS.Palette.accent, in: Capsule())
+                .halo(overButton, width: 5)
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressFeedback())
+            .onHover { overButton = $0 }
+            .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: overButton)
             .tip(startLabel)
             .accessibilityLabel(startLabel)
             step("+5", L("加 5 分钟", "5 minutes more")) { focus.add(minutes: 5) }
@@ -165,6 +190,78 @@ private struct FocusDial: View {
     }
 }
 
+/// Light that sets out from the to-do and runs around the ring once when a round begins.
+private struct RunningLight: View {
+    let count: Int
+    let line: CGFloat
+    @State private var progress = 1.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // It starts at the left, where the light from the to-do arrives.
+        Comet(progress: progress)
+            .stroke(DS.Palette.ring.mix(with: .white, by: 0.55), style: StrokeStyle(lineWidth: line, lineCap: .round))
+            .rotationEffect(.degrees(180)).opacity(progress < 1 ? 1 : 0)
+            .allowsHitTesting(false)
+            .onChange(of: count) {
+                guard !reduceMotion else { return }
+                progress = 0
+                withAnimation(.easeInOut(duration: 0.9).delay(0.36)) { progress = 1 }
+            }
+    }
+}
+
+private struct Comet: Shape {
+    var progress: Double
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        // At the end its tail catches up.
+        let head = min(progress * 1.18, 1), tail = max(progress * 1.18 - 0.18, 0)
+        return Circle().path(in: rect).trimmedPath(from: tail, to: head)
+    }
+}
+
+/// Three rings that open and fade when a phase is over.
+private struct Ripples: View {
+    let count: Int
+    let color: Color
+    @State private var progress = 1.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Color.clear.modifier(Rings(color: color, progress: progress))
+        .allowsHitTesting(false)
+        .onChange(of: count) {
+            guard !reduceMotion else { return }
+            progress = 0
+            withAnimation(.easeOut(duration: 1.8)) { progress = 1 }
+        }
+    }
+
+    /// Drawn anew for every step on the way.
+    private struct Rings: ViewModifier, Animatable {
+        let color: Color
+        var progress: Double
+        var animatableData: Double {
+            get { progress }
+            set { progress = newValue }
+        }
+
+        func body(content: Content) -> some View {
+            content.overlay {
+                ForEach(0..<3, id: \.self) { index in
+                    let part = min(max(progress * 1.5 - Double(index) * 0.25, 0), 1)
+                    Circle().stroke(color, lineWidth: 2).scaleEffect(1 + 0.22 * part).opacity(part > 0 && part < 1 ? 0.7 * (1 - part) : 0)
+                }
+            }
+        }
+    }
+}
+
 private struct StepButton: View {
     let title: String
     let help: String
@@ -192,18 +289,20 @@ private struct SoundOffer: View {
     @State private var hovering = false
 
     var body: some View {
-        Button { focus.playForThisRound() } label: {
+        Button { focus.play() } label: {
             HStack(spacing: DS.Space.s) {
                 Image(systemName: "speaker.wave.2").font(.system(size: 11, weight: .medium))
-                Text(L("来点白噪音？", "Play sounds?")).font(DS.Typeface.caption)
+                Text(L("来点白噪音？结束时自动停", "Play sounds until the end?")).font(DS.Typeface.caption)
             }
             .foregroundStyle(DS.Palette.text)
             .padding(.horizontal, DS.Space.m).frame(height: 28)
-            .background(hovering ? DS.Palette.strongHover : DS.Palette.field, in: Capsule())
+            .background(hovering ? DS.Palette.chip : DS.Palette.field, in: Capsule())
+            .halo(hovering)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain).fixedSize()
+        .buttonStyle(PressFeedback()).fixedSize()
         .onHover { hovering = $0 }
+        .animation(DS.Motion.move, value: hovering)
         .tip(L("播放右边选好的声音，这一轮结束时停", "Plays the sounds chosen on the right until this round ends"))
         .task {
             // Starts again each time the drawer opens, so it is also seen after a start from outside.
@@ -278,6 +377,14 @@ private extension Sound {
 }
 
 extension SoundScene {
+    var color: Color {
+        switch self {
+        case .focus: return DS.Palette.ring
+        case .cozy: return DS.Palette.cozy
+        case .rest: return DS.Palette.shot
+        }
+    }
+
     var title: String {
         switch self {
         case .focus: return L("专注", "Focus")
@@ -290,6 +397,7 @@ extension SoundScene {
 /// Scenes always start with their own levels. What is worth keeping is saved as a mix of its own.
 private struct SoundMixer: View {
     @ObservedObject var focus: FocusModel
+    let light: FocusLight
     @State private var renaming: UUID?
 
     private var volume: Binding<Double> { Binding(get: { focus.sounds.volume }, set: { focus.setVolume($0) }) }
@@ -311,7 +419,7 @@ private struct SoundMixer: View {
                     .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.l)
                 }
                 HStack(spacing: DS.Space.xs) {
-                    ChoiceRow(chosen: focus.sounds.choice) { choices }
+                    ChoiceRow(chosen: focus.sounds.choice) { choices }.environment(\.choiceTint, choiceColor)
                     Spacer(minLength: 0)
                     actions(showsTitles: !isNarrow && !isLow)
                     if isLow {
@@ -327,6 +435,11 @@ private struct SoundMixer: View {
                 tiles
             }
         }
+    }
+
+    private var choiceColor: Color {
+        if case .scene(let scene) = focus.sounds.choice { return scene.color }
+        return DS.Palette.all
     }
 
     private var volumeSlider: some View {
@@ -348,7 +461,8 @@ private struct SoundMixer: View {
 
     private var playHelp: String {
         if focus.sounds.levels.isEmpty { return L("先打开一种声音", "Turn a sound on first") }
-        return focus.isPlaying ? L("停止声音", "Stop the sounds") : L("播放声音，不用开始计时", "Play without the timer")
+        if focus.isPlaying { return L("停止声音", "Stop the sounds") }
+        return focus.isWorking ? L("专注结束时自动停", "Stops by itself when the round ends") : L("播放声音，不用开始计时", "Play without the timer")
     }
 
     @ViewBuilder private var choices: some View {
@@ -421,17 +535,18 @@ private struct SoundMixer: View {
     }
 
     private var tiles: some View {
-        Grid(horizontalSpacing: DS.Space.s, verticalSpacing: DS.Space.s) {
+        Grid(horizontalSpacing: DS.Space.m, verticalSpacing: DS.Space.m) {
             ForEach(0..<3, id: \.self) { row in
                 GridRow {
                     ForEach(Sound.allCases[row * 3..<row * 3 + 3], id: \.self) { sound in
-                        SoundTile(sound: sound, level: focus.sounds.level(sound), isPlaying: focus.isPlaying, isMissing: focus.missing == sound,
+                        SoundTile(sound: sound, level: focus.sounds.level(sound), isPlaying: focus.isPlaying, isWorking: focus.isWorking, isMissing: focus.missing == sound,
                                   set: { focus.set(sound, to: $0) }, toggle: { focus.toggle(sound) })
                     }
                 }
             }
         }
-        .padding([.horizontal, .bottom], DS.Space.l)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(FocusLight.space)) } action: { light.tiles = $0 }
+        .padding([.horizontal, .bottom], DS.Space.list)
     }
 }
 
@@ -445,11 +560,13 @@ private struct MixButton: View {
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace)).scaleEffect(isProminent && hovering && !reduceMotion ? 1.15 : 1)
                 if showsTitle { Text(title).font(DS.Typeface.body) }
             }
             .lineLimit(1)
@@ -457,15 +574,31 @@ private struct MixButton: View {
             .padding(.horizontal, showsTitle ? DS.Space.m : 0)
             .frame(minWidth: 28).frame(height: 28)
             .background(hovering ? DS.Palette.strongHover : isProminent ? DS.Palette.chip : .clear, in: Capsule())
+            .halo(isProminent && hovering)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .fixedSize()
         .opacity(isEnabled ? 1 : 0.4)
         .onHover { hovering = $0 }
+        .animation(DS.Motion.move, value: hovering)
         .tip(help)
         .accessibilityLabel(title)
         .accessibilityHint(help)
+    }
+}
+
+/// Keeps the icon of a sound moving while it is heard, in the way that suits it. Core Animation does the work.
+private struct Swaying: ViewModifier {
+    let isOn: Bool
+    let sound: Sound
+
+    func body(content: Content) -> some View {
+        switch sound {
+        case .white, .pink, .brown: content.symbolEffect(.variableColor.iterative, options: .speed(0.6), isActive: isOn)
+        case .fire, .crickets: content.symbolEffect(.pulse, options: .speed(0.8), isActive: isOn)
+        default: content.symbolEffect(.breathe, options: .speed(0.7), isActive: isOn)
+        }
     }
 }
 
@@ -474,22 +607,26 @@ private struct SoundTile: View {
     let sound: Sound
     let level: Double
     let isPlaying: Bool
+    let isWorking: Bool
     let isMissing: Bool
     let set: (Double) -> Void
     let toggle: () -> Void
     @State private var isDragging = false
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
+    /// Its own color. Only while it is heard during a round it takes on the light of the ring.
+    private var color: Color { isPlaying && isWorking ? DS.Palette.ring : sound.tint }
+    private var isHeard: Bool { isPlaying && level > 0 }
+
     var body: some View {
         GeometryReader { geometry in
-            let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: DS.Radius.tile, style: .continuous)
             ZStack(alignment: .leading) {
                 DS.Palette.field
                 // Paler while it is only chosen and not heard.
-                sound.tint.opacity((colorScheme == .dark ? 0.72 : 0.62) * (isPlaying ? 1 : 0.5)).frame(width: geometry.size.width * level)
-                    .animation(isDragging ? nil : DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: level)
+                WaterFill(level: level, color: color, opacity: isPlaying && !isWorking ? 0.46 : 0.30, isMoving: isHeard && !reduceMotion, glides: !isDragging && !reduceMotion)
+                    .accessibilityHidden(true)
                 // A low drawer leaves room for one line only.
                 if geometry.size.height < 66 {
                     HStack(spacing: 6) {
@@ -538,7 +675,11 @@ private struct SoundTile: View {
         .accessibilityAdjustableAction { set(level + ($0 == .increment ? 0.1 : -0.1)) }
     }
 
-    private var icon: some View { Image(systemName: sound.symbol) }
+    private var icon: some View {
+        Image(systemName: sound.symbol)
+            .foregroundStyle(level > 0 ? DS.Palette.text.mix(with: color, by: 0.55) : DS.Palette.secondaryText)
+            .modifier(Swaying(isOn: isHeard && !reduceMotion, sound: sound))
+    }
 
     private var name: some View { Text(sound.title).font(DS.Typeface.entryStrong).lineLimit(1).minimumScaleFactor(0.7) }
 

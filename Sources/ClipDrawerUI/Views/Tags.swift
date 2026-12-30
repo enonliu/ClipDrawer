@@ -36,6 +36,7 @@ struct TagBar: View {
                            isOn: selection == .untagged) { toggle(.untagged) }
             }
         }
+        .environment(\.choiceTint, selection == .all ? DS.Palette.all : DS.Palette.amber)
         .fixedSize()
     }
 

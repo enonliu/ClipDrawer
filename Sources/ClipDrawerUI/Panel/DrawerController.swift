@@ -1,4 +1,5 @@
 import AppKit
+import ClipDrawerCore
 import Combine
 import QuartzCore
 import SwiftUI
@@ -15,6 +16,8 @@ public final class DrawerState: ObservableObject {
     @Published private(set) var clicksAside = 0
     /// A to-do being typed. It outlives the views, which are released while the drawer is closed.
     var todoDraft = ""
+    /// The group of to-dos that is shown. Without one all of them are.
+    @Published package var todoGroup: TodoGroup? = .today
     public init(open: Bool = false, page: DrawerPage = .clipboard) {
         self.page = page
         isOpen = open

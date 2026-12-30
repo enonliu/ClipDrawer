@@ -23,6 +23,7 @@ final class PageTests: XCTestCase {
         model.focus.setVolume(0)
         model.addTodo("a")
         drawer = DrawerState(open: true, page: .focus)
+        drawer.todoGroup = nil
         panel = DrawerPanel()
         panel.contentView = NSHostingView(rootView: RootView(model: model, settings: settings, drawer: drawer)
             .environment(\.showsHover, true).frame(width: size.width, height: size.height))
@@ -280,6 +281,38 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(model.focus.timer.phase, .focus)
     }
 
+    func testTheButtonOfATodoAndTheTimerAreOne() throws {
+        click(try button("为它专注"))
+        wait(0.6)
+        let left = model.focus.secondsLeft
+        click(try button("暂停"))
+        XCTAssertFalse(model.focus.timer.isRunning)
+        click(try button("继续"))
+        XCTAssertTrue(model.focus.isWorking)
+        XCTAssertEqual(Double(model.focus.secondsLeft), Double(left), accuracy: 3, "it goes on and does not start again")
+        click(try button("暂停", last: true))
+        XCTAssertFalse(model.focus.timer.isRunning)
+        XCTAssertNoThrow(try button("继续"))
+    }
+
+    func testAButtonMovesATodoToAnotherLamp() throws {
+        click(try button("移到以后：点一下，或按住拖到上面的灯"))
+        XCTAssertEqual(model.todos[0].group, .later)
+    }
+
+    func testALampShowsOneGroupAndASecondClickAll() {
+        // The first of four, as wide as the others while none is lit.
+        let lamp = CGPoint(x: DS.Space.margin + DS.Space.list + 40, y: DS.Space.margin + DS.Size.header + 50)
+        click(lamp)
+        XCTAssertEqual(drawer.todoGroup, .inbox)
+        XCTAssertTrue(hasButton("为它专注"))
+        click(lamp)
+        XCTAssertNil(drawer.todoGroup)
+        drawer.todoGroup = .today
+        wait(0.5)
+        XCTAssertFalse(hasButton("为它专注"))
+    }
+
     func testSoundsAreOfferedWhenARoundBegins() throws {
         let offer = "播放右边选好的声音，这一轮结束时停"
         XCTAssertFalse(hasButton(offer))
@@ -300,7 +333,7 @@ final class PageTests: XCTestCase {
     func testASoundIsSwitchedByAClickAndTurnedByADrag() throws {
         // The upper left tile of the pane on the right.
         let side = (size.width - 2 * DS.Space.margin - 2 * DS.Space.gap - (size.width - 2 * DS.Space.margin) * 0.29) / 2
-        let left = size.width - DS.Space.margin - side + DS.Space.l, width = (side - 2 * DS.Space.l - 16) / 3
+        let left = size.width - DS.Space.margin - side + DS.Space.list, width = (side - 2 * DS.Space.list - 2 * DS.Space.m) / 3
         let y = DS.Space.margin + DS.Size.header + 28 + DS.Space.m + 40
         XCTAssertEqual(model.focus.sounds.level(.rain), 0.35)
         click(CGPoint(x: left + 30, y: y))

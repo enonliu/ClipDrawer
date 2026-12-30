@@ -57,13 +57,14 @@ struct PillLabel<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var hovering = false
     @Environment(\.choices) private var choices
+    @Environment(\.choiceTint) private var tint
 
     var body: some View {
         HStack(spacing: DS.Space.xs) { content }
             .font(DS.Typeface.body)
             .lineLimit(1)
             .fontWeight(isSelected ? .semibold : .regular)
-            .foregroundStyle(isSelected ? DS.Palette.onAccent : hovering ? DS.Palette.text : DS.Palette.secondaryText)
+            .foregroundStyle(isSelected || hovering ? DS.Palette.text : DS.Palette.secondaryText)
             .padding(.horizontal, DS.Space.rowInset).frame(height: 28)
             .background { if isSelected { marker } else if hovering { Capsule().fill(DS.Palette.hover) } }
             .contentShape(Capsule())
@@ -72,9 +73,14 @@ struct PillLabel<Content: View>: View {
     }
 
     @ViewBuilder private var marker: some View {
-        let capsule = Capsule().fill(DS.Palette.accent)
+        let capsule = Capsule().fill(tint.opacity(0.26)).shadow(color: tint.opacity(0.35), radius: 9, y: 5)
         if let choices { capsule.matchedGeometryEffect(id: "marker", in: choices) } else { capsule }
     }
+}
+
+extension EnvironmentValues {
+    /// The light behind the choice that is marked.
+    @Entry var choiceTint = DS.Palette.all
 }
 
 private struct ChoicesKey: EnvironmentKey {
@@ -235,19 +241,38 @@ struct ExpandingSearch: View {
     }
 }
 
+/// Done, it fills and draws its check mark.
 struct CheckCircle: View {
     let isDone: Bool
+    var tint = DS.Palette.secondaryText
     let label: String
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 17))
-                .foregroundStyle(DS.Palette.secondaryText)
-                .contentShape(Rectangle())
+            ZStack {
+                Circle().fill(tint).opacity(isDone ? 1 : 0).scaleEffect(isDone ? 1 : 0.4)
+                Circle().strokeBorder(tint.opacity(0.8), lineWidth: hovering && !isDone ? 3.5 : 1.6)
+                CheckMark().trim(from: 0, to: isDone ? 1 : 0)
+                    .stroke(DS.Palette.onAccent, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)).padding(5)
+            }
+            .frame(width: 20, height: 20)
+            .contentShape(Rectangle().inset(by: -6))
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(DS.Motion.hover, value: hovering)
         .accessibilityLabel(label)
+    }
+}
+
+struct CheckMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.55))
+            path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.37, y: rect.minY + rect.height * 0.88))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.14))
+        }
     }
 }

@@ -19,6 +19,7 @@ private struct Lit: ViewModifier {
     /// Lit whatever the pointer does.
     let isCalling: Bool
     let isWarm: Bool
+    let hasLamp: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -31,7 +32,7 @@ private struct Lit: ViewModifier {
             }
             // As far as the faintest text stays easy to read.
             .opacity(isLit ? 1 : colorScheme == .dark ? 0.85 : 0.94)
-            .background { Lamp(isWarm: isWarm).opacity(isLit ? 1 : 0) }
+            .background { if hasLamp { Lamp(isWarm: isWarm).opacity(isLit ? 1 : 0) } }
             .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: isLit)
     }
 }
@@ -72,10 +73,30 @@ private struct Lamp: View {
     }
 }
 
+/// Colored light from one place above a column.
+struct GroupLight: View {
+    let color: Color
+    /// Where it comes from, in points from the left edge.
+    let x: CGFloat
+    /// How wide it is where it is widest.
+    var width: CGFloat = 800
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let strength = colorScheme == .dark ? 0.20 : 0.09
+        GeometryReader { geometry in
+            EllipticalGradient(stops: [.init(color: color.opacity(strength), location: 0), .init(color: color.opacity(strength * 0.35), location: 0.5),
+                                       .init(color: color.opacity(0), location: 1)], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
+                .frame(width: width, height: (geometry.size.height + 40) * 2).position(x: x, y: -8)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 extension View {
     /// Lets the light fall on a part of a page. All others step back a little.
-    func lit(_ spot: Spot, by spotlight: Spotlight, isFirst: Bool = false, isCalling: Bool = false, isWarm: Bool = false) -> some View {
-        modifier(Lit(spot: spot, spotlight: spotlight, isFirst: isFirst, isCalling: isCalling, isWarm: isWarm))
+    func lit(_ spot: Spot, by spotlight: Spotlight, isFirst: Bool = false, isCalling: Bool = false, isWarm: Bool = false, hasLamp: Bool = true) -> some View {
+        modifier(Lit(spot: spot, spotlight: spotlight, isFirst: isFirst, isCalling: isCalling, isWarm: isWarm, hasLamp: hasLamp))
     }
 
     /// A part of a page: as large as there is room, and never beyond it.

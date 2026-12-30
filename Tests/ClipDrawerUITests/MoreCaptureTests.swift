@@ -354,10 +354,10 @@ final class MoreCaptureTests: XCTestCase {
         }
         let room = CGSize(width: 1400, height: 1000)
         XCTAssertEqual(PicturePeek.fit(CGSize(width: 40, height: 30), in: room).zoom, 4)
-        XCTAssertEqual(PicturePeek.fit(CGSize(width: 2560, height: 1440), in: room).size.width, 900, accuracy: 0.5)
+        XCTAssertEqual(PicturePeek.fit(CGSize(width: 2560, height: 1440), in: room).size.width, 308, accuracy: 0.5)
         let long = PicturePeek.fit(CGSize(width: 900, height: 12000), in: room)
         XCTAssertTrue(long.isPart)
-        XCTAssertEqual(long.size.width, 420, accuracy: 0.5)
+        XCTAssertEqual(long.size.width, 308, accuracy: 0.5)
     }
 
     func testALongPictureShowsItsBeginning() throws {

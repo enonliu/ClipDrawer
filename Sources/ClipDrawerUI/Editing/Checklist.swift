@@ -7,6 +7,14 @@ import ClipDrawerCore
 enum Checklist {
     static let open = "☐", done = "☑"
 
+    /// Counts the boxes at the start of lines, in the text as it is stored. Nil without any.
+    static func progress(of text: String) -> (done: Int, all: Int)? {
+        guard text.contains(open) || text.contains(done) else { return nil }
+        let boxes = text.split(whereSeparator: \.isNewline).compactMap { $0.first { !$0.isWhitespace } }.map(String.init)
+        let ticked = boxes.count { $0 == done }, all = ticked + boxes.count { $0 == open }
+        return all > 0 ? (ticked, all) : nil
+    }
+
     struct Line {
         /// With its line break, if it has one.
         var range: NSRange

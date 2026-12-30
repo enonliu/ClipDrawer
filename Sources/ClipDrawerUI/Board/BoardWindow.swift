@@ -190,7 +190,9 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         board.isKept()
         // It is in the history now, so failing to keep the canvas too loses little.
         _ = board.store(in: model.canvases)
+        let middle = NSRect(x: frame.midX - 130, y: frame.midY - 60, width: 260, height: 120)
         close()
+        CopiedFlash.show(middle)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
