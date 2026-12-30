@@ -194,7 +194,7 @@ NSApplication.shared.setActivationPolicy(.accessory)
 Task { @MainActor in
     do {
         let passed = CommandLine.arguments.contains("read") ? try await measureReading()
-            : CommandLine.arguments.contains("day") ? try await measureDay()
+            : CommandLine.arguments.contains("open") ? try await measureOpen() : CommandLine.arguments.contains("cpu") ? try await measureCPU() : CommandLine.arguments.contains("day") ? try await measureDay()
             : CommandLine.arguments.contains("drawer") ? try await measureDrawer() : try await measure()
         exit(passed ? 0 : 1)
     } catch { print("FAIL  \(error)"); exit(1) }
