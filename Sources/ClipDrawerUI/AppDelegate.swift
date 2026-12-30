@@ -87,7 +87,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             item.button?.image = MenuBarIcon.make()
             item.button?.target = self
             item.button?.action = #selector(statusItemClicked)
-            item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+            // Not when the right button goes down: the menu takes the event of it coming up, and the icon goes on waiting
+            // for that. Until the next click on it, the app then handles only the mouse, and no shortcut.
+            item.button?.sendAction(on: [.leftMouseDown, .rightMouseUp])
             statusItem = item
             // With ⌘ held, macOS lets people drag it out, and remembers that. The setting follows, and is what counts.
             // macOS tells no app when it is switched off under System Settings > Menu Bar.
@@ -126,7 +128,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     @objc private func statusItemClicked() {
-        guard NSApp.currentEvent?.type == .rightMouseDown else { drawer.toggle(); return }
+        guard NSApp.currentEvent?.type == .rightMouseUp else { drawer.toggle(); return }
         drawer.close()
         let menu = NSMenu()
         menu.addItem(withTitle: L("打开面板", "Open Drawer"), action: #selector(openDrawer), keyEquivalent: "").target = self

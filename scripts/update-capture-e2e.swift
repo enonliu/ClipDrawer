@@ -1,4 +1,4 @@
-// Takes screenshots with the shortcut while the app looks for updates and after it. Used by scripts/update-e2e.sh:
+// Takes screenshots with the shortcut after a choice from the menu of the icon, while the app looks for updates and after it. Used by scripts/update-e2e.sh:
 //   capture <app> <seconds that the server takes> <folder for screenshots>
 // The app runs as a child process, because then macOS asks whether the parent may record the screen.
 import AppKit
@@ -109,7 +109,7 @@ guard let before = shootWithShortcut() else { fail("the shortcut does not work a
 print("      before looking for updates: \(before)")
 
 // The way people do it, from the menu of the icon.
-guard let bar = attribute(element, "AXExtrasMenuBar"), let icon = find("", in: bar as! AXUIElement)
+guard let bar = attribute(element, "AXExtrasMenuBar"), let icon = find("ClipDrawer", in: bar as! AXUIElement)
     ?? windows().first(where: { $0.frame.minY < 5 && $0.frame.height < 60 && $0.frame.width < 100 })?.frame else { fail("no icon in the menu bar") }
 let point = CGPoint(x: icon.midX, y: icon.midY)
 mouse(.mouseMoved, point, .left); pause(0.3)
