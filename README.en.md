@@ -1,9 +1,9 @@
-<p align="center"><img src="https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/icon.png" width="112" alt="ClipDrawer icon"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@d78c2db51d999b77a6e9de8d8feced3a20a71295/docs/images/icon.png" width="112" alt="ClipDrawer icon"></p>
 <h1 align="center">ClipDrawer</h1>
-<p align="center">Clipboard history, favorites, to-dos, notes and screenshots in one panel at the top of your Mac's screen.</p>
+<p align="center">Clipboard history, favorites, notes, to-dos, a focus timer and screenshots in one panel at the top of your Mac's screen.</p>
 <p align="center"><a href="https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip"><b>Download</b></a> · <a href="https://github.com/enonliu/ClipDrawer/releases">All versions</a> · <a href="README.md">中文</a></p>
 
-![The open drawer with clipboard history, favorites, to-dos and notes from left to right](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/drawer-en.webp)
+![The open drawer with clipboard history, favorites and notes from left to right](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@d78c2db51d999b77a6e9de8d8feced3a20a71295/docs/images/drawer-en.webp)
 
 Scroll down at the top edge of the screen, or click the menu bar icon, to open the drawer. Click anywhere else, press Esc or swipe up to close it. On a MacBook with a notch or Dynamic Island, resting the pointer there opens it too.
 
@@ -14,15 +14,18 @@ Requires a Mac with Apple silicon and macOS 15 or later. Available in English an
 - **Clipboard history**: saves the text, images and files you copy. Search them or show only one kind, and click one to copy it again, or ⌥-click to copy it as plain text. Text can be formatted and images annotated.
 - **Favorites**: star the text and images you use often, tag them by purpose and filter by tag, then copy them or drag them into other apps.
 - **To-dos**: capture tasks quickly, sort them into Inbox, Today, Waiting and Later, and give them dates.
+- **Focus**: a timer with background sounds. Start it for a to-do, and mix six recordings such as rain, waves and a fire with three kinds of noise, or play them on their own.
 - **Notes**: bold, colors, lists, checklists and more, with important notes pinned to the top, saved automatically as text files.
 - **Screenshots**: press ⌘⇧A to select a window automatically or drag over any area. Adjust it pixel by pixel, measure, annotate, blur with a mosaic, copy the text in it, capture a long scrolling page, combine several pictures, or pin the result to the screen.
 - **iCloud sync**: keep notes, to-dos and favorites in iCloud Drive to sync them between Macs.
 
-![While taking a screenshot, the window under the pointer is highlighted and a click selects it](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/capture-en.webp)
+![The Focus page with to-dos, the timer and background sounds from left to right](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@d78c2db51d999b77a6e9de8d8feced3a20a71295/docs/images/focus-en.webp)
+
+![While taking a screenshot, the window under the pointer is highlighted and a click selects it](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@d78c2db51d999b77a6e9de8d8feced3a20a71295/docs/images/capture-en.webp)
 
 ## Light on memory
 
-ClipDrawer is a native Mac app designed to run in the background all day. Measured on an M4 iMac, it uses about 14 MB of memory right after launch, and about 35 to 55 MB when idle after the drawer or screenshots have been used. Memory use rises briefly while you take or annotate a screenshot, and is released afterwards.
+ClipDrawer is a native Mac app designed to run in the background all day. On an M4 iMac, going through the drawer, screenshots, annotations and sounds one after another, it uses about 35 to 75 MB of memory once the drawer is closed. Memory use rises briefly while you take or annotate a screenshot, and is released afterwards.
 
 The conditions and all measurements are in [docs/memory.md](docs/memory.md) (in Chinese).
 

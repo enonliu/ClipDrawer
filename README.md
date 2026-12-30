@@ -1,9 +1,9 @@
-<p align="center"><img src="https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/icon.png" width="112" alt="ClipDrawer 图标"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@d78c2db51d999b77a6e9de8d8feced3a20a71295/docs/images/icon.png" width="112" alt="ClipDrawer 图标"></p>
 <h1 align="center">ClipDrawer</h1>
-<p align="center">常驻 Mac 屏幕顶部的效率面板，集剪贴板历史、收藏、待办、笔记和截图于一体。</p>
+<p align="center">常驻 Mac 屏幕顶部的效率面板，集剪贴板历史、收藏、笔记、待办、专注计时和截图于一体。</p>
 <p align="center"><a href="https://github.com/enonliu/ClipDrawer/releases/latest/download/ClipDrawer.zip"><b>下载最新版</b></a> · <a href="https://github.com/enonliu/ClipDrawer/releases">所有版本</a> · <a href="README.en.md">English</a></p>
 
-![打开的 ClipDrawer 面板，从左到右是剪贴板历史、收藏、待办和笔记](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/drawer.webp)
+![打开的 ClipDrawer 面板，从左到右是剪贴板历史、收藏和笔记](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@d78c2db51d999b77a6e9de8d8feced3a20a71295/docs/images/drawer.webp)
 
 在屏幕顶端向下滚动，或点菜单栏图标，即可打开面板，点面板以外的地方、按 Esc 或向上滑动就会收起。在带刘海或灵动岛的 MacBook 上，把鼠标停在那里也能打开。
 
@@ -14,15 +14,18 @@
 - **剪贴板历史**：自动保存复制过的文字、图片和文件，支持搜索和按类型筛选，点一下即可再次复制，按住 ⌥ 点击则只复制纯文本。文字可以编辑格式，图片可以标注。
 - **收藏**：为常用的文字和图片加星标，用标签注明用途并按标签筛选，随时复制，或直接拖进其他应用。
 - **待办**：快速记录，按收集箱、今天、等待和以后整理，并可设置日期。
+- **Focus**：番茄钟和背景声音。可以为一件待办开始计时，雨声、海浪、篝火等六种录音和三种噪音可以自由调配，也能单独播放。
 - **笔记**：支持粗体、颜色、列表和打勾清单等格式，常用的可以置顶，内容自动保存为文本文件。
 - **截图**：按 ⌘⇧A 自动识别窗口，也可以自由框选，支持逐像素对准、测量、标注、马赛克、识别文字、滚动长截图、多图拼接和钉在屏幕上。
 - **iCloud 同步**：笔记、待办和收藏可以存进 iCloud Drive，在多台 Mac 之间同步。
 
-![截图时，鼠标下的窗口会高亮，点一下就选中](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@82d82e2d41bb02ca122d9b824dbb438ba05487ac/docs/images/capture.webp)
+![Focus 屏，从左到右是待办、番茄钟和背景声音](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@d78c2db51d999b77a6e9de8d8feced3a20a71295/docs/images/focus.webp)
+
+![截图时，鼠标下的窗口会高亮，点一下就选中](https://cdn.jsdelivr.net/gh/enonliu/ClipDrawer@d78c2db51d999b77a6e9de8d8feced3a20a71295/docs/images/capture.webp)
 
 ## 内存占用小
 
-ClipDrawer 是原生 Mac 应用，为全天在后台运行而设计。在 M4 iMac 上实测，刚启动时约占 14 MB 内存，打开过面板或截过图后，静默时约为 35 到 55 MB。截图和标注时会短暂升高，完成后自动释放。
+ClipDrawer 是原生 Mac 应用，为全天在后台运行而设计。在 M4 iMac 上，把开关面板、截图、标注和播放声音连续做一遍，面板收起后约占 35 到 75 MB 内存。截图和标注时会短暂升高，完成后自动释放。
 
 测量条件和完整数据见[内存设计](docs/memory.md)。
 
