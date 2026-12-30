@@ -547,10 +547,12 @@ private struct TodoRow: View {
         animate { model.moveTodo(todo.id, to: group) }
     }
 
-    /// Light that goes on to the ring of the timer.
+    /// Light that goes on to the ring of the timer. A row that is not joined to it has round corners on both sides.
     @ViewBuilder private var wash: some View {
         if isWorking {
-            UnevenRoundedRectangle(topLeadingRadius: DS.Radius.row, bottomLeadingRadius: DS.Radius.row, style: .continuous)
+            let end = light?.rowEnd == nil ? DS.Radius.row : 0
+            UnevenRoundedRectangle(topLeadingRadius: DS.Radius.row, bottomLeadingRadius: DS.Radius.row, bottomTrailingRadius: end,
+                                   topTrailingRadius: end, style: .continuous)
                 .fill(LinearGradient(colors: [DS.Palette.ring.opacity(0.05), DS.Palette.ring.opacity(0.27)], startPoint: .leading, endPoint: .trailing))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(FocusLight.space)) } action: { light?.place(todo.id, at: $0) }
                 .onDisappear { light?.leave(todo.id) }

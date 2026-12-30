@@ -172,6 +172,14 @@ final class FocusLight {
 
     /// From the middle of the ring to its outer edge, as `FocusDial` draws it.
     var radius: CGFloat { disc.width * 0.463 }
+
+    /// Where the light from the to-do meets the ring. None while the row is not in full view.
+    var rowEnd: CGPoint? {
+        guard let row, radius > 0, row.minY >= list.minY - 8, row.maxY <= list.maxY + 2 else { return nil }
+        let reach = min(max(row.midY - disc.midY, -radius * 0.63), radius * 0.63)
+        let end = CGPoint(x: disc.midX - (radius * radius - reach * reach).squareRoot(), y: disc.midY + reach)
+        return end.x > row.maxX ? end : nil
+    }
 }
 
 struct FocusBeams: View {
@@ -184,13 +192,9 @@ struct FocusBeams: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if focus.isWorking, radius > 0 {
-                if let row = light.row, row.minY >= light.list.minY - 8, row.maxY <= light.list.maxY + 2 {
-                    let reach = min(max(row.midY - middle.y, -radius * 0.63), radius * 0.63)
-                    let end = CGPoint(x: middle.x - (radius * radius - reach * reach).squareRoot(), y: middle.y + reach)
-                    if end.x > row.maxX {
-                        Beam(from: CGPoint(x: row.maxX, y: row.midY), half: row.height / 2, to: end, startsAtRing: !light.beganInRow,
-                             delay: light.beganInRow ? 0.2 : 0.12, isJoined: true, opens: light.isSettled)
-                    }
+                if let row = light.row, let end = light.rowEnd {
+                    Beam(from: CGPoint(x: row.maxX, y: row.midY), half: row.height / 2, to: end, startsAtRing: !light.beganInRow,
+                         delay: light.beganInRow ? 0.2 : 0.12, isJoined: true, opens: light.isSettled)
                 }
                 if focus.isPlaying, light.tiles.minX > middle.x + radius {
                     Beam(from: CGPoint(x: light.tiles.minX, y: middle.y), half: 11, to: CGPoint(x: middle.x + radius, y: middle.y),

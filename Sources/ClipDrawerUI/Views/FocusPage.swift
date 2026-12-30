@@ -79,7 +79,7 @@ private struct FocusDial: View {
                     .minimumScaleFactor(0.6).frame(maxWidth: size * 0.82)
                 if size > 150 { rounds.tip(roundsHelp) }
                 if size > 200 {
-                    VStack(spacing: DS.Space.line) {
+                    VStack(spacing: DS.Space.s) {
                         Text(subject).font(DS.Typeface.entryStrong)
                         ZStack {
                             Text(L("今天完成 \(focus.roundsToday) 轮", "Rounds today: \(focus.roundsToday)"))
@@ -588,17 +588,13 @@ private struct MixButton: View {
     }
 }
 
-/// Keeps the icon of a sound moving while it is heard, in the way that suits it. Core Animation does the work.
+/// Keeps the icon of a sound moving while it is heard. It only changes size: an icon that also faded was hard to see
+/// against the colour of its tile. Core Animation does the work.
 private struct Swaying: ViewModifier {
     let isOn: Bool
-    let sound: Sound
 
     func body(content: Content) -> some View {
-        switch sound {
-        case .white, .pink, .brown: content.symbolEffect(.variableColor.iterative, options: .speed(0.6), isActive: isOn)
-        case .fire, .crickets: content.symbolEffect(.pulse, options: .speed(0.8), isActive: isOn)
-        default: content.symbolEffect(.breathe, options: .speed(0.7), isActive: isOn)
-        }
+        content.symbolEffect(.breathe.plain, options: .speed(0.7), isActive: isOn)
     }
 }
 
@@ -678,7 +674,7 @@ private struct SoundTile: View {
     private var icon: some View {
         Image(systemName: sound.symbol)
             .foregroundStyle(level > 0 ? DS.Palette.text.mix(with: color, by: 0.55) : DS.Palette.secondaryText)
-            .modifier(Swaying(isOn: isHeard && !reduceMotion, sound: sound))
+            .modifier(Swaying(isOn: isHeard && !reduceMotion))
     }
 
     private var name: some View { Text(sound.title).font(DS.Typeface.entryStrong).lineLimit(1).minimumScaleFactor(0.7) }
