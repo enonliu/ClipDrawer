@@ -44,6 +44,9 @@ final class CaptureController {
         let panel: CapturePanel
         let session: CaptureSession
         let backdrop: PictureView
+        /// The screen as it was when the picture was taken.
+        let frame: NSRect
+        let scale: CGFloat
     }
 
     private struct Scrolling {
@@ -84,7 +87,7 @@ final class CaptureController {
             self?.listen(for: $1 ? nil : $0, \.repeatKey, \.repeatShortcutProblem) { self?.begin(repeating: true) }
         }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
-            .sink { [weak self] _ in MainActor.assumeIsolated { self?.end() } }.store(in: &subscriptions)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.screensChanged() } }.store(in: &subscriptions)
     }
 
     private func listen(for shortcut: Shortcut?, _ key: ReferenceWritableKeyPath<CaptureController, HotKey?>,
@@ -226,7 +229,7 @@ final class CaptureController {
             session.perform = { [weak self, weak session] action in
                 if let session { self?.perform(action, session) }
             }
-            covers.append(Cover(screen: screen, panel: panel, session: session, backdrop: backdrop))
+            covers.append(Cover(screen: screen, panel: panel, session: session, backdrop: backdrop, frame: screen.frame, scale: screen.backingScaleFactor))
             panel.orderFrontRegardless()
         }
         let mouse = NSEvent.mouseLocation
@@ -237,6 +240,18 @@ final class CaptureController {
         cover.panel.makeKey()
         // Before the mouse moves for the first time.
         cover.session.point(at: CGPoint(x: mouse.x - cover.screen.frame.minX, y: cover.screen.frame.maxY - mouse.y))
+    }
+
+    /// macOS also tells of the Dock taking more or less room, as when the icon of the canvas leaves it.
+    /// The pictures still fit then.
+    private func screensChanged() {
+        let screens = NSScreen.screens
+        let fits = covers.allSatisfy { cover in
+            screens.contains {
+                ScreenCapture.displayID($0) == ScreenCapture.displayID(cover.screen) && $0.frame == cover.frame && $0.backingScaleFactor == cover.scale
+            }
+        }
+        if !fits || (!covers.isEmpty && screens.count != covers.count) { end() }
     }
 
     private func end() {

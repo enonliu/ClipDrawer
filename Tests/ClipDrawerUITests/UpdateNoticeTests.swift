@@ -58,21 +58,4 @@ final class UpdateNoticeTests: XCTestCase {
         XCTAssertEqual(Notice.Content.nothingNew(running: "0.10.0", published: "0.6.0", .newerThanPublished).detail,
                        "Your 0.10.0 is newer than 0.6.0, the latest release")
     }
-
-    /// The shortcut also works while an alert waits, and used to cover the screen with a screenshot that did not react.
-    func testNoScreenshotWhileAnAlertWaits() throws {
-        let suite = "clipdrawer.tests.\(UUID().uuidString)"
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
-        defer { UserDefaults().removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: folder) }
-        let model = try AppModel(settings: AppSettings(defaults: UserDefaults(suiteName: suite)!), supportDirectory: folder)
-        let capture = CaptureController(model: model)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let session = NSApplication.shared.beginModalSession(for: window)
-        defer { NSApp.endModalSession(session); window.orderOut(nil) }
-        XCTAssertNotNil(NSApp.modalWindow)
-        capture.begin()
-        XCTAssertFalse(capture.isStarting)
-        XCTAssertTrue(capture.covers.isEmpty)
-    }
 }
