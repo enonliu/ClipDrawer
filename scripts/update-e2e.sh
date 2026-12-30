@@ -36,7 +36,17 @@ cp dist-test/ClipDrawer.zip dist-test/appcast.xml "$WORK/server/"
 [ "$(rule "$WORK/old.app")" = "$(rule "dist-test/ClipDrawer Test.app")" ] || { echo "FAIL  the versions have different identities"; exit 1; }
 echo "ok    both versions are the same app to macOS"
 
-(cd "$WORK/server" && exec python3 -m http.server $PORT --bind 127.0.0.1 2> /dev/null) & SERVER=$!
+# Answers after as many seconds as the file `delay` says.
+cat > "$WORK/serve.py" <<'PY'
+import http.server, sys, time
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        time.sleep(float(open(sys.argv[2]).read()))
+        super().do_GET()
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+PY
+echo 0 > "$WORK/delay"
+(cd "$WORK/server" && exec python3 "$WORK/serve.py" $PORT "$WORK/delay" 2> /dev/null) & SERVER=$!
 swiftc scripts/update-e2e.swift -o "$WORK/drive"
 fresh() { rm -rf "$WORK/app"; mkdir "$WORK/app"; ditto "$WORK/old.app" "$APP"; }
 
@@ -44,6 +54,11 @@ fresh() { rm -rf "$WORK/app"; mkdir "$WORK/app"; ditto "$WORK/old.app" "$APP"; }
 fresh
 cp "$WORK/server/appcast.xml" "$WORK/good.xml"
 sed -E 's|(<sparkle:version>)[0-9]+|\1500|; s|(<sparkle:shortVersionString>)[0-9.]+|\10.5.0|' "$WORK/good.xml" > "$WORK/server/appcast.xml"
+swiftc scripts/update-capture-e2e.swift -o "$WORK/capture"
+echo 8 > "$WORK/delay"
+"$WORK/capture" "$APP" 8 "$SHOTS"
+echo 0 > "$WORK/delay"
+fresh
 "$WORK/drive" "$APP" nothing 0.5.0 "$SHOTS"
 cp "$WORK/good.xml" "$WORK/server/appcast.xml"
 
