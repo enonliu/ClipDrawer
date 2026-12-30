@@ -387,7 +387,9 @@ func close() {
 func pointAtPicture() -> CGPoint? {
     clickOn("只看图片")
     pause(0.5)
-    guard let point = center("图片") else { return nil }
+    guard let title = center("图片") else { return nil }
+    // The picture itself, left of its title: on this narrow screen the buttons that appear cover the title.
+    let point = CGPoint(x: title.x - 76, y: title.y)
     mouse(.mouseMoved, point)
     pause(0.3)
     return point
