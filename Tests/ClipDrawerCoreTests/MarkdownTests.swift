@@ -140,6 +140,11 @@ final class MarkdownTests: XCTestCase {
             "table bold: A", "table: \t", "table bold: B", "table: ¶1\t2",
         ])
         XCTAssertNil(PageText.parse(html: "<ul><li>run &mdash;refresh</li></ul>", plain: "run --refresh"))
+        // The label of a button is no reason to lose the format, but text that is missing is.
+        let labeled = "<h2>Title</h2><button>Copy</button><p>some text -- here</p>"
+        XCTAssertEqual(PageText.parse(html: labeled, plain: "Title\nsome text -- here")?.format.runs.first?.style.block, .heading2)
+        XCTAssertNil(PageText.parse(html: labeled, plain: "Title\nsome text — here"))
+        XCTAssertNil(PageText.parse(html: labeled, plain: "Title\nsome text -- here\nmore"))
         XCTAssertNil(PageText.parse(html: "<p>only <b>text</b></p>", plain: "only text"))
     }
 }

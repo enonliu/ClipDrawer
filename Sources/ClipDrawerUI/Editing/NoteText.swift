@@ -214,9 +214,8 @@ enum NoteText {
             pasteboard.data(forType: type).flatMap { $0.count <= 1_000_000 ? $0 : nil }
         }
         guard let plain = pasteboard.string(forType: .string), !plain.isEmpty else { return nil }
-        if let copied = pasteboard.data(forType: Copied.type).flatMap({ try? JSONDecoder().decode(Copied.self, from: $0) }), copied.text == plain {
-            return copied.format.isEmpty ? nil : attributed(copied.text, copied.format)
-        }
+        if let copied = pasteboard.data(forType: Copied.type).flatMap({ try? JSONDecoder().decode(Copied.self, from: $0) }), copied.text == plain,
+           !copied.format.isEmpty { return attributed(copied.text, copied.format) }
         if plain.utf16.count <= 200_000 {
             if Markdown.isLikely(plain) {
                 let (text, format) = Markdown.parse(plain)

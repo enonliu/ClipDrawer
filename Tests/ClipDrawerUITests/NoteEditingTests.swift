@@ -323,6 +323,15 @@ final class NoteEditingTests: XCTestCase {
         XCTAssertTrue(view.readSelection(from: pasteboard, type: .string))
         XCTAssertEqual(model.editor?.format, expected.format)
 
+        // Markdown that was still written out in another note, over a note that is all code.
+        view.textStorage?.setAttributedString(NoteText.attributed("code", NoteFormat(runs: [.init(start: 0, length: 4, style: .init(block: .code))])))
+        view.selectAll(nil)
+        pasteboard.clearContents()
+        pasteboard.setString(document, forType: .string)
+        pasteboard.setData(try JSONEncoder().encode(NoteText.Copied(text: document, format: NoteFormat())), forType: NoteText.Copied.type)
+        XCTAssertTrue(view.readSelection(from: pasteboard, type: .string))
+        XCTAssertEqual(model.editor?.format, expected.format)
+
         // Commands and passwords are no Markdown.
         for text in ["pw: a*b*c**d**", "# install\nsudo apt update --yes"] {
             view.selectAll(nil)

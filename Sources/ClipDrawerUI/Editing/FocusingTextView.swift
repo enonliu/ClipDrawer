@@ -76,8 +76,9 @@ final class FocusingTextView: NSTextView {
     override func readSelection(from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         guard let formatted, pasteboard.availableType(from: [.fileURL]) == nil,
               pasteboard.availableType(from: [.string]) != nil else { return super.readSelection(from: pasteboard, type: type) }
-        // Within code everything is code.
-        guard NoteText.block(typingAttributes) != .code, let content = formatted(pasteboard) else {
+        // Within code everything is code, unless all of the note is replaced.
+        let isInCode = NoteText.block(typingAttributes) == .code && selectedRange().length < string.utf16.count
+        guard !isInCode, let content = formatted(pasteboard) else {
             return super.readSelection(from: pasteboard, type: .string)
         }
         let range = rangeForUserTextChange

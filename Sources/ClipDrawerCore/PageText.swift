@@ -9,7 +9,16 @@ public enum PageText {
         reader.read(html)
         guard reader.hasStructure else { return nil }
         let result = reader.builder.result(endsWithBreak: false)
-        return letters(result.text) == letters(plain) ? result : nil
+        let shown = letters(result.text), copied = letters(plain)
+        if shown == copied { return result }
+        // Pages leave labels of their buttons out of the plain text. That is fine as long as nothing copied is missing.
+        guard shown.count <= copied.count + copied.count / 10 + 10 else { return nil }
+        var rest = shown[...]
+        for line in plain.split(whereSeparator: \.isNewline).map({ letters(String($0)) }) where !line.isEmpty {
+            guard let found = rest.range(of: line) else { return nil }
+            rest = rest[found.upperBound...]
+        }
+        return result
     }
 
     /// Spaces, line breaks and the markers of lists differ between apps.
