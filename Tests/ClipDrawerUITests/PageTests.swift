@@ -59,8 +59,9 @@ final class PageTests: XCTestCase {
         wait(0.3)
     }
 
+    /// Lists keep rows that are gone as hidden views, to use them again.
     private func anchors(in view: NSView) -> [TipAnchorView] {
-        (view as? TipAnchorView).map { [$0] } ?? view.subviews.flatMap { anchors(in: $0) }
+        view.isHidden ? [] : (view as? TipAnchorView).map { [$0] } ?? view.subviews.flatMap { anchors(in: $0) }
     }
 
     /// The middle of the button with this name.
@@ -311,6 +312,24 @@ final class PageTests: XCTestCase {
         drawer.todoGroup = .today
         wait(0.5)
         XCTAssertFalse(hasButton("为它专注"))
+    }
+
+    /// The old page leaves to its side while the new one comes in from the other, and then it is gone.
+    func testPagesGlideWhenTurning() throws {
+        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        let start = "开始计时", rest = try button(start).x
+        drawer.turn(-1)
+        var leaving: [CGFloat] = []
+        for _ in 0..<12 {
+            wait(0.03)
+            if hasButton(start) { leaving.append(try button(start).x) }
+        }
+        XCTAssertTrue(leaving.contains { $0 > rest + 8 }, "Focus moves to the right: \(leaving)")
+        wait(0.5)
+        XCTAssertFalse(hasButton(start))
+        drawer.turn(1)
+        wait(0.6)
+        XCTAssertEqual(try button(start).x, rest, accuracy: 1)
     }
 
     func testSoundsAreOfferedWhenARoundBegins() throws {

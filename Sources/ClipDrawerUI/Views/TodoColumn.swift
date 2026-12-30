@@ -84,9 +84,11 @@ struct TodoColumn: View {
                     }
                 }
                 .frame(height: isLow ? 44 : 100).padding(.horizontal, DS.Space.list)
-                field.padding(.horizontal, DS.Space.list).padding(.vertical, isLow ? DS.Space.s : DS.Space.l)
-                list.frame(maxHeight: .infinity)
-                DoneShelf(model: model, todos: filter(model.doneTodos), isOpen: $showsDone, height: min(136, geometry.size.height * 0.3), isLow: isLow)
+                field(height: isLow ? 36 : 44).padding(.horizontal, DS.Space.list).padding(.vertical, isLow ? DS.Space.xs : DS.Space.l)
+                // A low drawer has no room for a shelf below the list, so there it comes at the end of it.
+                let found = found, shelf = DoneShelf(model: model, todos: filter(model.doneTodos), isOpen: $showsDone, height: min(136, geometry.size.height * 0.3), isLow: isLow)
+                list(found) { if isLow, !found.isEmpty { shelf.padding(.horizontal, -DS.Space.list) } }.frame(maxHeight: .infinity)
+                if !isLow || found.isEmpty { shelf }
             }
             .pane()
             .background { GroupLight(color: color, x: DS.Space.list + lamps.middle) }
@@ -99,7 +101,7 @@ struct TodoColumn: View {
 
     private var workedOn: Todo? { model.todos.first { $0.id == focus.todo && $0.doneAt == nil } }
 
-    private var field: some View {
+    private func field(height: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
         return HStack(spacing: DS.Space.m) {
             Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 20)
@@ -119,7 +121,7 @@ struct TodoColumn: View {
                 .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
-        .padding(.leading, DS.Space.rowInset).padding(.trailing, 9).frame(height: 44)
+        .padding(.leading, DS.Space.rowInset).padding(.trailing, 9).frame(height: height)
         .background(isTyping ? DS.Palette.strongHover : DS.Palette.field, in: shape)
         .overlay { shape.strokeBorder(color.opacity(isTyping ? 0.6 : 0), lineWidth: 1.5) }
         .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: isTyping)
@@ -137,9 +139,12 @@ struct TodoColumn: View {
 
     // MARK: The list
 
-    private var list: some View {
-        let now = Date(), groups = lit.map { [$0] } ?? TodoGroup.allCases
-        let found = groups.map { ($0, filter(model.todos(in: $0))) }.filter { !$0.1.isEmpty }
+    private var found: [(TodoGroup, [Todo])] {
+        (lit.map { [$0] } ?? TodoGroup.allCases).map { ($0, filter(model.todos(in: $0))) }.filter { !$0.1.isEmpty }
+    }
+
+    private func list(_ found: [(TodoGroup, [Todo])], @ViewBuilder end: () -> some View) -> some View {
+        let now = Date()
         return ZStack {
             if found.isEmpty { nothing(now: now).id(lit) }
             ScrollView {
@@ -153,6 +158,7 @@ struct TodoColumn: View {
                         .onDrop(of: [.clipDrawerItem], isTargeted: nil) { _ in drop(group, onto: nil) }
                         .transition(.intoFocus())
                     }
+                    end()
                 }
                 .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
             }
@@ -290,22 +296,24 @@ private struct GroupLamp: View {
 
     private var tile: some View {
         GeometryReader { geometry in
-            let inset = geometry.size.width < 76 ? DS.Space.s : DS.Space.l, hasPicture = isLit && geometry.size.width > 140
+            let isNarrow = geometry.size.width < 76, inset = isNarrow ? DS.Space.s : DS.Space.l, hasPicture = isLit && geometry.size.width > 140
             ZStack(alignment: .topLeading) {
                 if hasPicture {
                     LinePicture(picture: group.picture, color: group.color).frame(width: 122, height: 84)
                         .position(x: geometry.size.width - 69, y: geometry.size.height - 50)
                         .transition(.scale(scale: 0.8, anchor: .bottomTrailing).combined(with: .opacity))
                 }
-                HStack(alignment: .top, spacing: DS.Space.s) {
-                    number.font(.system(size: 30, weight: .light).monospacedDigit()).frame(height: 30)
+                HStack(alignment: .top, spacing: isNarrow ? 2 : DS.Space.s) {
+                    number.font(.system(size: !isNarrow ? 30 : count > 9 ? 17 : 24, weight: .light).monospacedDigit()).fixedSize().frame(height: 30)
                     if isWorkedOn { Circle().fill(DS.Palette.ring).frame(width: 6, height: 6).padding(.top, 3).transition(.scale) }
                     Spacer(minLength: 0)
-                    if !hasPicture { symbol.font(.system(size: 14, weight: .medium)).padding(.top, 7).transition(.opacity) }
+                    // No room for both the symbol and the dot in a narrow one.
+                    if !hasPicture, !(isNarrow && isWorkedOn) { symbol.font(.system(size: isNarrow ? 11 : 14, weight: .medium)).padding(.top, 7).transition(.opacity) }
                 }
                 .padding(.horizontal, inset).padding(.top, 14)
                 name.padding(.horizontal, inset).padding(.bottom, 14).frame(maxHeight: .infinity, alignment: .bottomLeading)
             }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
     }
 
