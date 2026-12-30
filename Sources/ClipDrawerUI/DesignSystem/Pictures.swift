@@ -107,7 +107,7 @@ enum Picture {
     }
 }
 
-struct PictureView: View {
+struct LinePicture: View {
     let picture: Picture
     let color: Color
     var isMoving = true
@@ -246,7 +246,7 @@ struct EmptyPicture: View {
     var body: some View {
         ViewThatFits(in: .vertical) {
             VStack(spacing: 0) {
-                PictureView(picture: picture, color: color).frame(width: 176, height: 121).padding(.bottom, DS.Space.s)
+                LinePicture(picture: picture, color: color).frame(width: 176, height: 121).padding(.bottom, DS.Space.s)
                 words
             }
             words

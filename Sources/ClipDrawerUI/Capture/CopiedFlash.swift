@@ -1,4 +1,5 @@
 import AppKit
+import ClipDrawerCore
 import SwiftUI
 
 /// Says in less than a second that a picture was copied, right where it was taken: a blink of light and a word. It takes neither clicks nor the keyboard.

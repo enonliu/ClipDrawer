@@ -587,7 +587,7 @@ final class CaptureController {
 
 /// The system's share menu for one picture.
 @MainActor
-private final class Sharing: NSObject, NSSharingServicePickerDelegate {
+private final class Sharing: NSObject, @preconcurrency NSSharingServicePickerDelegate {
     private let picker: NSSharingServicePicker
     private let onChoose: () -> Void
 

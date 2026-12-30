@@ -293,7 +293,7 @@ private struct GroupLamp: View {
             let inset = geometry.size.width < 76 ? DS.Space.s : DS.Space.l, hasPicture = isLit && geometry.size.width > 140
             ZStack(alignment: .topLeading) {
                 if hasPicture {
-                    PictureView(picture: group.picture, color: group.color).frame(width: 122, height: 84)
+                    LinePicture(picture: group.picture, color: group.color).frame(width: 122, height: 84)
                         .position(x: geometry.size.width - 69, y: geometry.size.height - 50)
                         .transition(.scale(scale: 0.8, anchor: .bottomTrailing).combined(with: .opacity))
                 }

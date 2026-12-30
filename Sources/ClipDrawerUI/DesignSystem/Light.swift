@@ -20,7 +20,7 @@ final class LightShow {
     }
 
     static let duration = 0.42
-    static let space = "drawer"
+    nonisolated static let space = "drawer"
 
     private(set) var flights: [Flight] = []
     @ObservationIgnored var places: [LightTarget: CGPoint] = [:]
@@ -146,7 +146,7 @@ extension View {
 /// Where the ends of the light are. Only the light itself watches this.
 @MainActor @Observable
 final class FocusLight {
-    static let space = "focusPage"
+    nonisolated static let space = "focusPage"
 
     /// The to-do being worked on, and the list that may have scrolled it out of sight.
     var row: CGRect?
