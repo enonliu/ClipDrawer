@@ -92,6 +92,14 @@ public struct NotesFolder: Sendable {
         return .saved
     }
 
+    /// Writes a note that was deleted again, as old as it was. Fails when there is a new one of that name.
+    public func restore(_ note: Note) throws {
+        let file = url.appendingPathComponent(note.filename)
+        guard !FileManager.default.fileExists(atPath: file.path) else { throw CocoaError(.fileWriteFileExists) }
+        try write(note.text, to: note.filename)
+        try? FileManager.default.setAttributes([.modificationDate: note.modified], ofItemAtPath: file.path)
+    }
+
     // MARK: Format
 
     private struct FormatFile: Codable {
@@ -170,7 +178,14 @@ public struct NotesFolder: Sendable {
     }
 
     private func write(_ text: String, to name: String) throws {
-        try Data(text.utf8).write(to: url.appendingPathComponent(name), options: .atomic)
+        let file = url.appendingPathComponent(name), data = Data(text.utf8)
+        do {
+            try data.write(to: file, options: .atomic)
+        } catch {
+            guard FileManager.default.fileExists(atPath: file.path) else { throw error }
+            Trash.unlock(file)
+            try data.write(to: file, options: .atomic)
+        }
     }
 
     private func freeName(_ wanted: String) -> String {

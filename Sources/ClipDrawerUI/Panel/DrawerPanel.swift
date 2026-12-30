@@ -193,6 +193,7 @@ extension NSWindow {
         switch (flags, key) {
         case (.command, "c"): action = #selector(NSText.copy(_:))
         case (.command, "v"): action = #selector(NSText.paste(_:))
+        case ([.command, .shift], "v"), ([.command, .shift, .option], "v"): action = #selector(NSTextView.pasteAsPlainText(_:))
         case (.command, "x"): action = #selector(NSText.cut(_:))
         case (.command, "a"): action = #selector(NSText.selectAll(_:))
         case (.command, "z"): action = Selector(("undo:"))

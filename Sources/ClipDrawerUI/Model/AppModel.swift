@@ -65,7 +65,8 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    public init(settings: AppSettings, supportDirectory: URL, pasteboard: NSPasteboard = .general) throws {
+    public init(settings: AppSettings, supportDirectory: URL, pasteboard: NSPasteboard = .general, trash: Trash? = nil) throws {
+        self.trash = trash ?? Trash(spare: supportDirectory.appendingPathComponent("Deleted", isDirectory: true))
         self.settings = settings
         focus = FocusModel(defaults: settings.defaults)
         self.pasteboard = pasteboard
@@ -88,6 +89,7 @@ public final class AppModel: ObservableObject {
     }
 
     public let localFolder: URL
+    let trash: Trash
     let canvases: CanvasStore
 
     public func start() {
@@ -515,7 +517,7 @@ public final class AppModel: ObservableObject {
     private func remove(_ favorite: Favorite) -> Bool {
         var removed = false
         attempt(L("移除收藏", "remove the favorite")) {
-            try folder.favorites.delete(favorite.id, using: Self.trash)
+            try folder.favorites.delete(favorite.id, using: { try trash.take($0) })
             changed { favorites.removeAll { $0.id == favorite.id } }
             removed = true
         }
@@ -797,18 +799,17 @@ public final class AppModel: ObservableObject {
             if note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 try FileManager.default.removeItem(at: file)
             } else {
-                var trashed: NSURL?
-                try FileManager.default.trashItem(at: file, resultingItemURL: &trashed)
-                if let trashed = trashed as URL? {
-                    offerUndo(L("已移到废纸篓", "Moved to Trash")) { [weak self] in
-                        guard let self else { return }
-                        self.attempt(L("撤销", "undo that")) {
-                            try FileManager.default.moveItem(at: trashed, to: file)
-                            try notesFolder.write(note.format, of: note.filename, text: note.text, pinned: note.isPinned)
-                            self.changed { self.add(note) }
-                        }
-                        self.reload()
+                let trashed = try trash.take(file)
+                offerUndo(trash.isSpare(trashed) ? L("已删除", "Deleted") : L("已移到废纸篓", "Moved to Trash")) { [weak self] in
+                    guard let self else { return }
+                    self.attempt(L("撤销", "undo that")) {
+                        // Taking it out of the Trash may not be allowed either. The text is still here.
+                        let isBack = trashed.map { (try? FileManager.default.moveItem(at: $0, to: file)) != nil } ?? false
+                        if !isBack { try notesFolder.restore(note) }
+                        try notesFolder.write(note.format, of: note.filename, text: note.text, pinned: note.isPinned)
+                        self.changed { self.add(note) }
                     }
+                    self.reload()
                 }
             }
             try notesFolder.removeFormat(of: note.filename)
@@ -872,10 +873,6 @@ public final class AppModel: ObservableObject {
     private func changed(_ update: () -> Void) {
         generation += 1
         update()
-    }
-
-    private static func trash(_ url: URL) throws {
-        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
 }
 

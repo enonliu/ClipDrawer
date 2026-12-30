@@ -265,4 +265,149 @@ final class NoteEditingTests: XCTestCase {
         model.undo()
         XCTAssertEqual(model.folder.notes.loadAll().map(\.format), [format])
     }
+
+    private let document = """
+    # 标题
+    正文有 **重点** 和 `run --refresh`。
+
+    1. one
+    2. two
+       - [ ] open
+    3. three
+
+    > quote
+
+    ```
+    a  --b
+    \tc
+    ```
+
+    | A | 数量 |
+    |---|---|
+    | 1 | **2** |
+    """
+
+    func testMarkdownIsPastedAsItIsMeantAndStaysSo() throws {
+        model.newNote()
+        var view = try editor()
+        func paste(_ text: String) {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            XCTAssertTrue(view.readSelection(from: pasteboard, type: .string))
+        }
+        paste(document)
+        let expected = Markdown.parse(document)
+        XCTAssertEqual(model.editor?.text, expected.text)
+        XCTAssertEqual(model.editor?.format, expected.format)
+        XCTAssertEqual(try XCTUnwrap(view.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont).pointSize, 22)
+        nextEvent()
+        press("z", 6)
+        XCTAssertEqual(model.editor?.text, "")
+        paste(document)
+
+        // As after a restart.
+        model.closeNote()
+        XCTAssertEqual(try file(), expected.text)
+        let note = try XCTUnwrap(model.folder.notes.loadAll().first)
+        XCTAssertEqual(note.format, expected.format)
+        model.open(note)
+        view = try editor()
+        XCTAssertEqual(NoteText.read(try XCTUnwrap(view.textStorage)).stored().format, expected.format)
+
+        // Copied within ClipDrawer, everything goes along. The plain text has no signs.
+        view.selectAll(nil)
+        pasteboard.clearContents()
+        XCTAssertTrue(view.writeSelection(to: pasteboard, types: view.writablePasteboardTypes))
+        XCTAssertEqual(pasteboard.string(forType: .string), expected.text)
+        view.insertText("", replacementRange: NSRange(location: 0, length: view.string.utf16.count))
+        XCTAssertTrue(view.readSelection(from: pasteboard, type: .string))
+        XCTAssertEqual(model.editor?.format, expected.format)
+
+        // Commands and passwords are no Markdown.
+        for text in ["pw: a*b*c**d**", "# install\nsudo apt update --yes"] {
+            view.selectAll(nil)
+            view.typingAttributes = [.font: RichText.bodyFont, .paragraphStyle: NoteText.paragraph]
+            view.insertText("", replacementRange: NSRange(location: 0, length: view.string.utf16.count))
+            view.typingAttributes = [.font: RichText.bodyFont, .paragraphStyle: NoteText.paragraph]
+            paste(text)
+            XCTAssertEqual(model.editor?.text, text)
+            XCTAssertEqual(model.editor?.format, NoteFormat())
+        }
+    }
+
+    func testAPastedListStartsOnItsOwnLine() throws {
+        model.newNote()
+        let view = try editor()
+        view.insertText("beforeafter", replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.setSelectedRange(NSRange(location: 6, length: 0))
+        pasteboard.clearContents()
+        pasteboard.setString("- [ ] a\n- [ ] b", forType: .string)
+        XCTAssertTrue(view.readSelection(from: pasteboard, type: .string))
+        XCTAssertEqual(model.editor?.text, "before\n☐ a\n☐ b\nafter")
+        XCTAssertEqual(model.editor?.format.items.count, 2)
+    }
+
+    func testReturnLeavesHeadingsAndCode() throws {
+        model.newNote()
+        let view = try editor()
+        func type(_ text: String) { view.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        func show(_ source: String) {
+            let (text, format) = Markdown.parse(source)
+            view.textStorage?.setAttributedString(NoteText.attributed(text, format))
+            view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+        }
+        show("## head")
+        view.insertNewline(nil)
+        type("text")
+        XCTAssertEqual(model.editor?.text, "head\ntext")
+        XCTAssertEqual(model.editor?.format.runs.map(\.end), [5])
+
+        show("```\ncode\n```")
+        view.insertNewline(nil)
+        type("more")
+        view.insertNewline(nil)
+        view.insertNewline(nil)
+        type("text")
+        XCTAssertEqual(model.editor?.text, "code\nmore\ntext")
+        XCTAssertEqual(model.editor?.format.runs, [.init(start: 0, length: 10, style: .init(block: .code))])
+
+        show("1. a\n2. b")
+        view.insertNewline(nil)
+        type("c")
+        XCTAssertEqual(model.editor?.text, "1. a\n2. b\n3. c")
+    }
+
+    func testTheMarkdownButtonKeepsWhatHasAFormat() throws {
+        let session = RichTextSession(paragraph: NoteText.paragraph, hasChecklists: true)
+        let source = "# a\nblue *x*\n- b"
+        session.show(NoteText.attributed(source, NoteFormat(runs: [.init(start: 4, length: 4, style: .init(color: .blue))])))
+        session.view.setSelectedRange(NSRange(location: 0, length: 0))
+        session.formatMarkdown()
+        let stored = NoteText.read(try XCTUnwrap(session.view.textStorage)).stored()
+        XCTAssertEqual(stored.text, "a\nblue *x*\n• b")
+        XCTAssertEqual(stored.format.runs.map(\.style), [.init(block: .heading1), .init(color: .blue)])
+        XCTAssertEqual(stored.format.items.count, 1)
+    }
+
+    func testANoteTheTrashRefusesCanBeDeletedAndComesBack() throws {
+        let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+        let other = support.appendingPathComponent("other")
+        let model = try AppModel(settings: settings, supportDirectory: other, pasteboard: pasteboard,
+                                 trash: Trash(spare: other.appendingPathComponent("Deleted")) { _ in throw CocoaError(.fileWriteNoPermission) })
+        let source = support.appendingPathComponent("Unclutter")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let original = source.appendingPathComponent("Unclutter Note 2025-04-01 20.11.06.txt")
+        try Data("Medium\npw:".utf8).write(to: original)
+        XCTAssertEqual(model.importNotes(from: source), 1)
+        let limit = Date().addingTimeInterval(5)
+        while model.notes.isEmpty, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        let note = try XCTUnwrap(model.notes.first)
+        model.delete(note)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.folder.notes.loadAll().isEmpty)
+        model.undo()
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.folder.notes.loadAll().map(\.text), ["Medium\npw:"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+    }
 }

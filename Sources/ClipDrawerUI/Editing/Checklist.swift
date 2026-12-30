@@ -73,6 +73,42 @@ extension FocusingTextView {
         return RichText.listStyle(lists.dropLast() + [Checklist.list(done: done)], plainParagraph)
     }
 
+    var lineAtInsertion: (isEmpty: Bool, isAtEnd: Bool) {
+        let text = string as NSString, selection = selectedRange()
+        var start = 0, end = 0
+        text.getLineStart(&start, end: nil, contentsEnd: &end, for: NSRange(location: selection.location, length: 0))
+        return (start == end && selection.length == 0, NSMaxRange(selection) == end)
+    }
+
+    /// Lets the empty line with the insertion point be ordinary text.
+    func makePlain() {
+        let location = selectedRange().location, text = string as NSString
+        if let textStorage, location < text.length, text.character(at: location) == 10 {
+            let range = NSRange(location: location, length: 1)
+            if shouldChangeText(in: range, replacementString: nil) {
+                textStorage.setAttributes(plainTyping, range: range)
+                didChangeText()
+            }
+        }
+        typingAttributes = plainTyping
+    }
+
+    /// Lists, headings and the like are whole lines, so what they are pasted into is divided there.
+    func onLinesOfItsOwn(_ content: NSAttributedString) -> NSAttributedString {
+        func isLine(_ location: Int) -> Bool {
+            let attributes = content.attributes(at: location, effectiveRange: nil)
+            return NoteText.block(attributes) != nil || (attributes[.paragraphStyle] as? NSParagraphStyle)?.textLists.isEmpty == false
+        }
+        guard content.length > 0 else { return content }
+        let text = string as NSString, range = rangeForUserTextChange
+        let result = NSMutableAttributedString(attributedString: content), lineBreak = NSAttributedString(string: "\n", attributes: plainTyping)
+        if NSMaxRange(range) < text.length, text.character(at: NSMaxRange(range)) != 10, !content.string.hasSuffix("\n"), isLine(content.length - 1) {
+            result.append(lineBreak)
+        }
+        if range.location > 0, text.character(at: range.location - 1) != 10, isLine(0) { result.insert(lineBreak, at: 0) }
+        return result
+    }
+
     /// Replaces text as one step that can be undone.
     private func replace(_ range: NSRange, with content: NSAttributedString) -> Bool {
         breakUndoCoalescing()

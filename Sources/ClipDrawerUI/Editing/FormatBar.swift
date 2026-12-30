@@ -42,6 +42,9 @@ struct FormatBar: View {
             }
             .disabled(session.view.selectedRange().length == 0)
             .popover(isPresented: $linking, arrowEdge: .bottom) { linkForm }
+            if session.hasChecklists {
+                FormatButton("wand.and.stars", L("按 Markdown 排版（选中的几行，或整条笔记）", "Format Markdown (the selected lines, or the whole note)"), on: false, width) { session.formatMarkdown() }
+            }
             FormatButton("eraser", L("清除格式", "Clear Formatting"), on: false, width) { session.clearFormatting() }
         }
         .fixedSize()

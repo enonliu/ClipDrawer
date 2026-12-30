@@ -46,8 +46,8 @@ enum RichText {
         return style
     }
 
-    static func systemFont(_ size: CGFloat, bold: Bool, italic: Bool) -> NSFont {
-        let font = NSFont.systemFont(ofSize: size)
+    static func systemFont(_ size: CGFloat, bold: Bool, italic: Bool, code: Bool = false) -> NSFont {
+        let font = code ? NSFont.monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size)
         var traits: NSFontDescriptor.SymbolicTraits = []
         if bold { traits.insert(.bold) }
         if italic { traits.insert(.italic) }
@@ -217,7 +217,7 @@ public class RichTextSession: ObservableObject {
         change { attributes in
             let bold = trait == .boldFontMask ? !on : RichText.has(.boldFontMask, attributes)
             let italic = trait == .italicFontMask ? !on : RichText.has(.italicFontMask, attributes)
-            let font = RichText.systemFont(RichText.font(in: attributes).pointSize, bold: bold, italic: italic)
+            let font = RichText.systemFont(RichText.font(in: attributes).pointSize, bold: bold, italic: italic, code: NoteText.isCode(attributes))
             RichText.set(font, in: &attributes)
         }
     }
@@ -225,6 +225,22 @@ public class RichTextSession: ObservableObject {
     func toggle(_ key: NSAttributedString.Key) {
         let on = isOn(key)
         change { $0[key] = on ? nil : NSUnderlineStyle.single.rawValue }
+    }
+
+    /// Shows what is written as Markdown the way it is meant, in the selected lines or else everywhere.
+    func formatMarkdown() {
+        guard let storage = view.textStorage, storage.length > 0 else { return }
+        let selection = view.selectedRange(), text = storage.string as NSString
+        let range = selection.length > 0 ? text.paragraphRange(for: selection) : NSRange(location: 0, length: text.length)
+        let old = storage.attributedSubstring(from: range), new = NoteText.formattingMarkdown(in: old)
+        guard new.string != old.string || NoteText.read(new).stored().format != NoteText.read(old).stored().format else { return NSSound.beep() }
+        view.breakUndoCoalescing()
+        guard view.shouldChangeText(in: range, replacementString: new.string) else { return }
+        storage.replaceCharacters(in: range, with: new)
+        view.didChangeText()
+        view.breakUndoCoalescing()
+        view.setSelectedRange(NSRange(location: range.location + new.length - (new.string.hasSuffix("\n") ? 1 : 0), length: 0))
+        selectionChanges += 1
     }
 
     func setColor(_ color: NSColor?) { change { $0[.foregroundColor] = color } }
