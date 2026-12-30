@@ -10,6 +10,16 @@ public struct NoteFormat: Codable, Equatable, Sendable {
         public static let italic = Marks(rawValue: 2)
         public static let underline = Marks(rawValue: 4)
         public static let strikethrough = Marks(rawValue: 8)
+        public static let code = Marks(rawValue: 16)
+    }
+
+    /// What a whole line is. Lists are `Item`s instead.
+    public enum Block: String, Codable, Sendable {
+        case heading1, heading2, heading3, quote, code
+        /// A row, with tabs between its cells.
+        case table
+
+        public var isHeading: Bool { [.heading1, .heading2, .heading3].contains(self) }
     }
 
     public enum Color: String, Codable, Sendable { case orange, blue }
@@ -18,11 +28,13 @@ public struct NoteFormat: Codable, Equatable, Sendable {
         public var marks: Marks
         public var color: Color?
         public var link: String?
+        public var block: Block?
 
-        public init(marks: Marks = [], color: Color? = nil, link: String? = nil) {
+        public init(marks: Marks = [], color: Color? = nil, link: String? = nil, block: Block? = nil) {
             self.marks = marks
             self.color = color
             self.link = link
+            self.block = block
         }
 
         public var isPlain: Bool { self == Style() }

@@ -9,6 +9,8 @@ final class FocusingTextView: NSTextView {
     var formatted: ((NSPasteboard) -> NSAttributedString?)?
     /// Boxes at the start of lines can be ticked.
     var hasChecklists = false
+    /// The layout manager does not hold on to it.
+    private let blocks = NoteBlocks()
 
     static func inScrollView() -> NSScrollView {
         let scroll = NSScrollView()
@@ -22,6 +24,7 @@ final class FocusingTextView: NSTextView {
         if #available(macOS 26, *) {
             (view.textLayoutManager?.textContentManager as? NSTextContentStorage)?.includesTextListMarkers = true
         }
+        view.textLayoutManager?.delegate = view.blocks
         view.minSize = .zero
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         view.isVerticallyResizable = true
@@ -42,7 +45,13 @@ final class FocusingTextView: NSTextView {
 
     override func insertNewline(_ sender: Any?) {
         if hasChecklists, continueChecklist() { return }
+        guard hasChecklists, let block = NoteText.block(typingAttributes) else { return super.insertNewline(sender) }
+        // On an empty line Return ends code and quotes, like it ends a list.
+        let line = lineAtInsertion
+        if line.isEmpty { return makePlain() }
         super.insertNewline(sender)
+        // What follows a heading is ordinary text.
+        if block.isHeading, line.isAtEnd { makePlain() }
     }
 
     override func deleteBackward(_ sender: Any?) {
@@ -67,16 +76,50 @@ final class FocusingTextView: NSTextView {
     override func readSelection(from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         guard let formatted, pasteboard.availableType(from: [.fileURL]) == nil,
               pasteboard.availableType(from: [.string]) != nil else { return super.readSelection(from: pasteboard, type: type) }
-        guard let content = formatted(pasteboard) else { return super.readSelection(from: pasteboard, type: .string) }
-        breakUndoCoalescing()
-        insertText(content, replacementRange: rangeForUserTextChange)
-        breakUndoCoalescing()
+        // Within code everything is code, unless all of the note is replaced.
+        let isInCode = NoteText.block(typingAttributes) == .code && selectedRange().length < string.utf16.count
+        guard !isInCode, let content = formatted(pasteboard) else {
+            return super.readSelection(from: pasteboard, type: .string)
+        }
+        let range = rangeForUserTextChange
+        guard range.location != NSNotFound else { return false }
+        // Not `insertText`, which changes the fonts of what it is given.
+        let lines = onLinesOfItsOwn(content)
+        guard replace(range, with: lines) else { return false }
+        setSelectedRange(NSRange(location: range.location + lines.length, length: 0))
+        scrollRangeToVisible(selectedRange())
         return true
+    }
+
+    /// The way back to what was copied, for example Markdown to be kept as it is written.
+    override func pasteAsPlainText(_ sender: Any?) {
+        guard formatted != nil else { return super.pasteAsPlainText(sender) }
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        breakUndoCoalescing()
+        insertText(text, replacementRange: rangeForUserTextChange)
+        breakUndoCoalescing()
+    }
+
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        super.writablePasteboardTypes + (hasChecklists ? [NoteText.Copied.type] : [])
+    }
+
+    /// All at once: asked for one type after the other, AppKit also writes the text with the tabs around list markers.
+    override func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard isRichText, selectedRange().length > 0 else { return super.writeSelection(to: pasteboard, types: types) }
+        let own: [NSPasteboard.PasteboardType] = [.rtf, .string] + (hasChecklists ? [NoteText.Copied.type] : [])
+        pasteboard.declareTypes(own, owner: nil)
+        return own.map { writeSelection(to: pasteboard, type: $0) }.contains(true)
     }
 
     /// Copied text gets the fonts it is saved with and readable list markers.
     override func writeSelection(to pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         let range = selectedRange()
+        if type == NoteText.Copied.type {
+            guard range.length > 0, let storage = textStorage else { return false }
+            let (text, format) = NoteText.read(storage.attributedSubstring(from: range)).stored()
+            return (try? JSONEncoder().encode(NoteText.Copied(text: text, format: format))).map { pasteboard.setData($0, forType: type) } ?? false
+        }
         guard isRichText, type == .string || type == .rtf, range.length > 0, let storage = textStorage else {
             return super.writeSelection(to: pasteboard, type: type)
         }

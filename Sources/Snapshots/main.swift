@@ -306,6 +306,45 @@ func renderAll(in language: Language, to output: URL) throws {
         try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 540),
                    theme: theme, to: output.appendingPathComponent("\(name).png"))
     }
+    let (text, format) = Markdown.parse(L("""
+    # 发版清单
+    先看 **改动** 和 [仓库](https://github.com)，再运行 `swift test`。
+    ## 步骤
+    1. 改版本号
+    2. 打包
+       - 检查签名
+    - [x] 写发布说明
+    > 发布后更新 README。
+    ```
+    VERSION=1.0.0 scripts/package.sh
+    git push --tags
+    ```
+    | 版本 | 大小 |
+    |---|---|
+    | 1.0.0 | **12 MB** |
+    """, """
+    # Release checklist
+    Look at the **changes** and the [repository](https://github.com), then run `swift test`.
+    ## Steps
+    1. Change the version
+    2. Build the app
+       - Check the signature
+    - [x] Write the release notes
+    > Update the README afterwards.
+    ```
+    VERSION=1.0.0 scripts/package.sh
+    git push --tags
+    ```
+    | Version | Size |
+    |---|---|
+    | 1.0.0 | **12 MB** |
+    """))
+    model.editNote(text, format: format)
+    for (theme, name) in [(Theme.light, "drawer-note-markdown-light"), (.dark, "drawer-note-markdown")] {
+        settings.theme = theme
+        try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 680),
+                   theme: theme, to: output.appendingPathComponent("\(name).png"))
+    }
     try render(SettingsView(model: model, updater: SampleUpdater()), size: NSSize(width: 520, height: 640), theme: .dark,
                to: output.appendingPathComponent("settings.png"))
     try render(SettingsView(model: model, updater: SampleUpdater(), height: 1500), size: NSSize(width: 520, height: 1500), theme: .dark,
