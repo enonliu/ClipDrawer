@@ -164,11 +164,11 @@ if expected == "nothing" {
     print("ok    changed the language to \(other)")
 } else {
     // Whatever Sparkle says, it must not offer to install and the app must stay as it is.
-    let refusal = wait(30) { elements().contains { $0.1.contains("错误") || $0.1.contains("签名") || $0.1.contains("验证") } }
+    let refusal = wait(30) { elements().contains { $0.1.contains("没有通过安全验证") } }
     shoot("refused")
     guard refusal else { fail("nothing says that the update was refused") }
     guard version() == old, !elements().contains(where: { $0.1 == "安装并重启应用" }) else { fail("a bad update was accepted") }
-    print("ok    refused (\(detail)): \(elements().map(\.1).filter { $0.contains("错误") || $0.contains("签名") || $0.contains("验证") })")
+    print("ok    refused (\(detail)): \(elements().map(\.1).filter { $0.contains("验证") })")
 }
 running().forEach { $0.forceTerminate() }
 _ = wait(10) { running().isEmpty }

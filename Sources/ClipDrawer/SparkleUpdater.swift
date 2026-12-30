@@ -61,11 +61,11 @@ private final class UpdateDriver: SPUStandardUserDriver {
     }
 
     override func showUpdaterError(_ error: any Error, acknowledgement: @escaping () -> Void) {
-        let error = error as NSError
-        NSLog("The update failed: %@", error)
-        let isUnverified = error.domain == SUSparkleErrorDomain
-            && [SUError.signatureError, .validationError].map { Int($0.rawValue) }.contains(error.code)
-        notice.failed(isUnverified ? .notVerified : .other)
+        // The reason can be inside a more general error.
+        let errors = Array(sequence(first: error as NSError) { $0.userInfo[NSUnderlyingErrorKey] as? NSError })
+        NSLog("The update failed: %@", errors.map { "\($0.domain) \($0.code) \($0.localizedDescription)" }.joined(separator: " < "))
+        let unverified = [SUError.signatureError, .validationError].map { Int($0.rawValue) }
+        notice.failed(errors.contains { $0.domain == SUSparkleErrorDomain && unverified.contains($0.code) } ? .notVerified : .other)
         acknowledgement()
     }
 

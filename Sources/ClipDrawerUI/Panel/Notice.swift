@@ -112,6 +112,8 @@ struct NoticeView: View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.notice, style: .continuous)
         HStack(spacing: DS.Space.m) {
             Image(systemName: content.symbol).font(.system(size: 20)).foregroundStyle(DS.Palette.ring).frame(width: 28)
+                // Read out as “error” or “timer”, which the title says better.
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DS.Space.line) {
                 Text(content.title).font(DS.Typeface.entryStrong)
                 Text(content.detail).font(DS.Typeface.caption).foregroundStyle(DS.Palette.secondaryText)

@@ -11,6 +11,8 @@ PORT=8123
 export TEST=1 KEYS="$WORK/keys" DOWNLOAD="http://localhost:$PORT" FEED="http://localhost:$PORT/appcast.xml"
 CREATED=""
 finish() {
+  # Why the app thinks that an update failed.
+  log show --last 10m --style compact --predicate 'process == "ClipDrawer" AND eventMessage CONTAINS "The update failed"' 2> /dev/null || true
   [ -z "${SERVER:-}" ] || kill "$SERVER" 2> /dev/null || true
   pkill -f "$WORK/app/" || true
   [ -z "$CREATED" ] || rm -f "$CREATED"
