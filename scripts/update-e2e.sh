@@ -38,6 +38,13 @@ echo "ok    both versions are the same app to macOS"
 swiftc scripts/update-e2e.swift -o "$WORK/drive"
 fresh() { rm -rf "$WORK/app"; mkdir "$WORK/app"; ditto "$WORK/old.app" "$APP"; }
 
+# The latest release is older than the app, as when trying a version before it is out.
+fresh
+cp "$WORK/server/appcast.xml" "$WORK/good.xml"
+sed -E 's|(<sparkle:version>)[0-9]+|\1500|; s|(<sparkle:shortVersionString>)[0-9.]+|\10.5.0|' "$WORK/good.xml" > "$WORK/server/appcast.xml"
+"$WORK/drive" "$APP" nothing 0.5.0 "$SHOTS"
+cp "$WORK/good.xml" "$WORK/server/appcast.xml"
+
 # One byte differs: the signature no longer fits.
 fresh
 cp "$WORK/server/ClipDrawer.zip" "$WORK/good.zip"
@@ -54,7 +61,6 @@ PY
 # A complete update, signed with a key that is not ours.
 fresh
 cp "$WORK/good.zip" "$WORK/server/ClipDrawer.zip"
-cp "$WORK/server/appcast.xml" "$WORK/good.xml"
 scripts/make-keys.sh "$WORK/other"
 FORGED="$(.build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file "$WORK/other/update-key" "$WORK/good.zip")"
 sed -E "s|sparkle:edSignature=\"[^\"]*\" length=\"[0-9]*\"|$FORGED|" "$WORK/good.xml" > "$WORK/server/appcast.xml"

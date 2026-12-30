@@ -11,6 +11,8 @@ final class Notice {
         var title: String
         var detail: String
         var action: (title: String, run: () -> Void)?
+        /// Until it is closed or replaced, for something that is still going on.
+        var stays = false
     }
 
     /// Seconds it stays while the Mac is being used.
@@ -19,6 +21,7 @@ final class Notice {
     private(set) var panel: NSPanel?
     private var timer: Timer?
     private var seen = 0
+    private(set) var content: Content?
 
     /// Seconds since the last use of the mouse or the keyboard.
     var idle: () -> TimeInterval = {
@@ -45,6 +48,8 @@ final class Notice {
         panel.contentView = host
         panel.orderFrontRegardless()
         self.panel = panel
+        self.content = content
+        guard !content.stays else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -65,6 +70,7 @@ final class Notice {
         panel?.orderOut(nil)
         panel?.contentView = nil
         panel = nil
+        content = nil
     }
 }
 

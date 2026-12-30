@@ -67,7 +67,7 @@ final class CaptureController {
     private var isForBoard = false
     private(set) var covers: [Cover] = []
     private var scrolling: Scrolling?
-    private var isStarting = false
+    private(set) var isStarting = false
     /// Kept until the next time, because the chosen service works after the covers are gone.
     private var sharing: Sharing?
     private var subscriptions: Set<AnyCancellable> = []
@@ -109,6 +109,14 @@ final class CaptureController {
         countdown?.invalidate()
         countdown = nil
         notice.hide()
+        // The covers would get no clicks and no keys until the window is answered, and hide it as well.
+        if let waiting = NSApp.modalWindow {
+            NSSound.beep()
+            NSApp.activate(ignoringOtherApps: true)
+            waiting.orderFrontRegardless()
+            if forBoard { board?.show() }
+            return
+        }
         CopiedFlash.hide()
         guard ScreenCapture.isAllowed else { askForPermission(); return }
         isStarting = true

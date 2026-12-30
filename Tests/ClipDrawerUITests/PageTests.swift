@@ -310,7 +310,8 @@ final class PageTests: XCTestCase {
         click(lamp)
         XCTAssertNil(drawer.todoGroup)
         drawer.todoGroup = .today
-        wait(0.5)
+        // The row fades out first, which takes longer on a busy Mac.
+        for _ in 0..<30 where hasButton("为它专注") { wait(0.1) }
         XCTAssertFalse(hasButton("为它专注"))
     }
 

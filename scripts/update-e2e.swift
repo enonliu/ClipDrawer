@@ -1,5 +1,6 @@
 // Presses the buttons of an update. Used by scripts/update-e2e.sh:
 //   drive <app> updated <new version> <folder for screenshots>
+//   drive <app> nothing <older version that is published> <folder for screenshots>
 //   drive <app> refused <name of the case> <folder for screenshots>
 import AppKit
 import ApplicationServices
@@ -120,9 +121,23 @@ _ = wait(3) { false }
 // Opening it again shows the settings.
 open()
 press(named("检查更新…"), within: 15)
-press(named("安装更新"), within: 30)
+if expected != "nothing" { press(named("安装更新"), within: 30) }
 
-if expected == "updated" {
+if expected == "nothing" {
+    let says = { elements().contains { $0.1.contains("比公开发布的 \(detail) 还新") } }
+    guard wait(30, until: says) else { fail("nothing says that \(detail) is older") }
+    shoot("result")
+    // An alert would hold the menu, the drawer and screenshots until it is answered.
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let alerts = windows.filter {
+        $0[kCGWindowOwnerPID as String] as? pid_t == first && $0[kCGWindowLayer as String] as? Int == NSWindow.Level.modalPanel.rawValue
+    }
+    guard alerts.isEmpty else { fail("the result is an alert that holds the app") }
+    // The settings still react: the same button looks again.
+    press(named("检查更新…"), within: 5)
+    guard wait(30, until: says) else { fail("checking again says nothing") }
+    print("ok    says that \(old ?? "?") is newer than \(detail), without holding the app")
+} else if expected == "updated" {
     press(named("安装并重启应用"), within: 60)
     guard wait(60, until: { version() == detail && running().count == 1 && running()[0].processIdentifier != first })
     else { fail("still \(version() ?? "nothing"), \(running().count) running") }
