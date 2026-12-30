@@ -422,6 +422,81 @@ final class WaterFillView: LayerView {
     }
 }
 
+/// A symbol that grows and shrinks a little. `symbolEffect` looks the same, but took 70 MB for nine of them.
+struct BreathingSymbol: View {
+    let name: String
+    let size: CGFloat
+    let color: Color
+    let isMoving: Bool
+
+    var body: some View {
+        // The image itself only makes room.
+        Image(systemName: name).font(.system(size: size)).hidden()
+            .overlay { SymbolLayer(name: name, size: size, color: color, isMoving: isMoving) }
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SymbolLayer: NSViewRepresentable {
+    let name: String
+    let size: CGFloat
+    let color: Color
+    let isMoving: Bool
+
+    func makeNSView(context: Context) -> SymbolLayerView { SymbolLayerView() }
+    func updateNSView(_ view: SymbolLayerView, context: Context) {
+        view.show(name, size: size, color: color.resolve(in: context.environment).cgColor, isMoving: isMoving)
+    }
+}
+
+private final class SymbolLayerView: LayerView {
+    private let symbol = CALayer(), ink = CALayer()
+    private var shown: (name: String, size: CGFloat, density: CGFloat)?
+
+    override init() {
+        super.init()
+        // The symbol cuts its shape out of the color.
+        ink.mask = symbol
+        layer?.addSublayer(ink)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ name: String, size: CGFloat, color: CGColor, isMoving: Bool) {
+        draw { ink.backgroundColor = color }
+        if shown?.name != name || shown?.size != size {
+            shown = (name, size, 0)
+            drawSymbol()
+        }
+        if isMoving, ink.animation(forKey: "breath") == nil { ink.add(Self.forever("transform.scale", 1, 1.12, 1.5, back: true), forKey: "breath") }
+        if !isMoving { ink.removeAnimation(forKey: "breath") }
+    }
+
+    private func drawSymbol() {
+        guard let shown, shown.density != density,
+              let image = NSImage(systemSymbolName: shown.name, accessibilityDescription: nil)?
+                  .withSymbolConfiguration(.init(pointSize: shown.size, weight: .regular)) else { return }
+        self.shown?.density = density
+        draw {
+            // Sharp also when it is largest.
+            symbol.contentsScale = density * 1.5
+            symbol.contents = image.layerContents(forContentsScale: density * 1.5)
+            ink.bounds = CGRect(origin: .zero, size: image.size)
+            symbol.frame = ink.bounds
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        draw { ink.position = CGPoint(x: bounds.midX, y: bounds.midY) }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        drawSymbol()
+    }
+}
+
 /// Runs empty while there is still time.
 struct CountdownRing: NSViewRepresentable {
     let seconds: Double

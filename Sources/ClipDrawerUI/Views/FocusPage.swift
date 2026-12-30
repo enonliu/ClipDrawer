@@ -588,16 +588,6 @@ private struct MixButton: View {
     }
 }
 
-/// Keeps the icon of a sound moving while it is heard. It only changes size: an icon that also faded was hard to see
-/// against the colour of its tile. Core Animation does the work.
-private struct Swaying: ViewModifier {
-    let isOn: Bool
-
-    func body(content: Content) -> some View {
-        content.symbolEffect(.breathe.plain, options: .speed(0.7), isActive: isOn)
-    }
-}
-
 /// Dragging sideways sets the volume, a click switches the sound on or off.
 private struct SoundTile: View {
     let sound: Sound
@@ -627,7 +617,7 @@ private struct SoundTile: View {
                 if geometry.size.height < 66 {
                     HStack(spacing: 6) {
                         // The warning takes the place of the icon, as there is no room for both and the name.
-                        if isMissing { value } else { icon.font(.system(size: 13)) }
+                        if isMissing { value } else { icon(13) }
                         name
                         Spacer(minLength: 0)
                         // The tile itself shows how loud it is.
@@ -637,7 +627,7 @@ private struct SoundTile: View {
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .top) {
-                            icon.font(.system(size: 21))
+                            icon(21)
                             Spacer(minLength: 0)
                             value
                         }
@@ -671,10 +661,10 @@ private struct SoundTile: View {
         .accessibilityAdjustableAction { set(level + ($0 == .increment ? 0.1 : -0.1)) }
     }
 
-    private var icon: some View {
-        Image(systemName: sound.symbol)
-            .foregroundStyle(level > 0 ? DS.Palette.text.mix(with: color, by: 0.55) : DS.Palette.secondaryText)
-            .modifier(Swaying(isOn: isHeard && !reduceMotion))
+    /// It only changes size while it is heard: an icon that also faded was hard to see against the colour of its tile.
+    private func icon(_ size: CGFloat) -> some View {
+        BreathingSymbol(name: sound.symbol, size: size, color: level > 0 ? DS.Palette.text.mix(with: color, by: 0.55) : DS.Palette.secondaryText,
+                        isMoving: isHeard && !reduceMotion)
     }
 
     private var name: some View { Text(sound.title).font(DS.Typeface.entryStrong).lineLimit(1).minimumScaleFactor(0.7) }
