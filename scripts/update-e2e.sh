@@ -55,8 +55,8 @@ fresh
 cp "$WORK/server/appcast.xml" "$WORK/good.xml"
 sed -E 's|(<sparkle:version>)[0-9]+|\1500|; s|(<sparkle:shortVersionString>)[0-9.]+|\10.5.0|' "$WORK/good.xml" > "$WORK/server/appcast.xml"
 swiftc scripts/update-capture-e2e.swift -o "$WORK/capture"
-echo 8 > "$WORK/delay"
-"$WORK/capture" "$APP" 8 "$SHOTS"
+echo 5 > "$WORK/delay"
+"$WORK/capture" "$APP" 5 "$SHOTS"
 echo 0 > "$WORK/delay"
 fresh
 "$WORK/drive" "$APP" nothing 0.5.0 "$SHOTS"

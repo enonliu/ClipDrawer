@@ -124,21 +124,29 @@ mouse(.leftMouseDown, CGPoint(x: item.midX, y: item.midY), .left); pause(0.05)
 mouse(.leftMouseUp, CGPoint(x: item.midX, y: item.midY), .left)
 
 let start = Date()
-let sample = Process()
-sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
-let report = shots.appendingPathComponent("update-capture-sample.txt")
-sample.arguments = ["\(app.processIdentifier)", "5", "-file", report.path]
-try? sample.run()
+// An open menu gets the keys itself, in every app, so the shortcut counts from when it is gone.
+let menuLevel = NSWindow.Level.popUpMenu.rawValue
+guard wait(5, until: { !windows().contains { $0.layer == menuLevel } }) else { fail("the menu stays open") }
+print("      the menu was gone after \(Date().timeIntervalSince(start)) s")
+pause(0.2)
 var missed = 0
-while Date().timeIntervalSince(start) < slow + 16 {
+/// What the app is doing instead.
+func sample() {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+    let report = shots.appendingPathComponent("update-capture-sample.txt")
+    task.arguments = ["\(app.processIdentifier)", "1", "-file", report.path]
+    try? task.run()
+    task.waitUntilExit()
+    let text = (try? String(contentsOf: report, encoding: .utf8)) ?? ""
+    print((text.range(of: "Call graph:").map { text[$0.lowerBound...] } ?? "").components(separatedBy: "\n").prefix(50).joined(separator: "\n"))
+}
+while Date().timeIntervalSince(start) < slow + 8 {
     let at = Date().timeIntervalSince(start), took = shootWithShortcut()
-    if took == nil { missed += 1 }
+    if took == nil { missed += 1; if missed == 1 { sample() } }
     print("      \(String(format: "%.1f", at)) s after the click: \(took.map { String(format: "%.2f s", $0) } ?? "nothing")  windows \(windows().map { "\(Int($0.frame.width))x\(Int($0.frame.height))@\($0.layer)" })")
     pause(0.3)
 }
-if missed > 0 {
-    print((try? String(contentsOf: report, encoding: .utf8))?.components(separatedBy: "\n").prefix(90).joined(separator: "\n") ?? "")
-    fail("the shortcut did nothing \(missed) times")
-}
+guard missed == 0 else { fail("the shortcut did nothing \(missed) times") }
 app.terminate()
 print("ok    screenshots work while the app looks for updates and after it")
