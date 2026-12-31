@@ -34,8 +34,8 @@ final class SparkleUpdater: Updater {
 
 /// The notes come with those of the versions before, for people who skipped some. What this version has already is left out.
 @MainActor
-private final class MissedNotes: NSObject, @preconcurrency SPUStandardUserDriverDelegate {
-    func standardUserDriverWillShowReleaseNotesText(_ releaseNotesAttributedString: NSAttributedString, for update: SUAppcastItem,
+private final class MissedNotes: NSObject, SPUStandardUserDriverDelegate {
+    func standardUserDriverWillShowReleaseNotesText(_ releaseNotesAttributedString: NSAttributedString, forUpdate update: SUAppcastItem,
                                                     withBundleDisplayVersion bundleDisplayVersion: String, bundleVersion: String) -> NSAttributedString? {
         ReleaseNotes.seen(in: releaseNotesAttributedString.string, installed: bundleDisplayVersion).map {
             releaseNotesAttributedString.attributedSubstring(from: NSRange(location: 0, length: $0))
