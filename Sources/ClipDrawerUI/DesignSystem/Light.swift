@@ -497,6 +497,198 @@ private final class SymbolLayerView: LayerView {
     }
 }
 
+/// A time whose digits roll on when they change. `numericText` looks much the same, but kept about 17 MB for as long as the app ran.
+struct RollingDigits: NSViewRepresentable {
+    let text: String
+    let font: NSFont
+    let color: Color
+    let colon: Color
+    let rolls: Bool
+
+    func makeNSView(context: Context) -> RollingDigitsView { RollingDigitsView() }
+    func updateNSView(_ view: RollingDigitsView, context: Context) {
+        view.show(text, font: font, color: color.resolve(in: context.environment).cgColor, colon: colon.resolve(in: context.environment).cgColor, rolls: rolls)
+    }
+}
+
+final class RollingDigitsView: LayerView {
+    /// One place in the time: what is shown there, and what rolls away.
+    private struct Place {
+        let now = CALayer(), before = CALayer()
+        var character: Character?
+    }
+
+    private var places: [Place] = []
+    private var shown: (text: String, font: NSFont, color: CGColor, colon: CGColor)?
+    private var drawn: (scale: CGFloat, density: CGFloat) = (0, 0)
+
+    func show(_ text: String, font: NSFont, color: CGColor, colon: CGColor, rolls: Bool) {
+        let before = shown
+        shown = (text, font, color, colon)
+        let isSameLook = before?.font == font && before?.color == color && before?.colon == colon
+        guard !isSameLook || before?.text != text else { return }
+        drawDigits(onlyNew: isSameLook && before?.text.count == text.count, rolls: rolls && window != nil)
+    }
+
+    /// As large as the font says, unless the room is too narrow for that.
+    private var scale: CGFloat {
+        guard let shown, bounds.width > 0 else { return 1 }
+        let width = ceil(CTLineGetTypographicBounds(line(shown.text), nil, nil, nil))
+        return width > bounds.width + 0.5 ? bounds.width / width : 1
+    }
+
+    private func line(_ text: String, scale: CGFloat = 1) -> CTLine {
+        let string = NSMutableAttributedString(string: text)
+        if let shown {
+            let font = scale == 1 ? shown.font : NSFont(descriptor: shown.font.fontDescriptor, size: shown.font.pointSize * scale) ?? shown.font
+            string.addAttribute(.font, value: font, range: NSRange(location: 0, length: string.length))
+            for (index, character) in text.enumerated() {
+                string.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: character.isNumber ? shown.color : shown.colon,
+                                    range: NSRange(location: index, length: 1))
+            }
+        }
+        return CTLineCreateWithAttributedString(string)
+    }
+
+    private func drawDigits(onlyNew: Bool, rolls: Bool) {
+        guard let shown, bounds.width > 0 else { return }
+        let scale = scale, density = density, characters = Array(shown.text), line = line(shown.text, scale: scale)
+        drawn = (scale, density)
+        while places.count < characters.count {
+            let place = Place()
+            for layer in [place.before, place.now] { self.layer?.addSublayer(layer) }
+            places.append(place)
+        }
+        while places.count > characters.count { places.removeLast(); layer?.sublayers?.suffix(2).forEach { $0.removeFromSuperlayer() } }
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        let height = ceil(ascent + descent), left = (bounds.width - CTLineGetOffsetForStringIndex(line, characters.count, nil)) / 2
+        draw {
+            for index in characters.indices {
+                let from = CTLineGetOffsetForStringIndex(line, index, nil), to = CTLineGetOffsetForStringIndex(line, index + 1, nil)
+                // Some digits reach a little beyond their own place.
+                let spare = ceil(height * 0.08)
+                let frame = CGRect(x: left + from - spare, y: (bounds.height - height) / 2, width: to - from + 2 * spare, height: height)
+                let changes = places[index].character != characters[index]
+                if changes || !onlyNew {
+                    let old = places[index].now.contents
+                    places[index].now.contents = glyph(index, of: line, at: CGPoint(x: spare - from, y: descent), size: frame.size, density: density)
+                    if changes, rolls, onlyNew {
+                        places[index].before.contents = old
+                        roll(places[index], by: height * 0.3)
+                    } else {
+                        places[index].before.contents = nil
+                    }
+                    places[index].character = characters[index]
+                }
+                for layer in [places[index].before, places[index].now] {
+                    layer.contentsScale = density
+                    layer.bounds.size = frame.size
+                    layer.position = CGPoint(x: frame.midX, y: frame.midY)
+                }
+                places[index].before.opacity = 0
+            }
+        }
+    }
+
+    /// One character of the line. Drawn as part of the whole, as its neighbours decide how it looks.
+    private func glyph(_ index: Int, of line: CTLine, at origin: CGPoint, size: CGSize, density: CGFloat) -> CGImage? {
+        guard let context = Images.context(width: Int(ceil(size.width * density)), height: Int(ceil(size.height * density))) else { return nil }
+        context.scaleBy(x: density, y: density)
+        context.setShouldSmoothFonts(false)
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let count = CTRunGetGlyphCount(run)
+            var indices = [CFIndex](repeating: 0, count: count)
+            CTRunGetStringIndices(run, CFRange(location: 0, length: count), &indices)
+            for place in 0..<count where indices[place] == index {
+                context.textPosition = origin
+                CTRunDraw(run, context, CFRange(location: place, length: 1))
+            }
+        }
+        return context.makeImage()
+    }
+
+    /// Counting down, the next digit comes from above.
+    private func roll(_ place: Place, by distance: CGFloat) {
+        for (layer, isLeaving) in [(place.now, false), (place.before, true)] {
+            let move = CABasicAnimation(keyPath: "transform.translation.y"), fade = CABasicAnimation(keyPath: "opacity"), both = CAAnimationGroup()
+            move.fromValue = isLeaving ? 0 : -distance
+            move.toValue = isLeaving ? distance : 0
+            fade.fromValue = isLeaving ? 1 : 0
+            fade.toValue = isLeaving ? 0 : 1
+            both.animations = [move, fade]
+            both.duration = 0.24
+            both.timingFunction = CAMediaTimingFunction(controlPoints: Float(DS.Motion.curve.x1), Float(DS.Motion.curve.y1), Float(DS.Motion.curve.x2), Float(DS.Motion.curve.y2))
+            layer.add(both, forKey: "roll")
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        drawDigits(onlyNew: drawn == (scale, density), rolls: false)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if drawn.density != density { drawDigits(onlyNew: false, rolls: false) }
+    }
+}
+
+/// Part of a circle, from the top.
+struct RingLayer: NSViewRepresentable {
+    let part: Double
+    let color: Color
+    let line: CGFloat
+    /// Takes a second to get from one length to the next.
+    let glides: Bool
+
+    func makeNSView(context: Context) -> RingLayerView { RingLayerView() }
+    func updateNSView(_ view: RingLayerView, context: Context) {
+        view.show(part, color: color.resolve(in: context.environment).cgColor, line: line, glides: glides)
+    }
+}
+
+final class RingLayerView: LayerView {
+    let ring = CAShapeLayer()
+
+    override init() {
+        super.init()
+        ring.fillColor = nil
+        ring.lineCap = .round
+        layer?.addSublayer(ring)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ part: Double, color: CGColor, line: CGFloat, glides: Bool) {
+        let isNew = ring.strokeColor == nil || window == nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(isNew || !glides)
+        CATransaction.setAnimationDuration(0.32)
+        ring.strokeColor = color
+        ring.lineWidth = line
+        CATransaction.commit()
+        guard ring.strokeEnd != part else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(isNew || !glides)
+        CATransaction.setAnimationDuration(1)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
+        ring.strokeEnd = part
+        CATransaction.commit()
+    }
+
+    override func layout() {
+        super.layout()
+        let path = CGMutablePath()
+        path.addArc(center: CGPoint(x: bounds.midX, y: bounds.midY), radius: min(bounds.width, bounds.height) / 2,
+                    startAngle: -.pi / 2, endAngle: 1.5 * .pi, clockwise: false)
+        draw {
+            ring.path = path
+            ring.contentsScale = density
+        }
+    }
+}
+
 /// Runs empty while there is still time.
 struct CountdownRing: NSViewRepresentable {
     let seconds: Double

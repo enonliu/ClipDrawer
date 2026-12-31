@@ -2,7 +2,7 @@
 # Builds a version that installed apps can update to: dist/ClipDrawer.zip and dist/appcast.xml.
 # Both go into the GitHub release named v<version>; the app reads the appcast of the latest release.
 #   KEYS=<folder made by scripts/make-keys.sh> VERSION=0.6.0 scripts/release.sh
-# What is new is read from docs/releases/<version>.md.
+# What is new is read from docs/releases/<version>.md and the versions before it, see scripts/release-notes.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${KEYS:?Give the folder made by scripts/make-keys.sh}" "${VERSION:?Give the version, such as 0.6.0}"
@@ -50,7 +50,7 @@ cat > "$OUT/appcast.xml" <<XML
 <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
 <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
 <description sparkle:format="markdown"><![CDATA[
-$(cat "$NOTES")
+$(scripts/release-notes.sh "$VERSION")
 ]]></description>
 <enclosure url="$DOWNLOAD/ClipDrawer.zip" $SIGNATURE type="application/octet-stream"/>
 </item>

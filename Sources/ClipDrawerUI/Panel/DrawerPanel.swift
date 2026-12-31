@@ -88,6 +88,8 @@ class DrawerPanel: NSPanel {
     var onTurn: (Int) -> Void = { _ in }
     /// Keys for what is being edited, while nothing is typed. Returns false to let a key go on.
     var onKey: (NSEvent) -> Bool = { _ in false }
+    /// ⌘Z when there is no typing to take back. Returns false when there is nothing to undo.
+    var onUndo: () -> Bool = { false }
     /// Whether a click elsewhere takes the keyboard away from a text field.
     var leavesFields: () -> Bool = { true }
     private var swipe = SidewaysSwipe()
@@ -180,7 +182,14 @@ class DrawerPanel: NSPanel {
 
     /// The menu bar shows another app's menus, so the editing shortcuts are handled here.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        super.performKeyEquivalent(with: event) || performEditing(event)
+        super.performKeyEquivalent(with: event) || undoes(event) || performEditing(event)
+    }
+
+    private func undoes(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+              event.charactersIgnoringModifiers?.lowercased() == "z" else { return false }
+        if let text = firstResponder as? NSTextView, text.hasMarkedText() || text.undoManager?.canUndo == true { return false }
+        return onUndo()
     }
 }
 

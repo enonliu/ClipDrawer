@@ -150,15 +150,26 @@ public struct RootView: View {
     }
 }
 
+/// Leaves after four seconds. With the pointer on it, that time stands still.
 private struct UndoToast: View {
     let model: AppModel
     let step: AppModel.Undoable
+    @State private var hasPointer = false
+    @State private var left = 4.0
 
     var body: some View {
-        Toast(message: step.message) { model.undo() }
-            .task {
-                try? await Task.sleep(for: .seconds(4))
-                if !Task.isCancelled { model.dismissUndo(step.id) }
+        Toast(message: step.message, undoTip: L("撤销（⌘Z）", "Undo (⌘Z)")) { model.undo() }
+            .onHover { hasPointer = $0 }
+            .task(id: hasPointer) {
+                guard !hasPointer else { return }
+                let began = ProcessInfo.processInfo.systemUptime
+                try? await Task.sleep(for: .seconds(left))
+                if Task.isCancelled {
+                    // Enough to come back to it.
+                    left = max(left - (ProcessInfo.processInfo.systemUptime - began), 1)
+                } else {
+                    model.dismissUndo(step.id)
+                }
             }
     }
 }

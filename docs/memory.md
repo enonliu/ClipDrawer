@@ -213,7 +213,7 @@ Retina 屏的图形缓存更大。钉在屏幕上的截图和没画完的标注�
 | 放着不动五分多钟 | 64.0 / 69.2 | 69.4 / 68.1 |
 | 截图峰值 | 350.6 / 374.7 | 367.0 / 359.4 |
 
-声音图标的动画起初用 SwiftUI 的 `symbolEffect`，九个图标就让 Focus 页打开时从 73.5 升到 140.9，多出的主要是图形内存。改成 Core Animation 直接缩放图层后就是上表的数字，所以常驻的动画不要用 `symbolEffect`。
+声音图标的动画起初用 SwiftUI 的 `symbolEffect`，九个图标就让 Focus 页打开时从 73.5 升到 140.9，多出的主要是图形内存。改成 Core Animation 直接缩放图层后就是上表的数字，所以常驻的动画不要用 `symbolEffect`。大数字原来用的 `contentTransition(.numericText)` 也一样，已改由 `RollingDigitsView` 画。
 
 ## 还没解决
 

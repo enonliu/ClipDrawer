@@ -4,7 +4,7 @@ import Foundation
 ///
 /// It remembers when the phase ends instead of counting seconds, so it is still right after the Mac has slept.
 public struct FocusTimer: Equatable, Sendable {
-    public enum Phase: String, Sendable {
+    public enum Phase: String, Codable, Sendable {
         case focus, shortBreak, longBreak
 
         public var length: TimeInterval {
@@ -32,6 +32,30 @@ public struct FocusTimer: Equatable, Sendable {
         self.rounds = rounds
         self.day = day
     }
+
+    /// What is needed to go on after the app was closed. The rounds are kept separately.
+    public struct Saved: Codable, Equatable, Sendable {
+        let phase: Phase
+        let total: TimeInterval
+        let left: TimeInterval
+        let endsAt: Date?
+    }
+
+    /// nil when there is nothing to go on with.
+    public var saved: Saved? {
+        phase == .focus && isUntouched && total == phase.length ? nil : Saved(phase: phase, total: total, left: left, endsAt: endsAt)
+    }
+
+    /// Time that was running went on while the app was closed. If it ended only just now, `finishIfOver` handles it as usual.
+    /// If that was longer ago, nobody can tell whether the round was finished, so the timer is as good as new.
+    public mutating func resume(_ saved: Saved, at now: Date) {
+        guard (Self.shortest...Self.longest).contains(saved.total), (0...saved.total).contains(saved.left) else { return }
+        if let end = saved.endsAt, end < now - Self.grace || end > now + saved.total { return }
+        (phase, total, left, endsAt) = (saved.phase, saved.total, saved.left, saved.endsAt)
+    }
+
+    /// Long enough to install an update or to restart the Mac.
+    static let grace: TimeInterval = 5 * 60
 
     public var isRunning: Bool { endsAt != nil }
     /// True before the first start of a phase, so that the button can say “Start” and not “Resume”.

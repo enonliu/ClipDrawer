@@ -472,6 +472,12 @@ clickOn("撤销")
 check("undo brings it back", todoTitles().contains("todo 3"), "\(todoTitles())")
 check("and the offer goes away", wait(1) { find("撤销") == nil })
 delete("todo 3")
+if let offer = center("撤销") { move(offer) }
+pause(6)
+check("the offer waits while the pointer is on it", find("撤销") != nil)
+key(6, .maskCommand)
+check("⌘Z brings it back too", wait { todoTitles().contains("todo 3") }, "\(todoTitles())")
+delete("todo 3")
 check("the offer goes away by itself", find("撤销") != nil && wait(7) { find("撤销") == nil })
 
 // MARK: Focus timer

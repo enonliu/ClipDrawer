@@ -1,5 +1,6 @@
 import AppKit
 import ClipDrawerCore
+import Combine
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -268,7 +269,8 @@ final class PasteboardMonitor {
     private let pasteboard: NSPasteboard
     private let onCopy: (ClipPayload) -> Void
     private var lastChange: Int
-    private var timer: Timer?
+    private(set) var timer: Timer?
+    private var screens: Set<AnyCancellable> = []
     /// After the other process failed, pictures are read in this one until then.
     private var readHereUntil = Date.distantPast
     private let converter = DispatchQueue(label: "clipdrawer.images", qos: .userInitiated)
@@ -280,6 +282,23 @@ final class PasteboardMonitor {
     }
 
     func start() {
+        // Nobody copies anything while the screens are off. What another device copied last is there when they come on again.
+        let center = NSWorkspace.shared.notificationCenter
+        center.publisher(for: NSWorkspace.screensDidSleepNotification)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.pause() } }.store(in: &screens)
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.publisher(for: name).sink { [weak self] _ in MainActor.assumeIsolated { self?.poll() } }.store(in: &screens)
+        }
+        poll()
+    }
+
+    private func pause() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func poll() {
+        guard timer == nil else { return }
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
             // Without events AppKit does not empty its own pool, and a copy elsewhere brings none.
             MainActor.assumeIsolated { autoreleasepool { self?.check() } }

@@ -45,7 +45,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         if !board.open(saved, from: model.canvases) {
             let alert = NSAlert()
             alert.messageText = L("打不开这张拼图", "This canvas can’t be opened")
-            alert.runModal()
+            alert.runInFront()
         }
         FreedMemory.returnSoon()
     }
@@ -114,16 +114,13 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         alert.informativeText = L("可能是磁盘空间不够。继续的话，这张拼图会丢失。", "The disk may be full. If you go on, this canvas is lost.")
         alert.addButton(withTitle: L("继续编辑", "Keep Editing"))
         alert.addButton(withTitle: L("丢弃", "Discard"))
-        return alert.runModal() == .alertSecondButtonReturn
+        return alert.runInFront() == .alertSecondButtonReturn
     }
 
     func show() {
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         if isMiniaturized { deminiaturize(nil) }
-        // The polite way may be refused while another app is in front, and the window would open behind that one.
-        NSApp.activate(ignoringOtherApps: true)
-        makeKeyAndOrderFront(nil)
-        orderFrontRegardless()
+        showInFront()
     }
 
     override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
@@ -172,7 +169,7 @@ final class BoardWindow: NSWindow, NSWindowDelegate {
         if payload == nil {
             let alert = NSAlert()
             alert.messageText = L("没能生成图片", "The image could not be created")
-            alert.runModal()
+            alert.runInFront()
         }
         return payload
     }

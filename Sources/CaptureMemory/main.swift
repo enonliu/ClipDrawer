@@ -1,6 +1,7 @@
 // Measures the memory that screenshots take, on the screens of this Mac, with made-up pictures.
-// Usage: swift run -c release CaptureMemory [drawer | day | read]
+// Usage: swift run -c release CaptureMemory [drawer | focus | day | read]
 // With `drawer` it measures what the drawer leaves behind instead; see Drawer.swift.
+// With `focus` it measures what a running timer takes; see Focus.swift.
 // With `day` it does everything once in one app; see Day.swift.
 // With `read` it measures how well text is recognized; see Reading.swift.
 // Needs no permission and leaves the clipboard and ClipDrawer's data alone, but covers the screens on and off for about
@@ -195,6 +196,7 @@ Task { @MainActor in
     do {
         let passed = CommandLine.arguments.contains("read") ? try await measureReading()
             : CommandLine.arguments.contains("day") ? try await measureDay()
+            : CommandLine.arguments.contains("focus") ? try await measureFocus()
             : CommandLine.arguments.contains("drawer") ? try await measureDrawer() : try await measure()
         exit(passed ? 0 : 1)
     } catch { print("FAIL  \(error)"); exit(1) }

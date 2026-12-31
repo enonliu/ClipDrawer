@@ -157,9 +157,66 @@ final class FocusModelTests: XCTestCase {
         let again = FocusModel(defaults: defaults, player: SoundPlayer(folder: Self.sounds), clock: { [unowned self] in now })
         XCTAssertEqual(again.sounds, model.sounds)
         XCTAssertEqual(again.roundsToday, 1)
-        XCTAssertFalse(again.timer.isRunning)
+        XCTAssertEqual(again.timer.phase, .shortBreak)
+        XCTAssertTrue(again.timer.isRunning, "the break goes on")
+        again.pause()
         now += 86_400
         XCTAssertEqual(again.roundsToday, 0)
+    }
+
+    func testTheTimerGoesOnAfterARelaunch() {
+        let model = makeModel(), todo = UUID()
+        model.start(for: todo)
+        now += 600
+        let again = makeModel()
+        var ended: [FocusTimer.Phase] = [], rounds: [UUID] = []
+        again.phaseEnded = { ended.append($0) }
+        again.roundFinished = { rounds.append($0) }
+        XCTAssertTrue(again.isWorking)
+        XCTAssertEqual(again.secondsLeft, 900)
+        XCTAssertEqual(again.todo, todo)
+        XCTAssertFalse(again.isPlaying)
+        XCTAssertFalse(again.offersSounds, "nobody has just started it")
+        now += 900
+        again.tick()
+        XCTAssertEqual(ended, [.focus])
+        XCTAssertEqual(rounds, [todo])
+        again.skip()
+        XCTAssertNil(defaults.data(forKey: "focusTimer"), "nothing to go on with")
+        model.pause()
+    }
+
+    func testOnlyTheTimeChangesEverySecond() {
+        let model = makeModel()
+        model.start()
+        var changes = 0, seconds = 0
+        let watching = [model.objectWillChange.sink { changes += 1 }, model.time.objectWillChange.sink { seconds += 1 }]
+        for _ in 0..<8 {
+            now += 0.25
+            model.tick()
+        }
+        XCTAssertEqual(changes, 0)
+        XCTAssertEqual(seconds, 2)
+        XCTAssertEqual(model.secondsLeft, 1498)
+        watching.forEach { $0.cancel() }
+        model.pause()
+    }
+
+    func testSoundsThatDoNotStartAreNotShownAsPlaying() {
+        let player = SoundPlayer(folder: Self.sounds) { _ in throw CocoaError(.featureUnsupported) }
+        let model = FocusModel(defaults: defaults, player: player, clock: { [unowned self] in now })
+        var failures = 0
+        model.soundsFailed = { failures += 1 }
+        model.play()
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertEqual(failures, 1)
+        XCTAssertTrue(player.isIdle)
+        model.start()
+        model.play()
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertEqual(failures, 2)
+        XCTAssertTrue(model.timer.isRunning, "the round goes on")
+        model.pause()
     }
 
     func testAMissingRecordingIsReported() throws {

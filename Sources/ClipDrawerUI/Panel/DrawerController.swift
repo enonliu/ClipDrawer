@@ -77,6 +77,11 @@ public final class DrawerController {
         panel.onKey = { [weak self] event in
             self?.model.annotation?.handle(key: Int(event.keyCode), isFar: event.modifierFlags.contains(.shift), step: 1) ?? false
         }
+        panel.onUndo = { [weak self] in
+            guard let model = self?.model, model.undoable != nil else { return false }
+            model.undo()
+            return true
+        }
         // The buttons beside a picture change the text being put on it.
         panel.leavesFields = { [weak self] in self?.model.annotation == nil }
         model.closeDrawer = { [weak self] in self?.close() }

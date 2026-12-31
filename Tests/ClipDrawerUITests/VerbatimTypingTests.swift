@@ -120,7 +120,7 @@ final class VerbatimTypingTests: XCTestCase {
         let text = "start.sh —refresh\nstart.sh --refresh"
         try Data(text.utf8).write(to: old.appendingPathComponent("a.txt"))
         let notes = try NotesFolder(url: root.appendingPathComponent("new"))
-        XCTAssertEqual(try notes.importNotes(from: old), 1)
+        XCTAssertEqual(try notes.importNotes(from: old).count, 1)
         XCTAssertEqual(notes.loadAll().first?.text, text)
     }
 }

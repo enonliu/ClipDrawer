@@ -15,7 +15,8 @@ finish() {
   log show --last 10m --style compact --predicate 'process == "ClipDrawer" AND eventMessage CONTAINS "The update failed"' 2> /dev/null || true
   [ -z "${SERVER:-}" ] || kill "$SERVER" 2> /dev/null || true
   pkill -f "$WORK/app/" || true
-  [ -z "$CREATED" ] || rm -f "$CREATED"
+  # shellcheck disable=SC2086
+  rm -f $CREATED
   rm -rf "$WORK"
 }
 trap finish EXIT
@@ -29,8 +30,9 @@ rule() { codesign -d -r- "$1" 2> /dev/null | grep '^designated'; }
 
 VERSION=0.6.0 scripts/release.sh
 ditto "dist-test/ClipDrawer Test.app" "$WORK/old.app"
-CREATED=docs/releases/0.6.99.md
-echo '- **测试更新**' > "$CREATED"
+CREATED="docs/releases/0.6.50.md docs/releases/0.6.99.md"
+echo '- **跳过的版本**' > docs/releases/0.6.50.md
+echo '- **测试更新**' > docs/releases/0.6.99.md
 VERSION=0.6.99 scripts/release.sh
 cp dist-test/ClipDrawer.zip dist-test/appcast.xml "$WORK/server/"
 [ "$(rule "$WORK/old.app")" = "$(rule "dist-test/ClipDrawer Test.app")" ] || { echo "FAIL  the versions have different identities"; exit 1; }

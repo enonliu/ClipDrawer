@@ -391,19 +391,19 @@ private struct DoneShelf: View {
     }
 }
 
-/// Beside the to-do being worked on. A view of its own, so only this is drawn again every second.
+/// Beside the to-do being worked on.
 private struct TimeLeft: View {
     @ObservedObject var focus: FocusModel
 
     var body: some View {
         HStack(spacing: DS.Space.s) {
             if !focus.isWorking { Text(L("已暂停", "Paused")).font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText) }
-            RollingTime(seconds: focus.secondsLeft).font(DS.Typeface.entryStrong.monospacedDigit())
-                .foregroundStyle(focus.isWorking ? DS.Palette.ringText : DS.Palette.secondaryText)
+            // As large and heavy as `DS.Typeface.entryStrong`.
+            RollingTime(time: focus.time, size: 14, weight: .semibold, color: focus.isWorking ? DS.Palette.ringText : DS.Palette.secondaryText)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(focus.isWorking ? L("专注中", "Focusing") : L("已暂停", "Paused"))
-        .accessibilityValue(FocusModel.clock(focus.secondsLeft))
+        .speaksTime(focus.time)
     }
 }
 

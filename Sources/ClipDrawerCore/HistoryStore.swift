@@ -12,6 +12,12 @@ public final class HistoryStore {
     static let longText = 60_000
     static let beginning = 15_000
     private var indexURL: URL { directory.appendingPathComponent("index.json") }
+    /// The index before the last change, for when the present one cannot be read.
+    private var backupURL: URL { directory.appendingPathComponent("index-backup.json") }
+
+    public enum Damage: Sendable { case repaired, lost }
+    /// Set when the index could not be read at the start.
+    public private(set) var damage: Damage?
 
     public init(directory: URL, limit: Int) throws {
         self.directory = directory
@@ -19,16 +25,31 @@ public final class HistoryStore {
         // History may contain passwords, so only this user may read it.
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        guard FileManager.default.fileExists(atPath: indexURL.path) else { return }
+        let hasIndex = FileManager.default.fileExists(atPath: indexURL.path)
+        guard hasIndex || FileManager.default.fileExists(atPath: backupURL.path) else { return }
         do {
             items = try JSON.decode([ClipItem].self, from: Data(contentsOf: indexURL))
         } catch {
             // Keep the unreadable index for inspection instead of overwriting it.
-            let backup = directory.appendingPathComponent("index-unreadable-\(Int(Date().timeIntervalSince1970)).json")
-            try FileManager.default.moveItem(at: indexURL, to: backup)
+            if hasIndex {
+                try replace(directory.appendingPathComponent("index-unreadable-\(Int(Date().timeIntervalSince1970)).json"), with: indexURL)
+            }
+            if let backup = try? JSON.decode([ClipItem].self, from: Data(contentsOf: backupURL)) {
+                items = backup.filter(hasFiles)
+                damage = .repaired
+            } else {
+                damage = .lost
+            }
+            try save()
         }
         try trim()
         try moveLongTextsToFiles()
+    }
+
+    /// The backup may list something whose files went with the last change.
+    private func hasFiles(_ item: ClipItem) -> Bool {
+        let needed = item.kind == .image ? "png" : item.isCut == true ? "txt" : nil
+        return needed.map { FileManager.default.fileExists(atPath: file(item.id, ext: $0).path) } ?? true
     }
 
     /// Earlier versions kept long texts in the index.
@@ -118,12 +139,12 @@ public final class HistoryStore {
         items[index].hasRTF = rtf != nil
         items[index].hasHTML = html != nil
         items[index].fingerprint = ClipPayload(text: text).fingerprint
-        try save()
+        try saveWithoutTrace()
     }
 
     public func remove(_ id: UUID) throws {
         items.removeAll { $0.id == id }
-        try save()
+        try saveWithoutTrace()
         removeFiles(of: id)
     }
 
@@ -152,7 +173,7 @@ public final class HistoryStore {
 
     public func removeAll() throws {
         items = []
-        try save()
+        try saveWithoutTrace()
         // Also what an unreadable index left behind: it may hold passwords.
         for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) {
             let isBlob = UUID(uuidString: String(name.prefix(36))) != nil
@@ -203,6 +224,22 @@ public final class HistoryStore {
     }
 
     private func save() throws {
-        try JSON.encode(items).write(to: indexURL, options: .atomic)
+        let new = directory.appendingPathComponent("index-new.json")
+        try JSON.encode(items).write(to: new)
+        // Renaming costs nothing, and the previous index is on disk for longer than the one just written.
+        if FileManager.default.fileExists(atPath: indexURL.path) { try replace(backupURL, with: indexURL) }
+        try replace(indexURL, with: new)
+    }
+
+    /// What was deleted or changed on purpose may be a password, so it must not live on in the backup.
+    private func saveWithoutTrace() throws {
+        try save()
+        try save()
+    }
+
+    private func replace(_ target: URL, with source: URL) throws {
+        guard rename(source.path, target.path) == 0 else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: target.path])
+        }
     }
 }

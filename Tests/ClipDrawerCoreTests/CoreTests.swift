@@ -79,7 +79,7 @@ final class CoreTests: XCTestCase {
 
         let removed = try XCTUnwrap(store.snapshot(item.id))
         try store.remove(item.id)
-        XCTAssertEqual(try names(dir), ["index.json"])
+        XCTAssertEqual(try names(dir), ["index-backup.json", "index.json"])
         try store.restore(removed)
         XCTAssertEqual(store.text(of: store.items[0]), long)
     }
@@ -111,9 +111,9 @@ final class CoreTests: XCTestCase {
         let store = try HistoryStore(directory: dir, limit: 1)
         try store.add(ClipPayload(png: Data([1, 2]), width: 1, height: 1))
         let second = try store.add(ClipPayload(png: Data([3, 4]), width: 1, height: 1))
-        XCTAssertEqual(try names(dir), ["\(second.id.uuidString).png", "index.json"].sorted())
+        XCTAssertEqual(try names(dir), ["\(second.id.uuidString).png", "index-backup.json", "index.json"].sorted())
         try store.removeAll()
-        XCTAssertEqual(try names(dir), ["index.json"])
+        XCTAssertEqual(try names(dir), ["index-backup.json", "index.json"])
     }
 
     func testRemovedEntryComesBackWhereItWas() throws {
@@ -147,7 +147,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(reloaded.items[1].fingerprint, item.fingerprint)
         XCTAssertEqual(reloaded.data(item.id, ext: "rtf"), Data("r0".utf8))
         try reloaded.remove(item.id)
-        XCTAssertEqual(try names(dir), ["index.json"])
+        XCTAssertEqual(try names(dir), ["index-backup.json", "index.json"])
     }
 
     func testLoweringLimitTrims() throws {
@@ -161,7 +161,55 @@ final class CoreTests: XCTestCase {
         try Data("broken".utf8).write(to: dir.appendingPathComponent("index.json"))
         let store = try HistoryStore(directory: dir, limit: 5)
         XCTAssertTrue(store.items.isEmpty)
+        XCTAssertEqual(store.damage, .lost)
         XCTAssertTrue(try names(dir).contains { $0.hasPrefix("index-unreadable") })
+    }
+
+    func testADamagedIndexIsRepairedFromTheOneBefore() throws {
+        let store = try HistoryStore(directory: dir, limit: 10)
+        XCTAssertNil(store.damage)
+        try store.add(ClipPayload(text: "a"))
+        try store.add(ClipPayload(png: Data([1]), width: 1, height: 1))
+        try store.add(ClipPayload(text: "c"))
+        let index = dir.appendingPathComponent("index.json")
+        try Data("[{".utf8).write(to: index)
+        let repaired = try HistoryStore(directory: dir, limit: 10)
+        XCTAssertEqual(repaired.damage, .repaired)
+        XCTAssertEqual(repaired.items.map(\.text), [nil, "a"])
+        XCTAssertTrue(try names(dir).contains { $0.hasPrefix("index-unreadable") })
+        // It is whole again.
+        let again = try HistoryStore(directory: dir, limit: 10)
+        XCTAssertNil(again.damage)
+        XCTAssertEqual(again.items, repaired.items)
+
+        // The computer stopped while the index was being replaced.
+        try FileManager.default.removeItem(at: index)
+        XCTAssertEqual(try HistoryStore(directory: dir, limit: 10).items.count, 2)
+        // An entry without its picture is of no use.
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("\(again.items[0].id.uuidString).png"))
+        try Data().write(to: index)
+        XCTAssertEqual(try HistoryStore(directory: dir, limit: 10).items.map(\.text), ["a"])
+    }
+
+    func testTheBackupForgetsWhatWasDeletedOrEdited() throws {
+        let store = try HistoryStore(directory: dir, limit: 2)
+        func kept() throws -> String {
+            try names(dir).filter { $0.hasPrefix("index") }.map { try String(contentsOf: dir.appendingPathComponent($0), encoding: .utf8) }.joined()
+        }
+        try store.add(ClipPayload(text: "other"))
+        let secret = try store.add(ClipPayload(text: "secret1"))
+        XCTAssertTrue(try kept().contains("secret1"))
+        try store.remove(secret.id)
+        XCTAssertFalse(try kept().contains("secret1"))
+        let second = try store.add(ClipPayload(text: "x"))
+        try store.edit(second.id, text: "secret2", rtf: nil, html: nil)
+        try store.edit(second.id, text: "y", rtf: nil, html: nil)
+        XCTAssertFalse(try kept().contains("secret2"))
+        for text in ["secret3", "b", "c"] { try store.add(ClipPayload(text: text)) }
+        XCTAssertFalse(try kept().contains("secret3"), "dropped by the limit")
+        try store.add(ClipPayload(text: "secret4"))
+        try store.removeAll()
+        XCTAssertFalse(try kept().contains("secret4"))
     }
 
     func testClearingAlsoRemovesWhatABrokenIndexLeftBehind() throws {
@@ -170,7 +218,7 @@ final class CoreTests: XCTestCase {
             try Data([1]).write(to: dir.appendingPathComponent("\(UUID().uuidString).\(ext)"))
         }
         try HistoryStore(directory: dir, limit: 5).removeAll()
-        XCTAssertEqual(try names(dir), ["index.json"])
+        XCTAssertEqual(try names(dir), ["index-backup.json", "index.json"])
     }
 
     func testSearch() throws {
@@ -308,10 +356,51 @@ final class CoreTests: XCTestCase {
         try Data("two".utf8).write(to: source.appendingPathComponent("b"))
         try Data([0, 1]).write(to: source.appendingPathComponent("c.png"))
         let folder = try NotesFolder(url: dir.appendingPathComponent("new"))
-        XCTAssertEqual(try folder.importNotes(from: source), 2)
-        XCTAssertEqual(try folder.importNotes(from: source), 0)
+        XCTAssertEqual(try folder.importNotes(from: source).count, 2)
+        XCTAssertEqual(try folder.importNotes(from: source).count, 0)
         XCTAssertEqual(Set(folder.loadAll().map(\.text)), ["one", "two"])
         XCTAssertEqual(try names(source), ["a.txt", "b", "c.png"])
+    }
+
+    func testNotesInOldChineseEncodings() throws {
+        let source = dir.appendingPathComponent("old"), folder = try NotesFolder(url: dir.appendingPathComponent("new"))
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let text = "购物清单：鸡蛋、面包 (2 个)\n下午三点开会，喆哥也来。"
+        try XCTUnwrap(text.data(using: OldChinese.encoding)).write(to: source.appendingPathComponent("gbk.txt"))
+        // Bytes that no text has.
+        try Data([0x61, 0xFF, 0x00, 0x62]).write(to: source.appendingPathComponent("bad.txt"))
+        XCTAssertEqual(try folder.importNotes(from: source), .init(count: 1, unreadable: ["bad.txt"]))
+        XCTAssertEqual(folder.loadAll().map(\.text), [text])
+
+        // Put into the folder by hand: shown, and saved as UTF-8 once it is edited.
+        try FileManager.default.copyItem(at: source.appendingPathComponent("gbk.txt"), to: folder.url.appendingPathComponent("own.txt"))
+        XCTAssertEqual(folder.loadAll().map(\.text), [text, text])
+        XCTAssertEqual(try folder.save("own.txt", text: text + "!", base: text), .saved)
+        XCTAssertEqual(try String(contentsOf: folder.url.appendingPathComponent("own.txt"), encoding: .utf8), text + "!")
+    }
+
+    func testOtherEncodingsAreNotTakenForChinese() throws {
+        // "Straße, café" and "Müller über alles" in Latin 1, "今天天氣很好" in Big5 and "こんにちは" in Shift JIS.
+        for bytes: [UInt8] in [
+            [0x53, 0x74, 0x72, 0x61, 0xDF, 0x65, 0x2C, 0x20, 0x63, 0x61, 0x66, 0xE9],
+            [0x4D, 0xFC, 0x6C, 0x6C, 0x65, 0x72, 0x20, 0xFC, 0x62, 0x65, 0x72],
+            [0xA4, 0xB5, 0xA4, 0xD1, 0xA4, 0xD1, 0xAE, 0xF0, 0xAB, 0xDC, 0xA6, 0x6E],
+            [0x82, 0xB1, 0x82, 0xF1, 0x82, 0xC9, 0x82, 0xBF, 0x82, 0xCD],
+        ] { XCTAssertNil(OldChinese.text(Data(bytes))) }
+        XCTAssertNil(OldChinese.text(Data()))
+    }
+
+    func testOnlyTheNotesOfMissedVersionsAreShown() {
+        let text = "0.11.0\n•\tNew\n0.10.12\n•\tOlder, 0.10.4\n0.10.4\n•\tOldest"
+        func shown(_ installed: String) -> String {
+            ReleaseNotes.seen(in: text, installed: installed).map { (text as NSString).substring(to: $0) } ?? text
+        }
+        XCTAssertEqual(shown("0.6.0"), text)
+        XCTAssertEqual(shown("0.10.4"), "0.11.0\n•\tNew\n0.10.12\n•\tOlder, 0.10.4\n")
+        XCTAssertEqual(shown("0.10.5"), shown("0.10.4"))
+        XCTAssertEqual(shown("0.10.12"), "0.11.0\n•\tNew\n")
+        XCTAssertEqual(shown("0.11.0"), shown("0.10.12"), "never nothing at all")
+        XCTAssertEqual(shown("test"), text)
     }
 
     // MARK: Moving the data folder

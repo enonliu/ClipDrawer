@@ -62,20 +62,16 @@ private struct FocusDial: View {
         let size = max(size, 60), line = size * 0.02
         return ZStack {
             Circle().stroke(DS.Palette.strongHover, lineWidth: line).padding(size * 0.047)
-            Circle().trim(from: 0, to: min(Double(focus.secondsLeft) / focus.timer.total, 1))
-                .stroke(isFocus ? DS.Palette.ring : DS.Palette.rest, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .rotationEffect(.degrees(-90)).padding(size * 0.047)
+            TimeRing(time: focus.time, total: focus.timer.total, color: isFocus ? DS.Palette.ring : DS.Palette.rest, line: line)
+                .padding(size * 0.047)
                 // Dim until it runs.
                 .opacity(focus.timer.isRunning ? 1 : 0.4)
-                .animation(reduceMotion ? nil : .linear(duration: 1), value: focus.secondsLeft)
                 .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: focus.timer.isRunning)
-                .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: isFocus)
             RunningLight(count: starts, line: line).padding(size * 0.047)
             Ripples(count: ends, color: isFocus ? DS.Palette.ring : DS.Palette.rest).padding(size * 0.03)
             VStack(spacing: size * 0.034) {
                 if size > 200 { Text(status).foregroundStyle(DS.Palette.secondaryText) }
-                RollingTime(seconds: focus.secondsLeft, stepsBackColon: true)
-                    .font(.system(size: size * 0.27, weight: .thin).monospacedDigit())
+                RollingTime(time: focus.time, size: size * 0.27, weight: .thin, color: DS.Palette.text, colon: DS.Palette.faintText)
                     .minimumScaleFactor(0.6).frame(maxWidth: size * 0.82)
                 if size > 150 { rounds.tip(roundsHelp) }
                 if size > 200 {
@@ -102,7 +98,7 @@ private struct FocusDial: View {
         .onChange(of: focus.phasesEnded) { ends += 1 }
         .accessibilityElement(children: focus.offersSounds ? .contain : .ignore)
         .accessibilityLabel(status)
-        .accessibilityValue(FocusModel.clock(focus.secondsLeft) + L("，\(roundsLabel)", ", \(roundsLabel)"))
+        .speaksTime(focus.time, L("，\(roundsLabel)", ", \(roundsLabel)"))
         .accessibilityHint(roundsHelp)
     }
 
@@ -314,17 +310,43 @@ private struct SoundOffer: View {
 
 /// Only the digits that change roll on.
 struct RollingTime: View {
-    let seconds: Int
-    var stepsBackColon = false
+    @ObservedObject var time: FocusClock
+    let size: CGFloat
+    let weight: NSFont.Weight
+    let color: Color
+    var colon: Color?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let parts = FocusModel.clock(seconds).split(separator: ":")
-        let colon = stepsBackColon ? Text(":").foregroundStyle(DS.Palette.faintText) : Text(":")
-        Text("\(Text(parts[0]))\(colon)\(Text(parts[1]))")
-            .contentTransition(.numericText(countsDown: true))
-            .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: seconds)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+        // The text itself only makes room.
+        Text(time.text).font(Font(font as CTFont)).lineLimit(1).hidden()
+            .overlay { RollingDigits(text: time.text, font: font, color: color, colon: colon ?? color, rolls: !reduceMotion) }
     }
+}
+
+/// The part of the phase that is left. It runs empty evenly, which is left to Core Animation too.
+private struct TimeRing: View {
+    @ObservedObject var time: FocusClock
+    let total: TimeInterval
+    let color: Color
+    let line: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        RingLayer(part: min(Double(time.seconds) / total, 1), color: color, line: line, glides: !reduceMotion)
+    }
+}
+
+private struct SpokenTime: ViewModifier {
+    @ObservedObject var time: FocusClock
+    let rest: String
+    func body(content: Content) -> some View { content.accessibilityValue(time.text + rest) }
+}
+
+extension View {
+    /// The time that is left, followed by `rest`, for VoiceOver.
+    func speaksTime(_ time: FocusClock, _ rest: String = "") -> some View { modifier(SpokenTime(time: time, rest: rest)) }
 }
 
 // MARK: Sounds

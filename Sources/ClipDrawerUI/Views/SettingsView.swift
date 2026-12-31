@@ -187,7 +187,7 @@ public struct SettingsView: View {
         panel.canCreateDirectories = true
         panel.message = L("截图点保存后直接存进这个文件夹。", "Screenshots you save go straight into this folder.")
         panel.prompt = L("使用", "Use")
-        if panel.runModal() == .OK, let url = panel.url { settings.saveFolder = url.path }
+        if panel.runInFront() == .OK, let url = panel.url { settings.saveFolder = url.path }
     }
 
     private func importNotes() {
@@ -197,9 +197,13 @@ public struct SettingsView: View {
         panel.message = L("选择 Unclutter 的笔记文件夹。笔记会复制一份，原文件不变。", "Choose Unclutter’s notes folder. The notes are copied, and the originals stay as they are.")
         panel.prompt = L("导入", "Import")
         panel.directoryURL = FolderChooser.unclutterNotes
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if let count = model.importNotes(from: url) {
-            message = count == 0 ? L("没有找到新的笔记。", "No new notes found.") : L("已导入 \(count) 条笔记。", "Notes imported: \(count).")
+        guard panel.runInFront() == .OK, let url = panel.url else { return }
+        if let result = model.importNotes(from: url) {
+            message = result.count == 0 ? L("没有找到新的笔记。", "No new notes found.") : L("已导入 \(result.count) 条笔记。", "Notes imported: \(result.count).")
+            if let first = result.unreadable.first {
+                let count = result.unreadable.count
+                message! += L("有 \(count) 个文件读不出文字，没有导入，例如“\(first)”。", " Files without readable text, not imported: \(count), such as “\(first)”.")
+            }
         }
     }
 }
@@ -227,8 +231,7 @@ public enum FolderChooser {
         alert.informativeText = L("会在 iCloud Drive 里建一个“\(folderName)”文件夹，另一台 Mac 选择同一个文件夹就能同步。剪贴板历史始终只存在这台 Mac 上。之后可以在设置里更改。", "This creates a “\(folderName)” folder in iCloud Drive. Choose the same folder on another Mac to sync. The clipboard history always stays on this Mac. You can change this later in Settings.")
         alert.addButton(withTitle: L("使用 iCloud Drive", "Use iCloud Drive"))
         alert.addButton(withTitle: L("只存本机", "On this Mac only"))
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn {
+        if alert.runInFront() == .alertFirstButtonReturn {
             use(iCloudFolder(in: drive), model: model)
         } else {
             model.settings.dataFolderPath = model.localFolder.path
@@ -242,7 +245,7 @@ public enum FolderChooser {
         panel.canCreateDirectories = true
         panel.message = L("选择存放笔记、待办和收藏的文件夹。", "Choose a folder for notes, to-dos and favorites.")
         panel.prompt = L("使用", "Use")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runInFront() == .OK, let url = panel.url else { return }
         use(url, model: model)
     }
 
@@ -256,7 +259,7 @@ public enum FolderChooser {
             alert.addButton(withTitle: L("直接使用", "Use As Is"))
             alert.addButton(withTitle: L("合并", "Merge"))
             alert.addButton(withTitle: L("取消", "Cancel"))
-            switch alert.runModal() {
+            switch alert.runInFront() {
             case .alertFirstButtonReturn: merging = false
             case .alertSecondButtonReturn: merging = true
             default: return

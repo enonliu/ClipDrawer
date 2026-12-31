@@ -181,6 +181,7 @@ extension View {
 /// Confirms an action at the bottom of the panel and offers to undo it.
 struct Toast: View {
     let message: String
+    var undoTip: String?
     var undo: (() -> Void)?
 
     var body: some View {
@@ -196,6 +197,7 @@ struct Toast: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .modifier(OptionalTip(text: undoTip))
             }
         }
         .foregroundStyle(DS.Palette.toastText)
@@ -205,5 +207,12 @@ struct Toast: View {
         .fixedSize()
         .background(DS.Palette.toast, in: Capsule())
         .shadow(color: .black.opacity(0.3), radius: 11, y: 6)
+    }
+}
+
+private struct OptionalTip: ViewModifier {
+    let text: String?
+    func body(content: Content) -> some View {
+        if let text { content.tip(text) } else { content }
     }
 }

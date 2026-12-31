@@ -59,10 +59,10 @@ final class SharpWindow: NSWindow {
 }
 
 @MainActor
-func render(_ view: some View, size: NSSize, theme: Theme, onScreen: Bool = false, tip: String? = nil, to url: URL) throws {
+func render(_ view: some View, size: NSSize, theme: Theme, strong: Bool = false, onScreen: Bool = false, tip: String? = nil, to url: URL) throws {
     let window = SharpWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                              backing: .buffered, defer: false)
-    window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
+    window.appearance = NSAppearance(named: strong ? (theme == .dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua) : theme == .dark ? .darkAqua : .aqua)
     let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
     window.contentView = host
     window.orderFrontRegardless()
@@ -222,6 +222,15 @@ func renderAll(in language: Language, to output: URL) throws {
             try render(allRoot, size: NSSize(width: 1512, height: 540), theme: .dark, to: output.appendingPathComponent("focus-\(group.rawValue).png"))
         }
     }
+    // With macOS set to increase the contrast.
+    for theme in [Theme.dark, .light] {
+        settings.theme = theme
+        try render(root, size: NSSize(width: 1512, height: 540), theme: theme, strong: true, to: output.appendingPathComponent("contrast-\(theme.rawValue).png"))
+        try render(focusRoot, size: NSSize(width: 1512, height: 540), theme: theme, strong: true, to: output.appendingPathComponent("contrast-focus-\(theme.rawValue).png"))
+    }
+    settings.theme = .dark
+    // The timer would go on where it was.
+    for key in ["focusTimer", "focusTodo"] { UserDefaults(suiteName: suite)?.removeObject(forKey: key) }
     let none = output.appendingPathComponent("no-data")
     let empty = try AppModel(settings: settings, supportDirectory: none, pasteboard: NSPasteboard(name: .init("clipdrawer.snapshots.empty")))
     for page in DrawerPage.allCases {

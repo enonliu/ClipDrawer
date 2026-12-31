@@ -265,6 +265,67 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(opened, 2)
     }
 
+    func testTheScreensAreOnlyAskedForWhenTheyChange() throws {
+        let screen = try XCTUnwrap(NSScreen.main)
+        var asked = 0, rect = NSRect(x: 100, y: 100, width: 100, height: 30), opened = 0
+        let trigger = NotchTrigger(areas: { asked += 1; return [.init(rect: rect, screen: screen)] }, pointer: { NSPoint(x: 350, y: 110) }) { _ in opened += 1 }
+        trigger.start()
+        for _ in 0..<50 { trigger.pointerChanged() }
+        XCTAssertEqual(asked, 1)
+        rect.origin.x = 300
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        trigger.pointerChanged()
+        XCTAssertEqual(asked, 2)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertEqual(opened, 1, "in its new place")
+        trigger.isEnabled = false
+    }
+
+    func testTheClipboardIsLeftAloneWhileTheScreensAreOff() {
+        var copied: [String?] = []
+        let monitor = PasteboardMonitor(pasteboard: pasteboard) { copied.append($0.text) }
+        monitor.start()
+        let center = NSWorkspace.shared.notificationCenter
+        center.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        XCTAssertNil(monitor.timer)
+        pasteboard.clearContents()
+        pasteboard.setString("from another device", forType: .string)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        XCTAssertEqual(copied, [])
+        center.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        wait("it is recorded once they are on") { copied == ["from another device"] }
+    }
+
+    func testADamagedHistoryIsRepairedAndSaysSo() throws {
+        var model = try makeModel()
+        for text in ["a", "b"] { model.record(ClipPayload(text: text)) }
+        let index = support.appendingPathComponent("History/index.json")
+        try Data("{".utf8).write(to: index)
+        model = try makeModel()
+        XCTAssertEqual(model.history.map(\.text), ["a"])
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertNil(try makeModel().errorMessage, "only once")
+    }
+
+    func testCommandZTakesBackWhatTheDrawerOffers() throws {
+        let model = try makeModel(), controller = DrawerController(model: model), panel = controller.panel
+        defer { withExtendedLifetime(controller) {} }
+        func press() -> Bool {
+            panel.performKeyEquivalent(with: NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)!)
+        }
+        let todo = try XCTUnwrap(model.addTodo("a"))
+        model.delete(todo)
+        XCTAssertTrue(model.todos.isEmpty)
+        XCTAssertTrue(press())
+        XCTAssertEqual(model.todos.map(\.title), ["a"])
+        XCTAssertNil(model.undoable)
+        _ = press()
+        XCTAssertEqual(model.todos.count, 1)
+    }
+
     private func load(_ provider: NSItemProvider, _ type: UTType) -> Data? {
         var data: Data?, done = false
         _ = provider.loadDataRepresentation(for: type) { loaded, _ in
