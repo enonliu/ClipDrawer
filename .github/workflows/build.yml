@@ -100,6 +100,25 @@ jobs:
           path: snapshots
           if-no-files-found: ignore
 
+  # Only for this pull request: taken out before it is merged.
+  often:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { copy: [1, 2, 3, 4] }
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env: { LANGUAGE: en, ROUNDS: 60 }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: test-build }
+      - run: |
+          ditto -x -k ClipDrawer.zip app
+          mkdir shots
+          swiftc scripts/e2e.swift -o drive
+          ./drive "app/ClipDrawer Test.app" shots
+
   # Keeps the latest build as a draft release, visible only to people who can write to the repository.
   draft:
     needs: [build, update, use]

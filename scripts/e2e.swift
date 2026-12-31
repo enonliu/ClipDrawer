@@ -33,6 +33,15 @@ func check(_ what: String, _ ok: Bool, _ detail: @autoclosure () -> String = "")
     if !ok { failures += 1; shoot("fail-\(failures)") }
 }
 
+/// What the app is doing, for when it does not answer.
+func sample() {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+    task.arguments = ["\(pid)", "2"]
+    try? task.run()
+    task.waitUntilExit()
+}
+
 func shoot(_ name: String) {
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -669,7 +678,8 @@ check("still running after opening and closing repeatedly", kill(pid, 0) == 0 &&
 
 // MARK: Every launch shows the drawer
 
-for round in 1...8 {
+/// ROUNDS=40 looks for what goes wrong only now and then.
+for round in 1...(ProcessInfo.processInfo.environment["ROUNDS"].flatMap { Int($0) } ?? 8) {
     NSRunningApplication(processIdentifier: pid)?.terminate()
     let old = pid
     wait { kill(old, 0) != 0 }
@@ -678,7 +688,7 @@ for round in 1...8 {
     for file in (try? FileManager.default.contentsOfDirectory(at: todos, includingPropertiesForKeys: nil)) ?? []
     where (try? String(contentsOf: file, encoding: .utf8))?.contains("\"round ") == true { try? FileManager.default.removeItem(at: file) }
     launch()
-    pause(Double(round) * 0.3)
+    pause(Double((round - 1) % 8 + 1) * 0.3)
     open()
     let row = find("bulk 11")
     shoot("launch-\(round)")
@@ -703,8 +713,9 @@ for round in 1...8 {
     type("round \(round)")
     key(enter)
     pause(0.8)
-    check("launch \(round) animates a new to-do into place", (find("今天")?.minY ?? 0) > before + 20,
-          "\(before) \(String(describing: find("今天")))")
+    let after = find("今天")
+    if (after?.minY ?? 0) <= before + 20 { sample() }
+    check("launch \(round) animates a new to-do into place", (after?.minY ?? 0) > before + 20, "\(before) \(String(describing: after))")
 }
 
 print(failures == 0 ? "All passed." : "\(failures) failed.")
