@@ -71,6 +71,12 @@ final class TipTests: XCTestCase {
         model.editNote("note")
         model.closeNote()
 
+        // The offer to undo leaves while the other tips are looked at.
+        let first = onScreen(RootView(model: model, settings: settings, drawer: DrawerState(open: true)), size: NSSize(width: 1400, height: 440))
+        XCTAssertTrue(anchors(in: first.contentView!).contains { $0.text == (language == .chinese ? "撤销（⌘Z）" : "Undo (⌘Z)") })
+        first.orderOut(nil)
+        model.dismissUndo(try XCTUnwrap(model.undoable).id)
+
         let everything = DrawerState(open: true, page: .focus)
         everything.todoGroup = nil
         let focusPanel = onScreen(RootView(model: model, settings: settings, drawer: everything),

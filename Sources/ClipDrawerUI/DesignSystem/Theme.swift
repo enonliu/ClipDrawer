@@ -11,14 +11,14 @@ enum DS {
         /// Actions that float over a picture.
         static let popover = dynamic(light: 0xFFFFFF, dark: 0x2A2827)
         static let text = dynamic(light: 0x1C1916, dark: 0xFBF8F2)
-        static let secondaryText = dynamic(light: 0x4E4841, dark: 0xB9B5AE)
+        static let secondaryText = dynamic(light: 0x4E4841, dark: 0xB9B5AE, strong: (0x2B2722, 0xE6E2DB))
         /// Details that should stay out of the way, such as timestamps. Still 4.5:1 where the light has moved on.
-        static let faintText = dynamic(light: 0x5C554D, dark: 0x918D87)
+        static let faintText = dynamic(light: 0x5C554D, dark: 0x918D87, strong: (0x3A352F, 0xD2CEC7))
         /// The single primary action of a screen, and what is chosen out of a few.
         static let accent = dynamic(light: 0x1C1916, dark: 0xFBF8F2)
         static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x0B0B0B)
         /// Favorites, and nothing else.
-        static let amber = dynamic(light: 0xB26E00, dark: 0xFFC65C)
+        static let amber = dynamic(light: 0xB26E00, dark: 0xFFC65C, strong: (0x7F4E00, 0xFFC65C))
         /// Focusing, and nothing else: the ring of the timer, its light and the to-do being worked on.
         static let ring = dynamic(light: 0xD4581F, dark: 0xFF9C62)
         static let ringText = dynamic(light: 0xA8420F, dark: 0xFF9C62)
@@ -38,31 +38,40 @@ enum DS {
         /// What a canvas lies on.
         static let stage = dynamic(light: 0xF1EFEA, dark: 0x0D0D0D)
         static let overdue = dynamic(light: 0xC22F22, dark: 0xFF7A70)
-        static let field = overlay(light: 0.05, dark: 0.075)
-        static let line = overlay(light: 0.09, dark: 0.10)
+        static let field = overlay(light: 0.05, dark: 0.075, strong: (0.14, 0.20))
+        static let line = overlay(light: 0.09, dark: 0.10, strong: (0.60, 0.55))
         /// Between the entries of a list.
-        static let separator = overlay(light: 0.07, dark: 0.07)
+        static let separator = overlay(light: 0.07, dark: 0.07, strong: (0.45, 0.40))
         /// Between the columns of a page. A little stronger than in a list, which it has to hold together.
-        static let divider = overlay(light: 0.12, dark: 0.15)
-        static let hover = overlay(light: 0.045, dark: 0.07)
-        static let strongHover = overlay(light: 0.08, dark: 0.12)
+        static let divider = overlay(light: 0.12, dark: 0.15, strong: (0.65, 0.60))
+        static let hover = overlay(light: 0.045, dark: 0.07, strong: (0.12, 0.17))
+        static let strongHover = overlay(light: 0.08, dark: 0.12, strong: (0.20, 0.27))
         /// A button that should be seen without being the main one.
-        static let chip = overlay(light: 0.09, dark: 0.15)
+        static let chip = overlay(light: 0.09, dark: 0.15, strong: (0.22, 0.30))
         static let toast = dynamic(light: 0x1C1916, dark: 0xFBF8F2)
         static let toastText = dynamic(light: 0xFFFFFF, dark: 0x0B0B0B)
 
-        private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-            adaptive(light: rgb(light), dark: rgb(dark))
+        /// For tests and pictures, as an appearance of increased contrast cannot be asked for by its name.
+        nonisolated(unsafe) static var isStrong = false
+
+        /// `strong` is for people who have macOS increase the contrast.
+        private static func dynamic(light: UInt32, dark: UInt32, strong: (light: UInt32, dark: UInt32)? = nil) -> Color {
+            adaptive(light: rgb(light), dark: rgb(dark), strong: strong.map { (rgb($0.light), rgb($0.dark)) })
         }
 
         /// Warm ink over light surfaces, warm white over dark ones.
-        private static func overlay(light: CGFloat, dark: CGFloat) -> Color {
-            adaptive(light: rgb(0x5A3A14, light), dark: rgb(0xFFF6E6, dark))
+        private static func overlay(light: CGFloat, dark: CGFloat, strong: (light: CGFloat, dark: CGFloat)) -> Color {
+            adaptive(light: rgb(0x5A3A14, light), dark: rgb(0xFFF6E6, dark), strong: (rgb(0x5A3A14, strong.light), rgb(0xFFF6E6, strong.dark)))
         }
 
-        private static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        private static func adaptive(light: NSColor, dark: NSColor, strong: (light: NSColor, dark: NSColor)? = nil) -> Color {
             Color(nsColor: NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+                let name = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
+                let isDark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
+                // An appearance that was chosen in the settings may not tell.
+                guard let strong, name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua
+                    || isStrong || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast else { return isDark ? dark : light }
+                return isDark ? strong.dark : strong.light
             })
         }
 
@@ -167,5 +176,13 @@ enum DS {
         static func resolve(_ animation: Animation, reduceMotion: Bool) -> Animation? {
             reduceMotion ? nil : animation
         }
+    }
+}
+
+/// Shows the colors for increased contrast, for the interface snapshots.
+public enum ContrastPreview {
+    @MainActor public static var isIncreased: Bool {
+        get { DS.Palette.isStrong }
+        set { DS.Palette.isStrong = newValue }
     }
 }

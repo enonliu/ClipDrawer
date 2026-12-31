@@ -20,6 +20,40 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(timer.remaining(at: start + 5100), 1300)
     }
 
+    func testGoingOnAfterTheAppWasClosed() throws {
+        func reopened(_ timer: FocusTimer, at now: Date) throws -> FocusTimer {
+            let saved = try JSONDecoder().decode(FocusTimer.Saved.self, from: JSONEncoder().encode(XCTUnwrap(timer.saved)))
+            var new = FocusTimer(rounds: 2, day: today)
+            new.resume(saved, at: now)
+            return new
+        }
+        XCTAssertNil(FocusTimer().saved)
+        var timer = FocusTimer()
+        timer.add(300, at: start)
+        XCTAssertEqual(try reopened(timer, at: start).remaining(at: start), 1800, "changed but not started")
+        timer.start(at: start)
+        var again = try reopened(timer, at: start + 600)
+        XCTAssertTrue(again.isRunning)
+        XCTAssertEqual(again.remaining(at: start + 600), 1200)
+        XCTAssertEqual(again.total, 1800)
+        // It ended while an update was installed.
+        again = try reopened(timer, at: start + 1860)
+        XCTAssertEqual(again.finishIfOver(at: start + 1860, today: today), .focus)
+        XCTAssertEqual(again.rounds(on: today), 3)
+        // The next day, or with a clock that was set back.
+        for now in [start + 86_400, start - 86_400] {
+            again = try reopened(timer, at: now)
+            XCTAssertTrue(again.isUntouched)
+            XCTAssertEqual(again.rounds(on: today), 2)
+        }
+        timer.pause(at: start + 700)
+        again = try reopened(timer, at: start + 86_400)
+        XCTAssertFalse(again.isRunning)
+        XCTAssertEqual(again.remaining(at: start), 1100)
+        timer.skip(at: start + 700)
+        XCTAssertEqual(try reopened(timer, at: start + 710).phase, .shortBreak)
+    }
+
     func testARoundLeadsToABreakThatStartsAndThenWaits() {
         var timer = FocusTimer()
         timer.start(at: start)

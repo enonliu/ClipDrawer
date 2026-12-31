@@ -15,6 +15,8 @@ final class NotchTrigger {
 
     private let onTrigger: (NSScreen) -> Void
     private let areas: @MainActor () -> [Area]
+    /// Asking for the screens takes far longer than comparing a point, and this is needed whenever the pointer moves.
+    private lazy var known = areas()
     private let pointer: () -> NSPoint
     private var monitors: [Any] = []
     private var pending: DispatchWorkItem?
@@ -42,7 +44,8 @@ final class NotchTrigger {
         pending = nil
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
-        guard subscription != nil, isEnabled, !areas().isEmpty else { return }
+        known = areas()
+        guard subscription != nil, isEnabled, !known.isEmpty else { return }
         let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] event in
             let clicked = event.type != .mouseMoved
@@ -85,7 +88,7 @@ final class NotchTrigger {
     private func touched() -> Area? {
         let point = pointer()
         // The topmost position lies on the edge of the rectangle, which `contains` leaves out.
-        return areas().first { $0.rect.insetBy(dx: 0, dy: -1).contains(point) }
+        return known.first { $0.rect.insetBy(dx: 0, dy: -1).contains(point) }
     }
 
     static var isAvailable: Bool { !current().isEmpty }

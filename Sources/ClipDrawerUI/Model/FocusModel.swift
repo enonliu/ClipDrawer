@@ -1,6 +1,14 @@
 import AppKit
 import ClipDrawerCore
 
+/// The time that is left, in whole seconds. It changes every second, so only what shows it watches it, and nothing else is drawn again.
+@MainActor
+public final class FocusClock: ObservableObject {
+    @Published public fileprivate(set) var seconds = 0
+    /// "24:59"
+    var text: String { FocusModel.clock(seconds) }
+}
+
 /// The focus timer and its sounds. It lives as long as the app, as both go on while the drawer is closed.
 @MainActor
 public final class FocusModel: ObservableObject {
@@ -16,10 +24,10 @@ public final class FocusModel: ObservableObject {
     @Published private(set) var phasesEnded = 0
     /// Whether the round that ended last took its sounds with it.
     private(set) var soundsEnded = false
-    /// Whole seconds left, so that views change once a second.
-    @Published public private(set) var secondsLeft = 0
+    public let time = FocusClock()
+    public var secondsLeft: Int { time.seconds }
     /// The to-do being worked on.
-    @Published public var todo: UUID?
+    @Published public var todo: UUID? { didSet { defaults.set(todo?.uuidString, forKey: "focusTodo") } }
     /// A sound that could not be played.
     @Published public private(set) var missing: Sound?
 
@@ -27,6 +35,8 @@ public final class FocusModel: ObservableObject {
     var roundFinished: (UUID) -> Void = { _ in }
     /// Called with the phase that has just ended by itself.
     var phaseEnded: (FocusTimer.Phase) -> Void = { _ in NSSound(named: "Glass")?.play() }
+    /// Called when nothing can be heard although it should.
+    var soundsFailed: () -> Void = {}
 
     private let defaults: UserDefaults
     private let player: SoundPlayer
@@ -40,7 +50,16 @@ public final class FocusModel: ObservableObject {
         self.clock = clock
         timer = FocusTimer(rounds: defaults.integer(forKey: "focusRounds"), day: defaults.string(forKey: "focusDay") ?? "")
         sounds = defaults.data(forKey: "focusSounds").flatMap { try? JSONDecoder().decode(Soundscape.self, from: $0) } ?? Soundscape()
+        todo = defaults.string(forKey: "focusTodo").flatMap(UUID.init)
         self.player.onFailure = { [weak self] in self?.missing = $0 }
+        self.player.onSilence = { [weak self] in
+            self?.stop()
+            self?.soundsFailed()
+        }
+        // The time goes on where it was when the app was closed. Sounds do not start by themselves.
+        if let saved = defaults.data(forKey: "focusTimer").flatMap({ try? JSONDecoder().decode(FocusTimer.Saved.self, from: $0) }) {
+            timer.resume(saved, at: clock())
+        }
         update()
         wakes = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -92,7 +111,10 @@ public final class FocusModel: ObservableObject {
 
     func tick() {
         let today = Day.string(clock())
-        if let ended = timer.finishIfOver(at: clock(), today: today) {
+        // On a copy, as every use of the published one that could change it counts as a change.
+        var next = timer
+        if let ended = next.finishIfOver(at: clock(), today: today) {
+            timer = next
             defaults.set(timer.rounds(on: today), forKey: "focusRounds")
             defaults.set(today, forKey: "focusDay")
             endRound()
@@ -107,11 +129,12 @@ public final class FocusModel: ObservableObject {
 
     private func showTime() {
         let seconds = Int(timer.remaining(at: clock()).rounded(.up))
-        if seconds != secondsLeft { secondsLeft = seconds }
+        if seconds != time.seconds { time.seconds = seconds }
     }
 
     private func update() {
         showTime()
+        defaults.set(timer.saved.flatMap { try? JSONEncoder().encode($0) }, forKey: "focusTimer")
         if !isWorking { offersSounds = false }
         if timer.isRunning, ticking == nil {
             let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in

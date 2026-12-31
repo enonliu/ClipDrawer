@@ -88,6 +88,53 @@ final class NoteEditingTests: XCTestCase {
         XCTAssertEqual(model.editor?.format, NoteFormat())
     }
 
+    func testCommandZBelongsToTheTextWhileThereIsTypingToTakeBack() throws {
+        var others = 0
+        panel.onUndo = { others += 1; return true }
+        model.newNote()
+        let view = try editor()
+        view.insertText("word", replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.breakUndoCoalescing()
+        press("z", 6)
+        XCTAssertEqual(view.string, "")
+        XCTAssertEqual(others, 0)
+        press("z", 6)
+        XCTAssertEqual(others, 1)
+    }
+
+    func testAQuoteAndCodeDoNotTouch() throws {
+        model.newNote()
+        let view = try editor()
+        func grounds() throws -> [CGRect] {
+            let manager = try XCTUnwrap(view.textLayoutManager)
+            manager.ensureLayout(for: manager.documentRange)
+            var found: [CGRect] = []
+            manager.enumerateTextLayoutFragments(from: nil, options: [.ensuresLayout]) { fragment in
+                if let block = fragment as? NoteBlockFragment { found.append(block.ground.offsetBy(dx: 0, dy: block.layoutFragmentFrame.minY)) }
+                return true
+            }
+            return found
+        }
+        let (text, format) = Markdown.parse("> quote\n```\ncode\nmore\n```\n> quote")
+        XCTAssertEqual(text, "quote\ncode\nmore\nquote")
+        view.textStorage?.setAttributedString(NoteText.attributed(text, format))
+        var areas = try grounds()
+        XCTAssertEqual(areas.count, 4)
+        XCTAssertEqual(areas[1].minY - areas[0].maxY, NoteText.betweenBlocks, accuracy: 1)
+        XCTAssertEqual(areas[2].minY, areas[1].maxY, accuracy: 0.5, "code is one block")
+        XCTAssertEqual(areas[3].minY - areas[2].maxY, NoteText.betweenBlocks, accuracy: 1)
+        XCTAssertEqual(NoteText.read(try XCTUnwrap(view.textStorage)).stored().format, format, "the space is not saved")
+
+        // A line added to the code does not get the space again.
+        view.setSelectedRange(NSRange(location: 10, length: 0))
+        view.insertNewline(nil)
+        areas = try grounds()
+        XCTAssertEqual(areas.count, 5)
+        XCTAssertEqual(areas[1].minY - areas[0].maxY, NoteText.betweenBlocks, accuracy: 1)
+        XCTAssertEqual(areas[2].height, areas[3].height, accuracy: 0.5)
+        XCTAssertEqual(areas[2].minY, areas[1].maxY, accuracy: 0.5)
+    }
+
     func testListsAreReadableInTheFile() throws {
         let text = "a\n• b\n    ◦ c\nend"
         let format = NoteFormat(items: [.init(start: 2, levels: ["{disc}"]), .init(start: 6, levels: ["{disc}", "{circle}"])])
@@ -411,7 +458,7 @@ final class NoteEditingTests: XCTestCase {
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         let original = source.appendingPathComponent("Unclutter Note 2025-04-01 20.11.06.txt")
         try Data("Medium\npw:".utf8).write(to: original)
-        XCTAssertEqual(model.importNotes(from: source), 1)
+        XCTAssertEqual(model.importNotes(from: source)?.count, 1)
         let limit = Date().addingTimeInterval(5)
         while model.notes.isEmpty, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         let note = try XCTUnwrap(model.notes.first)

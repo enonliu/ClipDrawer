@@ -42,7 +42,7 @@ struct PageSwitch: View {
             tab(.clipboard, "doc.on.clipboard", L("剪贴板", "Clipboard")) { EmptyView() }
             tab(.focus, "timer", "Focus") {
                 if focus.timer.isRunning, drawer.page != .focus {
-                    Text(FocusModel.clock(focus.secondsLeft))
+                    TabTime(time: focus.time)
                 } else if model.openTodoCount > 0 {
                     Text(model.openTodoCount, format: .number)
                 }
@@ -71,4 +71,9 @@ struct PageSwitch: View {
         .accessibilityLabel(title)
         .accessibilityAddTraits(drawer.page == page ? .isSelected : [])
     }
+}
+
+private struct TabTime: View {
+    @ObservedObject var time: FocusClock
+    var body: some View { Text(time.text) }
 }

@@ -10,6 +10,8 @@ final class SoundPlayer {
 
     /// A recording that could not be played, once for each.
     var onFailure: (Sound) -> Void = { _ in }
+    /// Nothing at all can be played, for example because there is no sound output.
+    var onSilence: () -> Void = {}
 
     private let folder: URL?
     private var engine: AVAudioEngine?
@@ -22,7 +24,12 @@ final class SoundPlayer {
     private var fading: Timer?
     private var observer: Any?
 
-    init(folder: URL? = SoundPlayer.recordings) { self.folder = folder }
+    private let begin: (AVAudioEngine) throws -> Void
+
+    init(folder: URL? = SoundPlayer.recordings, begin: @escaping (AVAudioEngine) throws -> Void = { try $0.start() }) {
+        self.folder = folder
+        self.begin = begin
+    }
 
     var isIdle: Bool { engine == nil }
 
@@ -32,6 +39,11 @@ final class SoundPlayer {
         self.volume = volume
         isPlaying = true
         if engine == nil, !gains.isEmpty { startEngine() }
+        guard engine != nil || gains.isEmpty else {
+            isPlaying = false
+            onSilence()
+            return
+        }
         addVoices()
         fade()
     }
@@ -56,7 +68,10 @@ final class SoundPlayer {
         engine.connect(limiter, to: engine.mainMixerNode, format: Self.format)
         AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, 7, 0)
         mixer.outputVolume = 0
-        do { try engine.start() } catch { return }
+        do { try begin(engine) } catch {
+            NSLog("The sounds did not start: %@", error.localizedDescription)
+            return
+        }
         self.engine = engine
         self.mixer = mixer
         // Sent when headphones come or go. The engine has stopped by then.
@@ -69,7 +84,14 @@ final class SoundPlayer {
     private func restart() {
         guard engine != nil else { return }
         release()
-        if isPlaying { play(wanted, volume: volume) }
+        guard isPlaying else { return }
+        startEngine()
+        if engine != nil { return play(wanted, volume: volume) }
+        // The other output may need a moment.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, isPlaying, engine == nil else { return }
+            play(wanted, volume: volume)
+        }
     }
 
     private func release() {

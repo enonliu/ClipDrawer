@@ -29,7 +29,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         } catch {
             let alert = NSAlert(error: error)
             alert.messageText = L("ClipDrawer 无法打开它的数据文件夹", "ClipDrawer can’t open its data folder")
-            alert.runModal()
+            alert.runInFront()
             NSApp.terminate(nil)
             return
         }
@@ -41,7 +41,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         let settings = model.settings
         settings.$showsMenuBarIcon.sink { [weak self] in self?.showStatusItem($0) }.store(in: &subscriptions)
         // While the timer runs, the menu bar shows the time left. The published values arrive before they are set.
-        model.focus.$timer.combineLatest(model.focus.$secondsLeft)
+        model.focus.$timer.combineLatest(model.focus.time.$seconds)
             .sink { [weak self] timer, seconds in self?.showTime(timer.isRunning ? seconds : nil) }.store(in: &subscriptions)
         model.focus.phaseEnded = { [weak self] in self?.remind($0) }
         // What it offers has been done in another way.
@@ -183,7 +183,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             settingsWindow = window
         }
         nameSettingsWindow()
-        NSApp.activate()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        settingsWindow?.showInFront()
     }
 }

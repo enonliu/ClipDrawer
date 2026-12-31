@@ -466,14 +466,13 @@ final class CaptureController {
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = name ?? fileName()
         if let folder = TestBuild.folder { panel.directoryURL = folder }
-        NSApp.activate()
         defer { if previous != .current { previous?.activate() } }
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard panel.runInFront() == .OK, let url = panel.url else { return false }
         do {
             try png.write(to: url, options: .atomic)
             return true
         } catch {
-            NSAlert(error: error).runModal()
+            NSAlert(error: error).runInFront()
             return false
         }
     }
@@ -595,16 +594,14 @@ final class CaptureController {
         alert.informativeText = L("请在“系统设置 > 隐私与安全性 > 录屏与系统录音”里打开 ClipDrawer，然后重新打开 ClipDrawer。\n\n如果开关已经是打开的，说明 ClipDrawer 更新过：请选中它，点“−”移除，再重新添加。", "Turn on ClipDrawer in System Settings > Privacy & Security > Screen & System Audio Recording, then reopen ClipDrawer.\n\nIf it is already on, ClipDrawer has been updated: select it, click “−” to remove it, and add it again.")
         alert.addButton(withTitle: L("打开系统设置", "Open System Settings"))
         alert.addButton(withTitle: L("取消", "Cancel"))
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { ScreenCapture.openSystemSettings() }
+        if alert.runInFront() == .alertFirstButtonReturn { ScreenCapture.openSystemSettings() }
     }
 
     private func explain(_ title: String, _ text: String) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
-        NSApp.activate()
-        alert.runModal()
+        alert.runInFront()
     }
 }
 
@@ -633,7 +630,7 @@ private final class Sharing: NSObject, @preconcurrency NSSharingServicePickerDel
         // nil when the menu was dismissed: the screenshot goes on.
         guard service != nil else { return }
         // The service opens a window of its own, which the covers would hide.
-        NSApp.activate()
+        NSApp.comeForward()
         DispatchQueue.main.async { [self] in onChoose() }
     }
 }

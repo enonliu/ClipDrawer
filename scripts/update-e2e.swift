@@ -121,7 +121,14 @@ _ = wait(3) { false }
 // Opening it again shows the settings.
 open()
 press(named("检查更新…"), within: 15)
-if expected != "nothing" { press(named("安装更新"), within: 30) }
+if expected != "nothing" {
+    // The notes of the version that was skipped too, but not of the one that is running.
+    let shows = { (text: String) in elements().contains { $0.1.contains(text) } }
+    guard wait(30, until: { shows("测试更新") }) else { fail("the window does not say what is new") }
+    guard shows("跳过的版本") else { fail("the notes of the version in between are missing") }
+    guard !elements().contains(where: { $0.1.contains("测试更新") && $0.1.components(separatedBy: "\n").contains("0.6.0") }) else { fail("the notes of this version are shown again") }
+    press(named("安装更新"), within: 30)
+}
 
 if expected == "nothing" {
     let says = { elements().contains { $0.1.contains("比公开发布的 \(detail) 还新") } }

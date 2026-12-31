@@ -72,6 +72,8 @@ enum NoteText {
 
     static let codeGround = NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 0.2)
 
+    static let betweenBlocks: CGFloat = 10
+
     private static func size(of block: NoteFormat.Block?) -> CGFloat {
         switch block {
         case .heading1: 22
@@ -81,7 +83,7 @@ enum NoteText {
         }
     }
 
-    static func block(_ attributes: [NSAttributedString.Key: Any]) -> NoteFormat.Block? {
+    nonisolated static func block(_ attributes: [NSAttributedString.Key: Any]) -> NoteFormat.Block? {
         (attributes[.noteBlock] as? String).flatMap(NoteFormat.Block.init)
     }
 
@@ -90,7 +92,7 @@ enum NoteText {
     /// Gives whole lines the room their kind needs, and the rows of each table the same columns.
     private static func styleBlocks(_ result: NSMutableAttributedString) {
         let text = result.string as NSString
-        var location = 0, rows: [NSRange] = []
+        var location = 0, rows: [NSRange] = [], above: NoteFormat.Block?
         func finishTable() {
             guard !rows.isEmpty else { return }
             var widths: [CGFloat] = []
@@ -116,7 +118,8 @@ enum NoteText {
         while location < text.length {
             let line = text.paragraphRange(for: NSRange(location: location, length: 0))
             location = NSMaxRange(line)
-            let block = block(result.attributes(at: line.location, effectiveRange: nil))
+            let block = block(result.attributes(at: line.location, effectiveRange: nil)), before = above
+            above = block
             if block == .table { rows.append(line); continue }
             finishTable()
             guard let block else { continue }
@@ -127,6 +130,8 @@ enum NoteText {
             case .code: (style.firstLineHeadIndent, style.headIndent, style.tailIndent) = (10, 10, -10)
             case .table: break
             }
+            // Their grounds would touch.
+            if block == .code && before == .quote || block == .quote && before == .code { style.paragraphSpacingBefore = betweenBlocks }
             result.addAttribute(.paragraphStyle, value: style, range: line)
         }
         finishTable()

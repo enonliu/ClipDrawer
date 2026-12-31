@@ -14,7 +14,7 @@ targets += [
     .target(name: "ClipDrawerUI", dependencies: ["ClipDrawerCore"]),
     .executableTarget(
         name: "ClipDrawer",
-        dependencies: ["ClipDrawerUI", .product(name: "Sparkle", package: "Sparkle")],
+        dependencies: ["ClipDrawerCore", "ClipDrawerUI", .product(name: "Sparkle", package: "Sparkle")],
         // Where scripts/package.sh puts Sparkle.framework.
         linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
     .executableTarget(name: "Snapshots", dependencies: ["ClipDrawerUI"]),

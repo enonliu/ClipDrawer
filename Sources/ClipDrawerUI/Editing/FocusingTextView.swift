@@ -50,8 +50,19 @@ final class FocusingTextView: NSTextView {
         let line = lineAtInsertion
         if line.isEmpty { return makePlain() }
         super.insertNewline(sender)
+        joinLineAbove()
         // What follows a heading is ordinary text.
         if block.isHeading, line.isAtEnd { makePlain() }
+    }
+
+    /// The space above a block belongs to its first line only.
+    private func joinLineAbove() {
+        guard let style = typingAttributes[.paragraphStyle] as? NSParagraphStyle, style.paragraphSpacingBefore > 0, let storage = textStorage else { return }
+        let joined = style.mutableCopy() as! NSMutableParagraphStyle
+        joined.paragraphSpacingBefore = 0
+        typingAttributes[.paragraphStyle] = joined
+        let line = (string as NSString).paragraphRange(for: selectedRange())
+        if line.length > 0 { storage.addAttribute(.paragraphStyle, value: joined, range: line) }
     }
 
     override func deleteBackward(_ sender: Any?) {

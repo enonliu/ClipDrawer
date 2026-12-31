@@ -83,8 +83,16 @@ public final class AppModel: ObservableObject {
             errorMessage = L("打不开存储文件夹 \(root.path)，暂时使用本机文件夹。", "Couldn’t open the storage folder \(root.path). Using the folder on this Mac for now.")
         }
         history = historyStore.items
+        switch historyStore.damage {
+        case .repaired: warn(L("剪贴板历史的索引文件坏了，已用备份恢复，最近的一两条可能缺失。", "The index of the clipboard history was damaged. It was restored from its backup, and the latest one or two entries may be missing."))
+        case .lost: warn(L("剪贴板历史的索引文件坏了，也没有可用的备份，历史从头开始记录。", "The index of the clipboard history was damaged and there was no usable backup, so the history starts anew."))
+        case nil: break
+        }
         // A synced folder may first have to download its files, so `start` reads that one in the background.
         if folder.root == localFolder { loadNow() }
+        focus.soundsFailed = { [weak self] in
+            self?.errorMessage = L("声音没能播放。请检查这台 Mac 的声音输出，再点一次播放。", "The sounds could not be played. Check the sound output of this Mac and press Play again.")
+        }
         focus.roundFinished = { [weak self] todo in self?.updateTodo(todo) { $0.rounds = ($0.rounds ?? 0) + 1 } }
     }
 
@@ -105,6 +113,9 @@ public final class AppModel: ObservableObject {
             MainActor.assumeIsolated { self?.reload() }
         }
     }
+
+    /// Keeps what there is to say already.
+    private func warn(_ message: String) { errorMessage = errorMessage.map { "\($0) \(message)" } ?? message }
 
     private func attempt(_ what: String, _ action: () throws -> Void) {
         do { try action() } catch { errorMessage = L("\(what)失败：\(error.localizedDescription)", "Couldn’t \(what): \(error.localizedDescription)") }
@@ -818,12 +829,12 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    public func importNotes(from source: URL) -> Int? {
-        var count: Int?
-        attempt(L("导入笔记", "import the notes")) { count = try folder.notes.importNotes(from: source) }
+    public func importNotes(from source: URL) -> NotesFolder.Imported? {
+        var result: NotesFolder.Imported?
+        attempt(L("导入笔记", "import the notes")) { result = try folder.notes.importNotes(from: source) }
         generation += 1
         reload()
-        return count
+        return result
     }
 
     // MARK: Storage folder

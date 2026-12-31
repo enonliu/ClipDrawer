@@ -155,13 +155,22 @@ public struct NotesFolder: Sendable {
         return freeName(L("\(name.deletingPathExtension) (冲突).\(name.pathExtension)", "\(name.deletingPathExtension) (conflict).\(name.pathExtension)"))
     }
 
+    public struct Imported: Equatable, Sendable {
+        public var count = 0
+        /// The names of files whose text could not be read.
+        public var unreadable: [String] = []
+    }
+
     /// Copies notes from another folder and leaves the originals alone. Running it again adds nothing twice.
-    public func importNotes(from source: URL) throws -> Int {
+    public func importNotes(from source: URL) throws -> Imported {
         var known = Set(loadAll().map(\.text))
-        var count = 0
+        var result = Imported()
         for file in Self.noteFiles(in: source, allowNoExtension: true) {
-            guard let text = Self.read(file),
-                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            guard let text = Self.read(file) else {
+                result.unreadable.append(file.lastPathComponent)
+                continue
+            }
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   !known.contains(text) else { continue }
             let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let ext = file.pathExtension.lowercased() == "md" ? "md" : "txt"
@@ -172,9 +181,9 @@ public struct NotesFolder: Sendable {
                     [.modificationDate: modified], ofItemAtPath: url.appendingPathComponent(name).path)
             }
             known.insert(text)
-            count += 1
+            result.count += 1
         }
-        return count
+        return result
     }
 
     private func write(_ text: String, to name: String) throws {
@@ -209,6 +218,6 @@ public struct NotesFolder: Sendable {
         if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
             return String(data: data, encoding: .utf16)
         }
-        return String(data: data, encoding: .utf8)
+        return String(data: data, encoding: .utf8) ?? OldChinese.text(data)
     }
 }

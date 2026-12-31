@@ -12,19 +12,32 @@ final class NoteBlocks: NSObject, NSTextLayoutManagerDelegate {
         }
         let fragment = NoteBlockFragment(textElement: element, range: element.elementRange)
         fragment.block = block
+        // The space above belongs to the paragraph, but not to the ground of the block. Within a block the ground goes on.
+        if let space = (text?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacingBefore, space > 0,
+           self.block(before: location, in: manager) != block { fragment.space = space }
         return fragment
+    }
+
+    private func block(before location: any NSTextLocation, in manager: NSTextLayoutManager) -> NoteFormat.Block? {
+        guard let content = manager.textContentManager as? NSTextContentStorage, let text = content.attributedString else { return nil }
+        let offset = content.offset(from: content.documentRange.location, to: location)
+        return offset > 0 && offset <= text.length ? NoteText.block(text.attributes(at: offset - 1, effectiveRange: nil)) : nil
     }
 }
 
-private final class NoteBlockFragment: NSTextLayoutFragment {
+final class NoteBlockFragment: NSTextLayoutFragment {
     var block = NoteFormat.Block.code
+    /// Left free at the top.
+    var space: CGFloat = 0
 
     /// Across the whole text, whatever the length of the line. From the corner of this fragment.
-    private var ground: CGRect {
+    var ground: CGRect {
         let width = textLayoutManager?.textContainer?.size.width ?? layoutFragmentFrame.width
         let padding = textLayoutManager?.textContainer?.lineFragmentPadding ?? 0
-        return CGRect(x: padding - layoutFragmentFrame.minX, y: 0, width: block == .quote ? 3 : max(width - 2 * padding, 0),
-                      height: layoutFragmentFrame.height)
+        // In case the space is not part of the fragment.
+        let top = min(space, textLineFragments.first?.typographicBounds.minY ?? 0)
+        return CGRect(x: padding - layoutFragmentFrame.minX, y: top, width: block == .quote ? 3 : max(width - 2 * padding, 0),
+                      height: layoutFragmentFrame.height - top)
     }
 
     override var renderingSurfaceBounds: CGRect { super.renderingSurfaceBounds.union(ground) }
