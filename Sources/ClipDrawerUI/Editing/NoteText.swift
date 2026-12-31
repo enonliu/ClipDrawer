@@ -83,7 +83,7 @@ enum NoteText {
         }
     }
 
-    static func block(_ attributes: [NSAttributedString.Key: Any]) -> NoteFormat.Block? {
+    nonisolated static func block(_ attributes: [NSAttributedString.Key: Any]) -> NoteFormat.Block? {
         (attributes[.noteBlock] as? String).flatMap(NoteFormat.Block.init)
     }
 
