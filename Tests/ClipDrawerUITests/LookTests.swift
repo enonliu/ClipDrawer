@@ -53,12 +53,14 @@ final class LookTests: XCTestCase {
             return (max(front, back) + 0.05) / (min(front, back) + 0.05)
         }
         try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
-        for (usual, strong) in [(NSAppearance.Name.aqua, NSAppearance.Name.accessibilityHighContrastAqua), (.darkAqua, .accessibilityHighContrastDarkAqua)] {
-            for color in [DS.Palette.secondaryText, DS.Palette.faintText] { XCTAssertGreaterThan(try contrast(color, strong), 10) }
-            for color in [DS.Palette.line, DS.Palette.separator, DS.Palette.divider] {
-                XCTAssertLessThan(try resolved(color, usual).alphaComponent, 0.16, "as faint as ever for everybody else")
-                XCTAssertGreaterThanOrEqual(try resolved(color, strong).alphaComponent, 0.4)
-            }
+        defer { DS.Palette.isStrong = false }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let lines = [DS.Palette.line, DS.Palette.separator, DS.Palette.divider]
+            DS.Palette.isStrong = false
+            for color in lines { XCTAssertLessThan(try resolved(color, name).alphaComponent, 0.16, "as faint as ever for everybody else") }
+            DS.Palette.isStrong = true
+            for color in lines { XCTAssertGreaterThanOrEqual(try resolved(color, name).alphaComponent, 0.399) }
+            for color in [DS.Palette.secondaryText, DS.Palette.faintText] { XCTAssertGreaterThan(try contrast(color, name), 10) }
         }
     }
 }

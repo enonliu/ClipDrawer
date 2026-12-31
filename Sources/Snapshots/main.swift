@@ -62,7 +62,9 @@ final class SharpWindow: NSWindow {
 func render(_ view: some View, size: NSSize, theme: Theme, strong: Bool = false, onScreen: Bool = false, tip: String? = nil, to url: URL) throws {
     let window = SharpWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                              backing: .buffered, defer: false)
-    window.appearance = NSAppearance(named: strong ? (theme == .dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua) : theme == .dark ? .darkAqua : .aqua)
+    window.appearance = NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
+    ContrastPreview.isIncreased = strong
+    defer { ContrastPreview.isIncreased = false }
     let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
     window.contentView = host
     window.orderFrontRegardless()

@@ -51,6 +51,9 @@ enum DS {
         static let toast = dynamic(light: 0x1C1916, dark: 0xFBF8F2)
         static let toastText = dynamic(light: 0xFFFFFF, dark: 0x0B0B0B)
 
+        /// For tests and pictures, as an appearance of increased contrast cannot be asked for by its name.
+        nonisolated(unsafe) static var isStrong = false
+
         /// `strong` is for people who have macOS increase the contrast.
         private static func dynamic(light: UInt32, dark: UInt32, strong: (light: UInt32, dark: UInt32)? = nil) -> Color {
             adaptive(light: rgb(light), dark: rgb(dark), strong: strong.map { (rgb($0.light), rgb($0.dark)) })
@@ -67,7 +70,7 @@ enum DS {
                 let isDark = name == .darkAqua || name == .accessibilityHighContrastDarkAqua
                 // An appearance that was chosen in the settings may not tell.
                 guard let strong, name == .accessibilityHighContrastAqua || name == .accessibilityHighContrastDarkAqua
-                    || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast else { return isDark ? dark : light }
+                    || isStrong || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast else { return isDark ? dark : light }
                 return isDark ? strong.dark : strong.light
             })
         }
@@ -173,5 +176,13 @@ enum DS {
         static func resolve(_ animation: Animation, reduceMotion: Bool) -> Animation? {
             reduceMotion ? nil : animation
         }
+    }
+}
+
+/// Shows the colors for increased contrast, for the interface snapshots.
+public enum ContrastPreview {
+    @MainActor public static var isIncreased: Bool {
+        get { DS.Palette.isStrong }
+        set { DS.Palette.isStrong = newValue }
     }
 }
