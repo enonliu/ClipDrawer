@@ -497,7 +497,7 @@ private final class SymbolLayerView: LayerView {
     }
 }
 
-/// A time whose digits roll on when they change. `numericText` looks much the same, but kept about 17 MB for as long as the app ran.
+/// A time whose digits roll on when they change. `numericText` looks much the same, but takes about 10 % of a core.
 struct RollingDigits: NSViewRepresentable {
     let text: String
     let font: NSFont
