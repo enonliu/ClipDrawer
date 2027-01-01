@@ -42,6 +42,17 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try store.add(ClipPayload(paths: ["/a.png"])).category, .files)
     }
 
+    func testPrivateFoldersAreKnownByTheirPath() {
+        func isPrivate(_ path: String) -> Bool { PrivateFolders.contain(path, home: "/Users/me") }
+        XCTAssertTrue(isPrivate("/Users/me/Library/Containers/com.example.chat/Data/a.png"))
+        XCTAssertTrue(isPrivate("/Users/me/Library/Group Containers/ABC.chat/a.png"))
+        XCTAssertTrue(isPrivate("/users/me/library/containers/com.example.chat/a.png"))
+        XCTAssertFalse(isPrivate("/Users/me/Library/Containers"))
+        XCTAssertFalse(isPrivate("/Users/me/Library/ContainersOld/a.png"))
+        XCTAssertFalse(isPrivate("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/a.png"))
+        XCTAssertFalse(isPrivate("/Users/me/Desktop/Library/Containers/a.png"))
+    }
+
     func testReadingColors() throws {
         func check(_ text: String, _ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1, line: UInt = #line) throws {
             let color = try XCTUnwrap(ClipColor(text), line: line)

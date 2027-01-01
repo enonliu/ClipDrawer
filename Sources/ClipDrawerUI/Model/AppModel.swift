@@ -226,7 +226,7 @@ public final class AppModel: ObservableObject {
     /// A picture that was copied, or a file with one. nil when there is none.
     func copiedPicture() -> Data? {
         guard case .ready(let payload)? = RawClip.read(pasteboard) else { return RawClip.picture(on: pasteboard) }
-        return payload.paths.first(where: Images.isImageFile).flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
+        return payload.paths.first { Images.isImageFile($0) && !PrivateFolders.contain($0) }.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
     }
 
     /// Copies the picture just recorded from its file, so that it need not stay in memory.
@@ -273,7 +273,7 @@ public final class AppModel: ObservableObject {
             }
             PasteboardWriter.write(png: png, to: pasteboard)
         case .files:
-            guard item.paths.contains(where: { FileManager.default.fileExists(atPath: $0) }) else {
+            guard item.paths.contains(where: { PrivateFolders.contain($0) || FileManager.default.fileExists(atPath: $0) }) else {
                 errorMessage = item.paths.count > 1 ? L("这些文件已被移走或删除。", "These files have been moved or deleted.") : L("这个文件已被移走或删除。", "This file has been moved or deleted.")
                 return
             }
@@ -308,10 +308,11 @@ public final class AppModel: ObservableObject {
         history = historyStore.items
     }
 
+    /// nil for a picture in another app's private folder, which macOS keeps others from reading.
     public func imageURL(_ item: ClipItem) -> URL? {
         switch item.kind {
         case .image: return historyStore.file(item.id, ext: "png")
-        case .files: return item.paths.count == 1 && Images.isImageFile(item.paths[0])
+        case .files: return item.paths.count == 1 && Images.isImageFile(item.paths[0]) && !PrivateFolders.contain(item.paths[0])
             ? URL(fileURLWithPath: item.paths[0]) : nil
         case .text: return nil
         }

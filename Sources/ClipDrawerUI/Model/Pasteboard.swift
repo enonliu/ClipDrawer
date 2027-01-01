@@ -26,11 +26,12 @@ public enum RawClip: Sendable {
     /// With the pasteboard's `change`, pictures are read in another process where possible.
     @MainActor
     static func read(_ pasteboard: NSPasteboard, change: Int? = nil) -> RawClip? {
-        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL], !urls.isEmpty {
-            return .ready(ClipPayload(paths: urls.map(\.path)))
-        }
         let offersImage = pasteboard.availableType(from: imageTypes) != nil
+        let paths = files(on: pasteboard)
+        if !paths.isEmpty {
+            if offersImage, hidesPicture(paths, on: pasteboard) { return image(on: pasteboard, change: change) }
+            return .ready(ClipPayload(paths: paths))
+        }
         if let text = pasteboard.string(forType: .string), !text.isEmpty,
            !(offersImage && isAddress(text, of: pasteboard)) {
             func rich(_ type: NSPasteboard.PasteboardType) -> Data? {
@@ -38,7 +39,25 @@ public enum RawClip: Sendable {
             }
             return .ready(ClipPayload(text: text, rtf: rich(.rtf), html: rich(.html)))
         }
-        guard offersImage else { return nil }
+        return offersImage ? image(on: pasteboard, change: change) : nil
+    }
+
+    @MainActor
+    static func files(on pasteboard: NSPasteboard) -> [String] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return (pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []).map(\.path)
+    }
+
+    /// A chat app may copy a picture as a file in its own folder, which only that app may read, with the picture beside it.
+    /// What comes with an icon is from the Finder, and the picture is then only that icon.
+    @MainActor
+    private static func hidesPicture(_ paths: [String], on pasteboard: NSPasteboard) -> Bool {
+        paths.count == 1 && PrivateFolders.contain(paths[0]) && Images.isImageFile(paths[0])
+            && pasteboard.availableType(from: [.init("com.apple.icns")]) == nil
+    }
+
+    @MainActor
+    private static func image(on pasteboard: NSPasteboard, change: Int?) -> RawClip? {
         if let change, let reader = PictureReader(pasteboard, change: change) { return .elsewhere(reader) }
         return picture(on: pasteboard).map { .image($0) }
     }
@@ -257,7 +276,10 @@ enum PasteboardWriter {
     @MainActor
     static func write(paths: [String], to pasteboard: NSPasteboard) {
         pasteboard.clearContents()
-        pasteboard.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
+        pasteboard.writeObjects(paths.map { path in
+            // Without being told, `URL` looks at the file to see whether it is a folder.
+            (PrivateFolders.contain(path) ? URL(fileURLWithPath: path, isDirectory: false) : URL(fileURLWithPath: path)) as NSURL
+        })
         pasteboard.addTypes([.clipDrawer], owner: nil)
         pasteboard.setString("", forType: .clipDrawer)
     }
@@ -319,6 +341,8 @@ final class PasteboardMonitor {
             ? NSRunningApplication.current : NSWorkspace.shared.frontmostApplication
         let change = lastChange
         guard let raw = RawClip.read(pasteboard, change: Date() < readHereUntil ? nil : change) else { return }
+        // Kept if the picture beside them turns out to be unreadable.
+        let paths = RawClip.files(on: pasteboard)
         let bundleID = app?.bundleIdentifier, name = app?.localizedName
         // One serial queue keeps copies in the order they were made.
         converter.async { [weak self] in
@@ -326,7 +350,9 @@ final class PasteboardMonitor {
                 var payload: ClipPayload
                 switch raw.outcome() {
                 case .payload(let read): payload = read
-                case .nothing: return
+                case .nothing:
+                    guard !paths.isEmpty else { return }
+                    payload = ClipPayload(paths: paths)
                 case .failed:
                     DispatchQueue.main.async { self?.readAgain(change) }
                     return

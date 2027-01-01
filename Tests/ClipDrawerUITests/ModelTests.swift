@@ -112,6 +112,48 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(payload.paths, ["/tmp/a.txt"])
     }
 
+    private var hidden: String { NSHomeDirectory() + "/Library/Containers/com.example.chat/Data/Documents/picture.png" }
+
+    private func copyHidden(_ others: [NSPasteboard.PasteboardType: Data]) {
+        let item = NSPasteboardItem()
+        item.setString(URL(fileURLWithPath: hidden, isDirectory: false).absoluteString, forType: .fileURL)
+        for (type, data) in others { item.setData(data, forType: type) }
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+    }
+
+    func testAPictureInAnotherAppsFolderIsTakenFromTheClipboard() throws {
+        copyHidden([.png: png()])
+        XCTAssertEqual(RawClip.read(pasteboard)?.payload()?.kind, .image)
+        // The Finder puts the icon of the file there.
+        copyHidden([.tiff: png(), .init("com.apple.icns"): Data([1])])
+        XCTAssertEqual(RawClip.read(pasteboard)?.payload()?.paths, [hidden])
+        // A picture that cannot be read does not lose the file.
+        copyHidden([:])
+        var seen: [ClipPayload] = []
+        let monitor = PasteboardMonitor(pasteboard: pasteboard) { seen.append($0) }
+        copyHidden([.png: Data([1, 2, 3])])
+        monitor.check()
+        wait("the file is kept") { !seen.isEmpty }
+        XCTAssertEqual(seen.first?.paths, [hidden])
+    }
+
+    func testAFileInAnotherAppsFolderIsListedButNotRead() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(paths: [hidden]))
+        let item = model.history[0]
+        XCTAssertNil(model.imageURL(item))
+        XCTAssertFalse(model.canDrag(item))
+        XCTAssertFalse(model.canFavorite(item))
+        XCTAssertTrue(model.recentPictures.isEmpty)
+        model.copy(item)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(RawClip.files(on: pasteboard), [hidden])
+        XCTAssertNil(model.copiedPicture())
+        model.record(ClipPayload(paths: ["/tmp/picture.png"]))
+        XCTAssertNotNil(model.imageURL(model.history[0]))
+    }
+
     func testClickingCopiesClosesAndMovesUp() throws {
         let model = try makeModel()
         var closed = 0
