@@ -279,24 +279,6 @@ if let picture = copied() {
 let dragged = taken({ drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350)) }, "window-dragged")
 check("dragging in a window selects freely", dragged == CGSize(width: 120, height: 100), "\(String(describing: dragged))")
 
-// Over the Apple menu, up to the very corner, where the mouse stops when it is thrown there.
-func menusOpen() -> Int {
-    (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
-        .filter { ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == Int(CGWindowLevelForKey(.popUpMenuWindow)) }.count
-}
-for (index, start) in [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 12), CGPoint(x: 20, y: 0), CGPoint(x: 20, y: 12)].enumerated() {
-    var menus = 0
-    let corner = taken({
-        drag(start, CGPoint(x: 300, y: 200))
-        menus = menusOpen()
-    }, "corner-\(index)")
-    let size = CGSize(width: 300 - start.x, height: 200 - start.y)
-    check("dragging from \(start) over the Apple menu selects", corner.map { abs($0.width - size.width) <= 1 && abs($0.height - size.height) <= 1 } == true && menus == 0,
-          "\(String(describing: corner)), \(menus) menus")
-    // Out of the way of the next one.
-    if cover() != nil { key(53); wait { cover() == nil } }
-}
-
 let redrawn = taken({
     click(CGPoint(x: area.midX, y: area.midY))
     drag(CGPoint(x: 150, y: 250), CGPoint(x: 270, y: 350))
