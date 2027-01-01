@@ -112,6 +112,48 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(payload.paths, ["/tmp/a.txt"])
     }
 
+    private var hidden: String { NSHomeDirectory() + "/Library/Containers/com.example.chat/Data/Documents/picture.png" }
+
+    private func copyHidden(_ others: [NSPasteboard.PasteboardType: Data]) {
+        let item = NSPasteboardItem()
+        item.setString(URL(fileURLWithPath: hidden, isDirectory: false).absoluteString, forType: .fileURL)
+        for (type, data) in others { item.setData(data, forType: type) }
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+    }
+
+    func testAPictureInAnotherAppsFolderIsTakenFromTheClipboard() throws {
+        copyHidden([.png: png()])
+        XCTAssertEqual(RawClip.read(pasteboard)?.payload()?.kind, .image)
+        // The Finder puts the icon of the file there.
+        copyHidden([.tiff: png(), .init("com.apple.icns"): Data([1])])
+        XCTAssertEqual(RawClip.read(pasteboard)?.payload()?.paths, [hidden])
+        // A picture that cannot be read does not lose the file.
+        copyHidden([:])
+        var seen: [ClipPayload] = []
+        let monitor = PasteboardMonitor(pasteboard: pasteboard) { seen.append($0) }
+        copyHidden([.png: Data([1, 2, 3])])
+        monitor.check()
+        wait("the file is kept") { !seen.isEmpty }
+        XCTAssertEqual(seen.first?.paths, [hidden])
+    }
+
+    func testAFileInAnotherAppsFolderIsListedButNotRead() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(paths: [hidden]))
+        let item = model.history[0]
+        XCTAssertNil(model.imageURL(item))
+        XCTAssertFalse(model.canDrag(item))
+        XCTAssertFalse(model.canFavorite(item))
+        XCTAssertTrue(model.recentPictures.isEmpty)
+        model.copy(item)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(RawClip.files(on: pasteboard), [hidden])
+        XCTAssertNil(model.copiedPicture())
+        model.record(ClipPayload(paths: ["/tmp/picture.png"]))
+        XCTAssertNotNil(model.imageURL(model.history[0]))
+    }
+
     func testClickingCopiesClosesAndMovesUp() throws {
         let model = try makeModel()
         var closed = 0
@@ -358,6 +400,44 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(DraggedFiles.copy(model.imageURL(model.favorites[0]), name: "报价/截图")?.lastPathComponent, "报价-截图.png")
     }
 
+    func testSeveralEntriesAreDraggedTogether() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(text: "one"))
+        model.record(ClipPayload(png: png(), width: 4, height: 2))
+        model.record(ClipPayload(text: "two"))
+        let other = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 6, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                     isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!.representation(using: .png, properties: [:])!
+        model.record(ClipPayload(png: other, width: 6, height: 2))
+        let second = model.history[0], two = model.history[1], first = model.history[2], one = model.history[3]
+        let board = NSPasteboard(name: .init("clipdrawer.tests.drag.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        func put(_ entries: [ClipItem]) -> DragTogether {
+            let drag = DragTogether(entries, model: model)
+            board.clearContents()
+            XCTAssertTrue(board.writeObjects(drag.items))
+            return drag
+        }
+        let mixed = put([first, one, second, two])
+        let urls = try XCTUnwrap(board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])
+        XCTAssertEqual(urls.map(\.lastPathComponent), [L("图片", "Image") + " 1.png", L("图片", "Image") + " 2.png"], "in the order they were picked")
+        XCTAssertEqual(try urls.map { try Data(contentsOf: $0) }, [png(), other])
+        XCTAssertNil(board.string(forType: .string), "chat apps would lose it without a word")
+        XCTAssertEqual(board.pasteboardItems?.compactMap { $0.data(forType: .png) }, [png(), other])
+        XCTAssertEqual(mixed.textsToPaste.map(\.id), [one.id, two.id])
+        var told = 0
+        model.textsWaitToBePasted = { told += 1 }
+        model.copyToPaste(mixed.textsToPaste)
+        XCTAssertEqual(pasteboard.string(forType: .string), "one\ntwo")
+        XCTAssertEqual(told, 1)
+        let texts = put([two, one])
+        XCTAssertEqual(board.string(forType: .string), "two\none")
+        XCTAssertTrue(texts.textsToPaste.isEmpty)
+        // An entry whose file is gone does not keep the others.
+        try FileManager.default.removeItem(at: XCTUnwrap(model.imageURL(first)))
+        XCTAssertEqual(put([first, second]).items.count, 1)
+        XCTAssertTrue(DragTogether([first], model: model).items.isEmpty)
+    }
+
     func testTextIsDraggedAsItself() throws {
         let model = try makeModel()
         model.record(ClipPayload(text: "run --refresh"))
@@ -380,8 +460,17 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(controller.state.isOpen, "the window has to stay until the drop")
         controller.dragMoved(to: NSPoint(x: frame.midX, y: frame.minY - 20), isPressed: false)
         XCTAssertFalse(controller.state.isOpen)
+        controller.state.picks.begin()
         controller.open(on: try XCTUnwrap(NSScreen.main))
         XCTAssertEqual(controller.panel.alphaValue, 1)
+        XCTAssertTrue(controller.state.picks.isOn, "for another try, when no app took them")
+        controller.panel.onEscape()
+        XCTAssertFalse(controller.state.picks.isOn)
+        XCTAssertTrue(controller.state.isOpen, "Escape first ends the selection")
+        controller.state.picks.begin()
+        controller.close()
+        controller.open(on: try XCTUnwrap(NSScreen.main))
+        XCTAssertFalse(controller.state.picks.isOn)
         controller.close()
     }
 

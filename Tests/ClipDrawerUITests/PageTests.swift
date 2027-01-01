@@ -171,6 +171,32 @@ final class PageTests: XCTestCase {
         XCTAssertNotNil(model.editor)
     }
 
+    func testWhileEntriesArePickedAClickPicks() throws {
+        for text in ["one", "two", "three"] { model.record(ClipPayload(text: text)) }
+        drawer.page = .clipboard
+        wait(0.5)
+        let ids = model.history.map(\.id), rows = try (0..<3).map { index in
+            CGPoint(x: 150, y: try button("删除").y + CGFloat(index) * (DS.Size.historyRow + 2))
+        }
+        // The button of each row, of which the first is as good as any.
+        click(try button("选择，可以多选后一起拖出"))
+        let first = try XCTUnwrap(drawer.picks.ids.first)
+        XCTAssertEqual(drawer.picks.ids.count, 1)
+        drawer.picks.toggle(first)
+        // From now on plain clicks pick, and nothing is copied or moved up.
+        click(rows[2])
+        click(rows[0])
+        XCTAssertEqual(drawer.picks.ids, [ids[2], ids[0]])
+        XCTAssertFalse(hasButton("删除"))
+        click(rows[2])
+        XCTAssertEqual(drawer.picks.ids, [ids[0]])
+        click(rows[0])
+        XCTAssertEqual(drawer.picks.ids, [])
+        XCTAssertEqual(model.history.map(\.id), ids)
+        click(try button("结束选择（Esc）"))
+        XCTAssertFalse(drawer.picks.isOn)
+    }
+
     private func press(_ code: UInt16, _ characters: String = "") {
         panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
                                          context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!)

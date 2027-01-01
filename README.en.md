@@ -11,7 +11,7 @@ Requires a Mac with Apple silicon and macOS 15 or later. Available in English an
 
 ## Features
 
-- **Clipboard history**: saves the text, images and files you copy. Search them or show only one kind, and click one to copy it again, or ⌥-click to copy it as plain text. Text can be formatted and images annotated.
+- **Clipboard history**: saves the text, images and files you copy. Search them or show only one kind, and click one to copy it again, or ⌥-click to copy it as plain text. You can also select several and drag them into another app together. Text can be formatted and images annotated.
 - **Favorites**: star the text and images you use often, tag them by purpose and filter by tag, then copy them or drag them into other apps.
 - **To-dos**: capture tasks quickly, sort them into Inbox, Today, Waiting and Later, and give them dates.
 - **Focus**: a timer with background sounds. Start it for a to-do, and mix six recordings such as rain, waves and a fire with three kinds of noise, or play them on their own.

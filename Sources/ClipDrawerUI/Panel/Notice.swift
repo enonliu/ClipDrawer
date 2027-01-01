@@ -13,6 +13,8 @@ final class Notice {
         var action: (title: String, run: () -> Void)?
         /// Until it is closed or replaced, for something that is still going on.
         var stays = false
+        /// How long it stays while the Mac is being used.
+        var seconds = Notice.duration
     }
 
     /// Seconds it stays while the Mac is being used.
@@ -60,7 +62,7 @@ final class Notice {
         // Nobody may be there to see it, or it is being read.
         guard idle() < 5, !NSMouseInRect(NSEvent.mouseLocation, panel.frame, false) else { return }
         seen += 1
-        if seen >= Self.duration { hide() }
+        if seen >= content?.seconds ?? 0 { hide() }
     }
 
     func hide() {
@@ -86,6 +88,12 @@ extension Notice.Content {
         return Self(symbol: "cup.and.saucer", title: L("专注结束，休息 \(minutes) 分钟", "Well done. Take \(minutes) minutes off"),
                     detail: focus.soundsEnded ? L("白噪音已停", "The sounds have stopped") : todo ?? L("今天完成 \(focus.roundsToday) 轮", "Rounds today: \(focus.roundsToday)"),
                     action: (L("跳过休息", "Skip the Break"), { focus.skip() }))
+    }
+
+    /// Shown when pictures were dropped and the texts picked with them were not.
+    static var textCopied: Self {
+        Self(symbol: "doc.on.clipboard", title: L("文字已复制", "Text copied"),
+             detail: L("点一下输入框，按 ⌘V 粘贴", "Click the text field and press ⌘V"), seconds: 6)
     }
 
     /// Shown when the icon was dragged out of the menu bar, as the way back is not obvious.

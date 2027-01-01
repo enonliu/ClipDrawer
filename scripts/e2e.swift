@@ -63,11 +63,11 @@ func mouse(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .lef
 
 func move(_ point: CGPoint) { mouse(.mouseMoved, point); pause(0.15) }
 
-func click(_ point: CGPoint) {
+func click(_ point: CGPoint, _ flags: CGEventFlags = []) {
     move(point)
-    mouse(.leftMouseDown, point)
+    mouse(.leftMouseDown, point, .left, flags)
     pause(0.05)
-    mouse(.leftMouseUp, point)
+    mouse(.leftMouseUp, point, .left, flags)
 }
 
 func drag(_ from: CGPoint, _ to: CGPoint) {
@@ -111,6 +111,9 @@ func type(_ text: String) {
     }
 }
 
+/// How far apart the rows with pictures are.
+enum DropSize { static let row: CGFloat = 90 }
+
 let escape: CGKeyCode = 53, enter: CGKeyCode = 36, keyV: CGKeyCode = 9, keyZ: CGKeyCode = 6, keyA: CGKeyCode = 0, keyB: CGKeyCode = 11
 
 // MARK: Looking at the app
@@ -145,6 +148,8 @@ let englishNames = [
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
     "文字": "Text", "完成": "Done", "打勾清单": "Checklist", "置顶": "Pin to Top", "取消置顶": "Unpin",
+    "文字已复制": "Text copied",
+    "已选，第 1 项": "Selected, number 1", "已选，第 2 项": "Selected, number 2",
     "更多": "More", "序号": "Number", "只看链接": "Show only links", "显示全部": "Show everything", "荧光笔": "Highlighter",
 ]
 func named(_ text: String) -> String { isEnglish ? englishNames[text] ?? text : text }
@@ -214,6 +219,18 @@ let screen = NSScreen.screens[0].frame
 let host = NSWindow(contentRect: NSRect(x: screen.midX - 200, y: 60, width: 400, height: 140), styleMask: [.titled],
                     backing: .buffered, defer: false)
 host.title = "Host"
+
+/// Takes what is dropped, as a chat app does.
+final class DropBox: NSView {
+    var files: [URL] = [], text: String?
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        files = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        text = sender.draggingPasteboard.string(forType: .string)
+        return true
+    }
+}
 let editor = NSTextView(frame: host.contentView!.bounds)
 host.contentView!.addSubview(editor)
 // Somewhere to click. The text view would wait for the button to be released, and a click on the wallpaper
@@ -665,6 +682,51 @@ if let point = start("图片") {
     }
     check("it is on the clipboard", NSPasteboard.general.data(forType: .png) != nil)
 }
+key(escape)
+wait { drawer() == nil }
+
+// MARK: Several entries in one drag
+
+let chat = NSWindow(contentRect: NSRect(x: screen.midX + 220, y: 60, width: 200, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
+let box = DropBox(frame: chat.contentView!.bounds)
+box.registerForDraggedTypes([.fileURL, .string, .png])
+chat.contentView!.addSubview(box)
+chat.orderFrontRegardless()
+let inbox = CGPoint(x: chat.frame.midX, y: screen.height - chat.frame.midY)
+copyText("picked text")
+wait { history().first == "picked text" }
+open()
+if let text = start("picked text"), let image = start("图片") {
+    click(text, .maskCommand)
+    pause(0.4)
+    check("⌘-click picks instead of copying", find("已选，第 1 项") != nil && drawer() != nil)
+    click(image)
+    pause(0.4)
+    check("then a plain click picks too", find("已选，第 2 项") != nil && drawer() != nil)
+    shoot("picks")
+    // Nothing takes it on the plain window.
+    drag(image, elsewhere)
+    check("the drawer leaves after a drag that nobody took", wait { drawer() == nil })
+    open()
+    check("and what was picked is still there", wait(2) { find("已选，第 2 项") != nil })
+    drag(image, inbox)
+    check("the picture arrives", wait(2) { box.files.count == 1 && box.text == nil }, "\(box.files) \(box.text ?? "-")")
+    check("and the text waits to be pasted", wait(2) { NSPasteboard.general.string(forType: .string) == "picked text" })
+    check("which a message says", find("文字已复制") != nil)
+    shoot("text-copied")
+    open()
+    check("nothing is picked after that", wait(2) { find("已选，第 1 项") == nil })
+    // Two pictures: the annotated one and the one it was made from.
+    let size = DropSize.row
+    click(image, .maskCommand)
+    click(CGPoint(x: image.x, y: image.y + size))
+    pause(0.4)
+    box.files = []
+    drag(image, inbox)
+    check("two pictures arrive as two files", wait(2) { box.files.count == 2 }, "\(box.files)")
+    check("in full", box.files.allSatisfy { NSImage(contentsOf: $0) != nil })
+}
+chat.orderOut(nil)
 key(escape)
 wait { drawer() == nil }
 

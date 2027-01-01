@@ -24,13 +24,16 @@ struct HistoryColumn: View {
     private var isWide: Bool { width >= 540 }
 
     private var list: some View {
-        let now = Date(), items = items
+        let now = Date(), items = items, isPicking = drawer.picks.isOn
+        let places = Dictionary(uniqueKeysWithValues: drawer.picks.ids.enumerated().map { ($1, $0 + 1) })
         return VStack(spacing: 0) {
             ColumnHeader(title: L("剪贴板历史", "Clipboard"), count: isWide ? nil : model.history.count) {
                 if isWide, !isSearching { CategoryBar(category: $category).fixedSize() }
                 ExpandingSearch(prompt: category.map { L("在\($0.title)里搜索", "Search \($0.title.lowercased())") } ?? L("搜索历史", "Search history"),
                                 text: $query, isOpen: $isSearching)
                 Menu {
+                    Button(L("选择多项", "Select Several")) { animate { drawer.picks.begin() } }.disabled(model.history.isEmpty || isPicking)
+                    Divider()
                     Menu(L("清空历史", "Clear History")) { Button(L("确认清空（收藏不受影响）", "Clear Now (Favorites Stay)"), role: .destructive) { model.clearHistory() } }
                         .disabled(model.history.isEmpty)
                 } label: { Image(systemName: "ellipsis") }
@@ -43,7 +46,10 @@ struct HistoryColumn: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        SeparatedRows(items: items, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) { HistoryRow(model: model, item: $0, now: now) }
+                        SeparatedRows(items: items, leading: DS.Space.rowInset + DS.Size.appIcon + DS.Space.m) { item in
+                            HistoryRow(model: model, item: item, now: now, isPicking: isPicking, place: places[item.id],
+                                       pick: { flags in pick(item, flags) }, dragPicked: dragPicked)
+                        }
                     }
                     .padding(.horizontal, DS.Space.list).padding(.bottom, DS.Space.pane)
                     .animation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), value: category)
@@ -62,9 +68,39 @@ struct HistoryColumn: View {
                     if let first = self.items.first { scroll.scrollTo(first.id, anchor: .top) }
                 }
             }
+            if isPicking {
+                PickBar(count: drawer.picks.ids.count) { animate { drawer.picks.end() } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        // Deleted, or dropped off the end of the history.
+        .onChange(of: model.history.map(\.id)) { drawer.picks.keep(only: model.history.map(\.id)) }
         .background { GroupLight(color: category?.color ?? DS.Palette.all, x: width / 2, width: min(800, width)).opacity(category == nil ? 0 : 1) }
         .animation(DS.Motion.resolve(DS.Motion.page, reduceMotion: reduceMotion), value: category)
+    }
+
+    private func animate(_ action: () -> Void) {
+        withAnimation(DS.Motion.resolve(DS.Motion.move, reduceMotion: reduceMotion), action)
+    }
+
+    private func pick(_ item: ClipItem, _ flags: NSEvent.ModifierFlags) {
+        guard model.canDrag(item) else { return }
+        animate {
+            if flags.contains(.shift) {
+                drawer.picks.extend(to: item.id, in: items.filter(model.canDrag).map(\.id))
+            } else {
+                drawer.picks.toggle(item.id)
+            }
+        }
+    }
+
+    private func dragPicked(from view: NSView, with event: NSEvent) {
+        let picked = drawer.picks.ids.compactMap { id in model.history.first { $0.id == id } }
+        let hasBegun = DragTogether.begin(picked, model: model, from: view, with: event) { [drawer] wasTaken in
+            // Not taken, they are still picked for another try.
+            if wasTaken { drawer.picks.end() }
+        }
+        if !hasBegun { model.errorMessage = L("找不到选中内容的文件。", "The files of what you selected are missing.") }
     }
 
     @ViewBuilder private var nothing: some View {
@@ -75,6 +111,47 @@ struct HistoryColumn: View {
         } else {
             EmptyPicture(picture: .copy, color: category?.color ?? DS.Palette.all, title: L("还没有这一类内容", "Nothing of this kind yet"))
         }
+    }
+}
+
+/// Says how many entries are picked and what to do with them.
+private struct PickBar: View {
+    let count: Int
+    let end: () -> Void
+
+    var body: some View {
+        HStack(spacing: DS.Space.s) {
+            ViewThatFits(in: .horizontal) {
+                Text(count == 0 ? L("点选要一起拖出的内容", "Click what to drag out together")
+                     : L("已选 \(count) 项，按住任意一项拖出", "\(count) selected. Drag any of them out"))
+                Text(L("已选 \(count) 项", "\(count) selected"))
+            }
+            .font(DS.Typeface.body).foregroundStyle(DS.Palette.secondaryText).lineLimit(1).contentTransition(.numericText())
+            Spacer(minLength: 0)
+            IconButton("xmark", help: L("结束选择（Esc）", "Stop Selecting (Esc)"), action: end)
+        }
+        .padding(.leading, DS.Space.pane).padding(.trailing, DS.Space.pane)
+        .frame(height: DS.Size.toolbar)
+        .overlay(alignment: .top) { DS.Palette.separator.frame(height: 1).padding(.horizontal, DS.Space.pane) }
+    }
+}
+
+/// Where an entry stands among those that are picked.
+private struct PickMark: View {
+    let place: Int?
+
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(DS.Palette.faintText, lineWidth: 1.5).opacity(place == nil ? 1 : 0)
+            if let place {
+                Text(place, format: .number).font(DS.Typeface.section.monospacedDigit()).foregroundStyle(DS.Palette.onAccent)
+                    .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 2)
+                    .frame(width: 20, height: 20).background(DS.Palette.accent, in: Circle())
+            }
+        }
+        .frame(width: 20, height: 20).frame(width: DS.Size.iconButton)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(place.map { L("已选，第 \($0) 项", "Selected, number \($0)") } ?? L("未选", "Not selected"))
     }
 }
 
@@ -154,6 +231,12 @@ private struct HistoryRow: View {
     let model: AppModel
     let item: ClipItem
     let now: Date
+    /// While entries are picked to be dragged out together, a click picks.
+    let isPicking: Bool
+    /// Where it stands among the picked ones.
+    let place: Int?
+    let pick: (NSEvent.ModifierFlags) -> Void
+    let dragPicked: (NSView, NSEvent) -> Void
     @State private var copies = 0
     @Environment(\.lights) private var lights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -168,7 +251,9 @@ private struct HistoryRow: View {
                     Text(details).font(DS.Typeface.caption).foregroundStyle(DS.Palette.faintText).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if model.isFavorite(item) {
+                if isPicking {
+                    if model.canDrag(item) { PickMark(place: place) }
+                } else if model.isFavorite(item) {
                     // Right where the button to change it appears.
                     Image(systemName: "star.fill").font(.system(size: 13, weight: .medium)).foregroundStyle(DS.Palette.amber)
                         .frame(width: DS.Size.iconButton).opacity(hovering ? 0 : 1)
@@ -176,7 +261,8 @@ private struct HistoryRow: View {
                 }
             }
             .padding(.horizontal, DS.Space.rowInset).padding(.vertical, DS.Space.rowPadding)
-            .rowActions(isShown: hovering, trailing: DS.Space.rowInset) {
+            .rowActions(isShown: hovering && !isPicking, trailing: DS.Space.rowInset) {
+                if model.canDrag(item) { IconButton("circle", help: L("选择，可以多选后一起拖出", "Select, to drag several out together")) { pick([]) } }
                 if item.kind == .text {
                     IconButton("pencil", help: L("编辑", "Edit")) { model.edit(item) }
                     IconButton("checkmark.circle", help: L("转为待办", "Make a To-Do")) { makeTodo() }
@@ -194,15 +280,25 @@ private struct HistoryRow: View {
                 }
             }
         }
+        .background(place == nil ? .clear : DS.Palette.hover, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
+        .opacity(isPicking && !model.canDrag(item) ? 0.4 : 1)
         .sweep(copies)
         .onTapGesture {
+            let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+            if isPicking || !flags.isDisjoint(with: [.command, .shift]) { pick(flags); return }
             // Seen while the drawer leaves, which does not wait for it.
             copies += 1
             model.copy(item, plain: NSEvent.isOptionClick)
         }
         .modifier(DragOut(isOn: model.canDrag(item)) { model.drag(item) })
+        .overlay { if place != nil { PickHandle(click: pick, drag: dragPicked).accessibilityHidden(true) } }
         .accessibilityAction(named: L("复制", "Copy")) { model.copy(item) }
+        .accessibilityAction(named: place == nil ? L("选择", "Select") : L("取消选择", "Deselect")) { pick([]) }
         .contextMenu {
+            if model.canDrag(item) {
+                Button(place == nil ? L("选择（⌘ 点击）", "Select (⌘-Click)") : L("取消选择（⌘ 点击）", "Deselect (⌘-Click)")) { pick([]) }
+                Divider()
+            }
             Button(L("复制", "Copy")) { model.copy(item) }
             if item.kind == .text { Button(L("复制为纯文本（⌥ 点击）", "Copy as Plain Text (⌥-Click)")) { model.copy(item, plain: true) } }
             if model.canFavorite(item) {

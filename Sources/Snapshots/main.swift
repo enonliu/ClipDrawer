@@ -246,6 +246,15 @@ func renderAll(in language: Language, to output: URL) throws {
         try render((name == "todo" ? focusRoot : root).environment(\.showsHover, true), size: NSSize(width: 1512, height: 540), theme: .dark, tip: tip,
                    to: output.appendingPathComponent("tip-\(name).png"))
     }
+    // Two pictures and a text, picked to be dragged out together.
+    for item in model.history.filter({ $0.kind == .image }).prefix(2) + model.history.filter({ $0.kind == .text }).prefix(1) { drawer.picks.toggle(item.id) }
+    for theme in [Theme.dark, .light] {
+        settings.theme = theme
+        try render(RootView(model: model, settings: settings, drawer: drawer), size: NSSize(width: 1512, height: 540), theme: theme,
+                   to: output.appendingPathComponent("picks-\(theme.rawValue).png"))
+    }
+    drawer.picks.end()
+    settings.theme = .dark
     try renderManyFavorites(in: language, settings: settings, to: output)
     for (name, favorite) in [("tags", model.favorites.last), ("tags-all", nil)] {
         try render(TagPreview.view(model, favorite: favorite), size: NSSize(width: 250, height: 190), theme: .dark,
