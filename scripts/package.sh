@@ -3,7 +3,7 @@
 # With TEST=1 builds dist-test/ClipDrawer Test.app instead, which has its own data and settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.10.6}"
+VERSION="${VERSION:-0.11.0}"
 # Sparkle compares this number, so it has to grow with every version: 0.6.0 is 600, 1.2.3 is 10203.
 IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
 BUILD=$((MAJOR * 10000 + MINOR * 100 + PATCH))
