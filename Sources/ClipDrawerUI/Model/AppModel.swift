@@ -28,6 +28,8 @@ public final class AppModel: ObservableObject {
     /// What was last dragged from the drawer, to find it again when it is dropped inside.
     var dragged: UUID?
     var dragBegan: () -> Void = {}
+    /// Texts that could not go along with a drag are on the clipboard.
+    var textsWaitToBePasted: () -> Void = {}
 
     private let pasteboard: NSPasteboard
     private let historyStore: HistoryStore
@@ -316,6 +318,20 @@ public final class AppModel: ObservableObject {
             ? URL(fileURLWithPath: item.paths[0]) : nil
         case .text: return nil
         }
+    }
+
+    /// Several texts become one without a format.
+    func content(of texts: [ClipItem]) -> (text: String, rtf: Data?, html: Data?) {
+        let only = texts.count == 1 ? texts.first : nil
+        return (texts.map { historyStore.text(of: $0) ?? $0.text ?? "" }.joined(separator: "\n"),
+                only.flatMap { historyStore.data($0.id, ext: "rtf") }, only.flatMap { historyStore.data($0.id, ext: "html") })
+    }
+
+    /// Puts texts on the clipboard after the pictures picked with them were dropped.
+    func copyToPaste(_ texts: [ClipItem]) {
+        let content = content(of: texts)
+        PasteboardWriter.write(text: content.text, rtf: content.rtf, html: content.html, to: pasteboard)
+        textsWaitToBePasted()
     }
 
     func storedText(of item: ClipItem) -> String? { historyStore.text(of: item) }

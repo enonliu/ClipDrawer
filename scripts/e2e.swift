@@ -148,6 +148,7 @@ let englishNames = [
     "撤销": "Undo", "新建笔记": "New Note", "返回列表": "Back to the list", "编辑": "Edit",
     "图片": "Image", "标注": "Annotate", "标注图片": "Annotate Image", "马赛克": "Mosaic",
     "文字": "Text", "完成": "Done", "打勾清单": "Checklist", "置顶": "Pin to Top", "取消置顶": "Unpin",
+    "文字已复制": "Text copied",
     "已选，第 1 项": "Selected, number 1", "已选，第 2 项": "Selected, number 2",
     "更多": "More", "序号": "Number", "只看链接": "Show only links", "显示全部": "Show everything", "荧光笔": "Highlighter",
 ]
@@ -709,7 +710,10 @@ if let text = start("picked text"), let image = start("图片") {
     open()
     check("and what was picked is still there", wait(2) { find("已选，第 2 项") != nil })
     drag(image, inbox)
-    check("the pictures and the texts arrive in one drop", wait(2) { box.files.count == 1 && box.text == "picked text" }, "\(box.files) \(box.text ?? "-")")
+    check("the picture arrives", wait(2) { box.files.count == 1 && box.text == nil }, "\(box.files) \(box.text ?? "-")")
+    check("and the text waits to be pasted", wait(2) { NSPasteboard.general.string(forType: .string) == "picked text" })
+    check("which a message says", find("文字已复制") != nil)
+    shoot("text-copied")
     open()
     check("nothing is picked after that", wait(2) { find("已选，第 1 项") == nil })
     // Two pictures: the annotated one and the one it was made from.

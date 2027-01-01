@@ -30,6 +30,9 @@ final class NoticeTests: XCTestCase {
         idle = 0
         for _ in 0..<Notice.duration { notice.tick() }
         XCTAssertNil(notice.panel)
+        notice.show(.textCopied)
+        for _ in 0..<6 { notice.tick() }
+        XCTAssertNil(notice.panel, "a short hint goes sooner")
     }
 
     func testItSaysWhatComesNextAndDoesIt() throws {

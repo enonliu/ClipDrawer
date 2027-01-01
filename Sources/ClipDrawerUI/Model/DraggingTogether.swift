@@ -9,42 +9,41 @@ final class DragTogether: NSObject {
     /// Apps may ask for a picture after the drop, so the last drag stays. By then it only knows where its files are.
     private static var last: DragTogether?
 
-    /// One for each picture, and one for all texts.
+    /// One for each picture, or a single one for all texts.
     private(set) var items: [NSPasteboardItem] = []
-    /// The pictures among them, by the place of their item.
-    private var pictures: [Int: URL] = [:]
+    /// The texts that were picked along with pictures. Chat apps take the files of a drop and drop its text,
+    /// so these go on the clipboard instead.
+    private(set) var textsToPaste: [ClipItem] = []
+    /// The pictures, by the place of their item.
+    private var pictures: [URL] = []
     private var providers: [PictureProvider] = []
     private var ended: (Bool) -> Void = { _ in }
 
     init(_ entries: [ClipItem], model: AppModel) {
         super.init()
-        let pictureCount = entries.filter { model.imageURL($0) != nil }.count
-        let texts = entries.filter { $0.kind == .text }
-        var number = 0
-        for entry in entries {
-            if let url = model.imageURL(entry) {
-                number += 1
-                let name = entry.kind == .image ? L("图片", "Image") + (pictureCount > 1 ? " \(number)" : "") : url.deletingPathExtension().lastPathComponent
-                // What is gone is left out, and the rest still arrives.
-                guard let copy = DraggedFiles.copy(url, name: name) else { continue }
-                let item = NSPasteboardItem(), type = NSPasteboard.PasteboardType((UTType(filenameExtension: url.pathExtension) ?? .png).identifier)
-                // As with a single picture: the file first, and never as text.
-                item.setData(copy.dataRepresentation, forType: .fileURL)
-                let provider = PictureProvider(copy)
-                providers.append(provider)
-                item.setDataProvider(provider, forTypes: [type])
-                pictures[items.count] = copy
-                items.append(item)
-            } else if entry.id == texts.first?.id {
-                let item = NSPasteboardItem()
-                // Web pages only take the first of several texts, so they go as one.
-                if texts.count == 1 {
-                    if let rtf = model.storedData(of: entry, ext: "rtf") { item.setData(rtf, forType: .rtf) }
-                    if let html = model.storedData(of: entry, ext: "html") { item.setData(html, forType: .html) }
-                }
-                item.setString(texts.map { model.storedText(of: $0) ?? $0.text ?? "" }.joined(separator: "\n"), forType: .string)
-                items.append(item)
-            }
+        let withPictures = entries.compactMap { entry in model.imageURL(entry).map { (entry, $0) } }, texts = entries.filter { $0.kind == .text }
+        for (index, (entry, url)) in withPictures.enumerated() {
+            let name = entry.kind == .image ? L("图片", "Image") + (withPictures.count > 1 ? " \(index + 1)" : "") : url.deletingPathExtension().lastPathComponent
+            // What is gone is left out, and the rest still arrives.
+            guard let copy = DraggedFiles.copy(url, name: name) else { continue }
+            let item = NSPasteboardItem(), type = NSPasteboard.PasteboardType((UTType(filenameExtension: url.pathExtension) ?? .png).identifier)
+            // As with a single picture: the file first, and never as text.
+            item.setData(copy.dataRepresentation, forType: .fileURL)
+            let provider = PictureProvider(copy)
+            providers.append(provider)
+            item.setDataProvider(provider, forTypes: [type])
+            pictures.append(copy)
+            items.append(item)
+        }
+        if !items.isEmpty {
+            textsToPaste = texts
+        } else if !texts.isEmpty {
+            // Web pages only take the first of several texts, so they go as one.
+            let content = model.content(of: texts), item = NSPasteboardItem()
+            if let rtf = content.rtf { item.setData(rtf, forType: .rtf) }
+            if let html = content.html { item.setData(html, forType: .html) }
+            item.setString(content.text, forType: .string)
+            items.append(item)
         }
     }
 
@@ -53,7 +52,11 @@ final class DragTogether: NSObject {
     static func begin(_ entries: [ClipItem], model: AppModel, from view: NSView, with event: NSEvent, ended: @escaping (Bool) -> Void) -> Bool {
         let drag = DragTogether(entries, model: model)
         guard !drag.items.isEmpty else { return false }
-        drag.ended = ended
+        let texts = drag.textsToPaste
+        drag.ended = { wasTaken in
+            if wasTaken, !texts.isEmpty { model.copyToPaste(texts) }
+            ended(wasTaken)
+        }
         last = drag
         // None of the drawer's own entries is being moved.
         model.dragged = nil
@@ -65,18 +68,16 @@ final class DragTogether: NSObject {
     }
 
     private func draggingItems(at point: NSPoint) -> [NSDraggingItem] {
-        var drawn = 0
-        return items.enumerated().map { index, item in
+        items.enumerated().map { index, item in
             let dragging = NSDraggingItem(pasteboardWriter: item)
             var image: NSImage?
             // Only the top of the pile is seen, and making a picture small takes a moment.
-            if let url = pictures[index], drawn < 3 {
-                drawn += 1
+            if index < min(3, pictures.count) {
                 let size = DS.Size.picture
-                image = Images.thumbnail(url, filling: CGSize(width: size.width * 2, height: size.height * 2))
+                image = Images.thumbnail(pictures[index], filling: CGSize(width: size.width * 2, height: size.height * 2))
                     .map { Self.rounded($0, size: size) }
             }
-            let shown = image ?? Self.symbol(pictures[index] == nil ? "text.alignleft" : "photo")
+            let shown = image ?? Self.symbol(pictures.isEmpty ? "text.alignleft" : "photo")
             dragging.setDraggingFrame(NSRect(x: point.x - shown.size.width / 2, y: point.y - shown.size.height / 2, width: shown.size.width,
                                              height: shown.size.height), contents: shown)
             return dragging

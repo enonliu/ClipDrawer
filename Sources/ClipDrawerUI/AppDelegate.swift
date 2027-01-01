@@ -34,6 +34,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             return
         }
         drawer = DrawerController(model: model)
+        model.textsWaitToBePasted = { [weak self] in self?.notice.show(.textCopied) }
         model.openSettings = { [weak self] in self?.showSettings() }
         capture = CaptureController(model: model)
         capture.closeDrawer = { [weak self] in self?.drawer.close() }

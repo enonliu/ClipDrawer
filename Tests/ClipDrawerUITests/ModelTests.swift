@@ -421,10 +421,17 @@ final class ModelTests: XCTestCase {
         let urls = try XCTUnwrap(board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])
         XCTAssertEqual(urls.map(\.lastPathComponent), [L("图片", "Image") + " 1.png", L("图片", "Image") + " 2.png"], "in the order they were picked")
         XCTAssertEqual(try urls.map { try Data(contentsOf: $0) }, [png(), other])
-        XCTAssertEqual(board.string(forType: .string), "one\ntwo", "only the texts")
+        XCTAssertNil(board.string(forType: .string), "chat apps would lose it without a word")
         XCTAssertEqual(board.pasteboardItems?.compactMap { $0.data(forType: .png) }, [png(), other])
-        XCTAssertEqual(mixed.items.count, 3)
-        withExtendedLifetime(mixed) {}
+        XCTAssertEqual(mixed.textsToPaste.map(\.id), [one.id, two.id])
+        var told = 0
+        model.textsWaitToBePasted = { told += 1 }
+        model.copyToPaste(mixed.textsToPaste)
+        XCTAssertEqual(pasteboard.string(forType: .string), "one\ntwo")
+        XCTAssertEqual(told, 1)
+        let texts = put([two, one])
+        XCTAssertEqual(board.string(forType: .string), "two\none")
+        XCTAssertTrue(texts.textsToPaste.isEmpty)
         // An entry whose file is gone does not keep the others.
         try FileManager.default.removeItem(at: XCTUnwrap(model.imageURL(first)))
         XCTAssertEqual(put([first, second]).items.count, 1)
