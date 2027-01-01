@@ -358,6 +358,37 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(DraggedFiles.copy(model.imageURL(model.favorites[0]), name: "报价/截图")?.lastPathComponent, "报价-截图.png")
     }
 
+    func testSeveralEntriesAreDraggedTogether() throws {
+        let model = try makeModel()
+        model.record(ClipPayload(text: "one"))
+        model.record(ClipPayload(png: png(), width: 4, height: 2))
+        model.record(ClipPayload(text: "two"))
+        let other = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 6, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                     isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!.representation(using: .png, properties: [:])!
+        model.record(ClipPayload(png: other, width: 6, height: 2))
+        let second = model.history[0], two = model.history[1], first = model.history[2], one = model.history[3]
+        let board = NSPasteboard(name: .init("clipdrawer.tests.drag.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        func put(_ entries: [ClipItem]) -> DragTogether {
+            let drag = DragTogether(entries, model: model)
+            board.clearContents()
+            XCTAssertTrue(board.writeObjects(drag.items))
+            return drag
+        }
+        let mixed = put([first, one, second, two])
+        let urls = try XCTUnwrap(board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])
+        XCTAssertEqual(urls.map(\.lastPathComponent), [L("图片", "Image") + " 1.png", L("图片", "Image") + " 2.png"], "in the order they were picked")
+        XCTAssertEqual(try urls.map { try Data(contentsOf: $0) }, [png(), other])
+        XCTAssertEqual(board.string(forType: .string), "one\ntwo", "only the texts")
+        XCTAssertEqual(board.pasteboardItems?.compactMap { $0.data(forType: .png) }, [png(), other])
+        XCTAssertEqual(mixed.items.count, 3)
+        withExtendedLifetime(mixed) {}
+        // An entry whose file is gone does not keep the others.
+        try FileManager.default.removeItem(at: XCTUnwrap(model.imageURL(first)))
+        XCTAssertEqual(put([first, second]).items.count, 1)
+        XCTAssertTrue(DragTogether([first], model: model).items.isEmpty)
+    }
+
     func testTextIsDraggedAsItself() throws {
         let model = try makeModel()
         model.record(ClipPayload(text: "run --refresh"))
@@ -380,8 +411,17 @@ final class ModelTests: XCTestCase {
         XCTAssertTrue(controller.state.isOpen, "the window has to stay until the drop")
         controller.dragMoved(to: NSPoint(x: frame.midX, y: frame.minY - 20), isPressed: false)
         XCTAssertFalse(controller.state.isOpen)
+        controller.state.picks.begin()
         controller.open(on: try XCTUnwrap(NSScreen.main))
         XCTAssertEqual(controller.panel.alphaValue, 1)
+        XCTAssertTrue(controller.state.picks.isOn, "for another try, when no app took them")
+        controller.panel.onEscape()
+        XCTAssertFalse(controller.state.picks.isOn)
+        XCTAssertTrue(controller.state.isOpen, "Escape first ends the selection")
+        controller.state.picks.begin()
+        controller.close()
+        controller.open(on: try XCTUnwrap(NSScreen.main))
+        XCTAssertFalse(controller.state.picks.isOn)
         controller.close()
     }
 

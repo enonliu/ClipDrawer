@@ -18,6 +18,8 @@ public final class DrawerState: ObservableObject {
     var todoDraft = ""
     /// The group of to-dos that is shown. Without one all of them are.
     @Published package var todoGroup: TodoGroup? = .today
+    /// What is picked in the history, to be dragged out together.
+    @Published package var picks = Picks()
     public init(open: Bool = false, page: DrawerPage = .clipboard) {
         self.page = page
         isOpen = open
@@ -56,6 +58,7 @@ public final class DrawerController {
     private var notchTrigger: NotchTrigger?
     /// Runs while something is dragged out of the drawer.
     private var dragTimer: Timer?
+    private var closedAfterDrag = false
     /// Only while the drawer is open: clicks outside, swipes up, and Escape in another window of ClipDrawer.
     private var monitors: [Any] = []
     private var swipe = UpwardSwipe()
@@ -72,7 +75,11 @@ public final class DrawerController {
         frame.wantsLayer = true
         frame.layer?.masksToBounds = true
         panel.contentView = frame
-        panel.onEscape = { [weak self] in self?.close() }
+        panel.onEscape = { [weak self] in
+            guard let self else { return }
+            // Hidden behind the other page or an editor, it is not what Escape is meant for.
+            if state.picks.isOn, state.page == .clipboard, self.model.textEdit == nil, self.model.annotation == nil { state.picks.end() } else { close() }
+        }
         panel.onTurn = { [weak self] step in if self?.model.annotation == nil { self?.state.turn(step) } }
         panel.onKey = { [weak self] event in
             self?.model.annotation?.handle(key: Int(event.keyCode), isFar: event.modifierFlags.contains(.shift), step: 1) ?? false
@@ -177,6 +184,9 @@ public final class DrawerController {
         panel.alphaValue = 1
         panel.acceptsKeyboard = true
         panel.makeKeyAndOrderFront(nil)
+        // After a drag that no app took, what was picked is still there for another try.
+        if !closedAfterDrag { state.picks.end() }
+        closedAfterDrag = false
         state.openings += 1
         state.isOpen = true
         slide(opening: true)
@@ -277,7 +287,10 @@ public final class DrawerController {
         if !isPressed {
             dragTimer?.invalidate()
             dragTimer = nil
-            if panel.alphaValue == 0 { close() }
+            if panel.alphaValue == 0 {
+                closedAfterDrag = true
+                close()
+            }
         } else if state.isOpen, let screen, point.y < panel.frame.minY || !NSMouseInRect(point, screen.frame, false) {
             panel.alphaValue = 0
             panel.ignoresMouseEvents = true
