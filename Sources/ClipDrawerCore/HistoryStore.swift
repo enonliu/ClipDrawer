@@ -42,7 +42,7 @@ public final class HistoryStore {
             }
             try save()
         }
-        try trim()
+        if items.count > limit { try save() }
         try moveLongTextsToFiles()
     }
 
@@ -96,7 +96,6 @@ public final class HistoryStore {
         items.removeAll { $0.id == item.id }
         items.insert(item, at: 0)
         try keep(payload.text, at: 0)
-        try trim()
         try save()
         return items[0]
     }
@@ -167,7 +166,6 @@ public final class HistoryStore {
         guard !items.contains(where: { $0.fingerprint == removed.item.fingerprint }) else { return }
         for (ext, data) in removed.files { try write(data, for: removed.item.id, ext: ext) }
         items.insert(removed.item, at: min(removed.index, items.count))
-        try trim()
         try save()
     }
 
@@ -186,7 +184,6 @@ public final class HistoryStore {
 
     public func setLimit(_ newLimit: Int) throws {
         limit = max(1, newLimit)
-        try trim()
         try save()
     }
 
@@ -209,33 +206,30 @@ public final class HistoryStore {
         }
     }
 
-    private func trim() throws {
-        guard items.count > limit else { return }
-        let dropped = items[limit...].map(\.id)
-        items = Array(items.prefix(limit))
-        try save()
-        dropped.forEach(removeFiles)
-    }
-
     private func removeFiles(of id: UUID) {
         for ext in Self.extensions {
             try? FileManager.default.removeItem(at: file(id, ext: ext))
         }
     }
 
-    private func save() throws {
-        let new = directory.appendingPathComponent("index-new.json")
-        try JSON.encode(items).write(to: new)
+    /// Entries over the limit go, without a trace. Their files follow once the index no longer names them.
+    private func save(withoutTrace: Bool = false) throws {
+        let dropped = items.dropFirst(limit).map(\.id)
+        items.removeLast(dropped.count)
+        let new = directory.appendingPathComponent("index-new.json"), index = try JSON.encode(items)
+        try index.write(to: new)
         // Renaming costs nothing, and the previous index is on disk for longer than the one just written.
         if FileManager.default.fileExists(atPath: indexURL.path) { try replace(backupURL, with: indexURL) }
         try replace(indexURL, with: new)
+        if withoutTrace || !dropped.isEmpty {
+            try index.write(to: new)
+            try replace(backupURL, with: new)
+        }
+        dropped.forEach(removeFiles)
     }
 
     /// What was deleted or changed on purpose may be a password, so it must not live on in the backup.
-    private func saveWithoutTrace() throws {
-        try save()
-        try save()
-    }
+    private func saveWithoutTrace() throws { try save(withoutTrace: true) }
 
     private func replace(_ target: URL, with source: URL) throws {
         guard rename(source.path, target.path) == 0 else {

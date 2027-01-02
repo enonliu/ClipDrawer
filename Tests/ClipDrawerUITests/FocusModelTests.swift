@@ -202,6 +202,17 @@ final class FocusModelTests: XCTestCase {
         model.pause()
     }
 
+    /// It wakes up once a second, so that has to be when the time shown changes.
+    func testTheTimeChangesOnTheSecond() {
+        for left in [1500, 1499.99, 1499.5, 1498.02, 1, 0.3, 0] as [TimeInterval] {
+            let wait = FocusModel.untilNextSecond(left)
+            XCTAssertGreaterThan(wait, 0)
+            XCTAssertLessThanOrEqual(wait, 1.02)
+            XCTAssertEqual(max(0, left - wait).rounded(.up), max(0, left.rounded(.up) - 1), "\(left)")
+            XCTAssertEqual((left - wait + 0.02).rounded(.up), max(1, left.rounded(.up)), "\(left)")
+        }
+    }
+
     func testSoundsThatDoNotStartAreNotShownAsPlaying() {
         let player = SoundPlayer(folder: Self.sounds) { _ in throw CocoaError(.featureUnsupported) }
         let model = FocusModel(defaults: defaults, player: player, clock: { [unowned self] in now })
@@ -244,7 +255,7 @@ final class FocusModelTests: XCTestCase {
     func testRecordingsRepeatWithoutAGap() throws {
         for sound in Sound.allCases {
             guard let loop = sound.loop else { continue }
-            let recording = try XCTUnwrap(Recording(Self.sounds.appendingPathComponent("\(sound.rawValue).m4a"), loop: loop), sound.rawValue)
+            let recording = try XCTUnwrap(Recording(Self.sounds.appendingPathComponent("\(sound.rawValue).caf"), loop: loop), sound.rawValue)
             let format = recording.file.processingFormat
             let engine = AVAudioEngine()
             try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
@@ -263,7 +274,7 @@ final class FocusModelTests: XCTestCase {
             recording.stop()
             engine.stop()
 
-            // Only below 2 kHz: AAC decodes the high-frequency noise a little differently each time. What is below it
+            // Only below 2 kHz: the high-frequency noise is decoded a little differently each time. What is below it
             // has to repeat to the sample.
             let first = lowPassed(played[..<compared]), second = lowPassed(played[end..<end + compared])
             var difference: Float = 0, energy: Float = 0

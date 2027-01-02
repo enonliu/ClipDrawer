@@ -13,15 +13,9 @@ enum CopiedFlash {
         hide()
         // Room for the word, however small the picture is.
         let frame = area.insetBy(dx: min(0, (area.width - 180) / 2), dy: min(0, (area.height - 80) / 2)).integral
-        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
+        let panel = NSPanel(floating: frame, level: .statusBar)
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.animationBehavior = .none
         let view = FlashView(light: area.offsetBy(dx: -frame.minX, dy: -frame.minY))
         panel.contentView = view

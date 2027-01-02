@@ -36,17 +36,9 @@ final class Notice {
         guard let screen = screen ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? .main else { return }
         let host = ClickableHost(rootView: NoticeView(content: content) { [weak self] in self?.hide() })
         let size = host.fittingSize
-        let panel = NoticePanel(contentRect: NSRect(
+        let panel = NoticePanel(floating: NSRect(
             x: (screen.frame.midX - size.width / 2).rounded(),
-            y: screen.frame.maxY - DrawerController.menuBarHeight(screen) - 10 - size.height, width: size.width, height: size.height),
-            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isReleasedWhenClosed = false
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .statusBar
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            y: screen.frame.maxY - DrawerController.menuBarHeight(screen) - 10 - size.height, width: size.width, height: size.height), level: .statusBar)
         panel.contentView = host
         panel.orderFrontRegardless()
         self.panel = panel

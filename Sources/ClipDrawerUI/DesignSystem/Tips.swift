@@ -105,15 +105,8 @@ final class TipBubble {
         let content = NSHostingView(rootView: TipLabel(text: anchor.text))
         let place = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         let frame = Self.frame(size: content.fittingSize, anchor: place, screen: screen.frame)
-        let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        // Panels otherwise stay hidden while another app is active, which is always the case here.
-        window.hidesOnDeactivate = false
-        window.level = NSWindow.Level(parent.level.rawValue + 1)
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        let window = NSPanel(floating: frame, level: NSWindow.Level(parent.level.rawValue + 1))
         window.appearance = anchor.effectiveAppearance
-        window.isOpaque = false
-        window.backgroundColor = .clear
         window.ignoresMouseEvents = true
         window.animationBehavior = .none
         window.contentView = content

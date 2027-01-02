@@ -206,6 +206,11 @@ private final class PictureLayersView: LayerView {
     }
 }
 
+extension CAFrameRateRange {
+    /// For what moves all the time. It is slow, so a 120 Hz screen need not work twice as hard for it.
+    static let ambient = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+}
+
 private extension Picture.Stroke {
     @MainActor var animations: [CAAnimation] {
         func frames(_ key: String, _ values: [Any], _ times: [NSNumber], _ duration: Double) -> CAAnimation {
@@ -217,6 +222,7 @@ private extension Picture.Stroke {
             animation.calculationMode = .linear
             animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: values.count - 1)
             animation.timeOffset = delay
+            animation.preferredFrameRateRange = .ambient
             animation.isRemovedOnCompletion = false
             return animation
         }

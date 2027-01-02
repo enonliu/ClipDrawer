@@ -81,18 +81,8 @@ struct PillLabel<Content: View>: View {
 extension EnvironmentValues {
     /// The light behind the choice that is marked.
     @Entry var choiceTint = DS.Palette.all
-}
-
-private struct ChoicesKey: EnvironmentKey {
-    static let defaultValue: Namespace.ID? = nil
-}
-
-extension EnvironmentValues {
     /// Shared by choices of which one is marked at a time.
-    var choices: Namespace.ID? {
-        get { self[ChoicesKey.self] }
-        set { self[ChoicesKey.self] = newValue }
-    }
+    @Entry var choices: Namespace.ID? = nil
 }
 
 /// Choices side by side. The marker slides from one to the next.
@@ -194,16 +184,9 @@ struct SearchField: View {
     }
 }
 
-private struct DismissalsKey: EnvironmentKey {
-    static let defaultValue = 0
-}
-
 extension EnvironmentValues {
     /// Grows with every click on an empty part of the drawer and with every opening. What is only open for a moment closes then.
-    var dismissals: Int {
-        get { self[DismissalsKey.self] }
-        set { self[DismissalsKey.self] = newValue }
-    }
+    @Entry var dismissals = 0
 }
 
 /// A search button that opens into a field, for columns that are searched less often.

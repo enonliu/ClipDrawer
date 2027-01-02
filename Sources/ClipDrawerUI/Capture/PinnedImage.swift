@@ -19,14 +19,8 @@ final class PinnedImage {
     }
 
     private init(_ picture: ScreenPicture, frame: NSRect, copy: @escaping () -> Void, save: @escaping () -> Void) {
-        panel = PinPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.level = .floating
+        panel = PinPanel(floating: frame, level: .floating)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.hasShadow = true
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
         let host = NSHostingView(rootView: PinnedImageView(copy: copy, save: save) { [weak self] in self?.close() })
         host.sizingOptions = []
         panel.contentView = PictureView(picture, content: host)

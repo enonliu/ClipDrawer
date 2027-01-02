@@ -170,17 +170,10 @@ final class PicturePeek {
     }
 
     private func present(_ image: CGImage, isPart: Bool, frame: CGRect, above parent: NSWindow) {
-        let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.hidesOnDeactivate = false
-        window.level = NSWindow.Level(parent.level.rawValue + 1)
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        let window = NSPanel(floating: frame, level: NSWindow.Level(parent.level.rawValue + 1))
         window.appearance = parent.effectiveAppearance
-        window.isOpaque = false
-        window.backgroundColor = .clear
         window.ignoresMouseEvents = true
         window.animationBehavior = .none
-        window.hasShadow = true
         let view = PictureCard(image, note: isPart ? L("图片很长，只显示开头", "Only the beginning of a long picture") : nil)
         window.contentView = view
         self.window = window

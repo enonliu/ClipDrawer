@@ -25,16 +25,9 @@ struct ColumnHeader<Accessory: View>: View {
     }
 }
 
-private struct ShowsHoverKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 extension EnvironmentValues {
     /// Draws every row as if the pointer were over it, to review that look without moving the mouse.
-    public var showsHover: Bool {
-        get { self[ShowsHoverKey.self] }
-        set { self[ShowsHoverKey.self] = newValue }
-    }
+    @Entry public var showsHover = false
 }
 
 /// Highlights a row under the pointer and tells its content whether it is hovered.
