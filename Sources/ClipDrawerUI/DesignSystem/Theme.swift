@@ -22,7 +22,6 @@ enum DS {
         /// Focusing, and nothing else: the ring of the timer, its light and the to-do being worked on.
         static let ring = dynamic(light: 0xD4581F, dark: 0xFF9C62)
         static let ringText = dynamic(light: 0xA8420F, dark: 0xFF9C62)
-        static let ringWash = adaptive(light: rgb(0xFF9A5C, 0.17), dark: rgb(0xFF9C62, 0.15))
         /// Breaks of the focus timer.
         static let rest = dynamic(light: 0x2FA36B, dark: 0x7AD3A3)
         /// The four groups of to-dos, and what goes with them: a light each.
@@ -117,9 +116,8 @@ enum DS {
         static let line: CGFloat = 4
         /// Between an entry and its tags, which have a ground of their own and need more room.
         static let tags: CGFloat = 8
-        /// Above the title of a group within a list, and between that title and the first entry.
+        /// Above the title of a group within a list.
         static let groupAbove: CGFloat = 16
-        static let groupBelow: CGFloat = 4
     }
 
     enum Size {

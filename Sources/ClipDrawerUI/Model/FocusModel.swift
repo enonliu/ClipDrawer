@@ -124,8 +124,18 @@ public final class FocusModel: ObservableObject {
             phaseEnded(ended)
         } else {
             showTime()
+            waitForNextSecond()
         }
     }
+
+    /// Just after the time shown changes, and not before. Set anew every time, as the clock of the Mac may be corrected.
+    private func waitForNextSecond() {
+        let left = timer.remaining(at: clock())
+        ticking?.fireDate = Date(timeIntervalSinceNow: Self.untilNextSecond(left))
+    }
+
+    /// The time is rounded up, so 24:59 begins when a little less than that is left.
+    static func untilNextSecond(_ left: TimeInterval) -> TimeInterval { left - max(0, left.rounded(.up) - 1) + 0.01 }
 
     private func showTime() {
         let seconds = Int(timer.remaining(at: clock()).rounded(.up))
@@ -137,10 +147,10 @@ public final class FocusModel: ObservableObject {
         defaults.set(timer.saved.flatMap { try? JSONEncoder().encode($0) }, forKey: "focusTimer")
         if !isWorking { offersSounds = false }
         if timer.isRunning, ticking == nil {
-            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             }
-            timer.tolerance = 0.1
+            timer.tolerance = 0.05
             // Also while a menu is open.
             RunLoop.main.add(timer, forMode: .common)
             ticking = timer
@@ -148,6 +158,7 @@ public final class FocusModel: ObservableObject {
             ticking?.invalidate()
             ticking = nil
         }
+        waitForNextSecond()
         mix()
     }
 

@@ -39,10 +39,10 @@ swift run -c release CaptureMemory
 ```sh
 swift build -c release --product CaptureMemory
 cp -R Resources/Sounds "$(swift build -c release --show-bin-path)/"
-MallocLargeCache=0 "$(swift build -c release --show-bin-path)/CaptureMemory" day
+MallocLargeCache=0 MallocSpaceEfficient=1 "$(swift build -c release --show-bin-path)/CaptureMemory" day
 ```
 
-`MallocLargeCache=0` 和正式应用的设置一致，见 docs/memory.md 的原则 7。
+`MallocLargeCache=0` 和 `MallocSpaceEfficient=1` 和正式应用的设置一致，见 docs/memory.md 的原则 7。
 
 加上 `read` 则测文字识别（OCR）的准确率：把中文、英文、泰文和混排的样句按不同字号、深浅背景画成图片，识别后逐字比较，打印错字率。
 结果随 macOS 版本变化，所以只有完全读不出时才报失败。

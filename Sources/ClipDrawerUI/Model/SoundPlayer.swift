@@ -157,7 +157,8 @@ final class SoundPlayer {
         if !isPlaying || voices.isEmpty { release() }
     }
 
-    static let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+    /// The rate of the recordings, and of most outputs, so that they need not be converted.
+    static let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
 }
 
 /// One sound in the mix.
@@ -169,14 +170,15 @@ private final class Voice {
 
     init?(_ sound: Sound, folder: URL?) {
         if let loop = sound.loop {
-            guard let url = folder?.appendingPathComponent("\(sound.rawValue).m4a"),
+            guard let url = folder?.appendingPathComponent("\(sound.rawValue).caf"),
                   let recording = Recording(url, loop: loop) else { return nil }
             self.recording = recording
             node = recording.player
             format = recording.file.processingFormat
         } else {
             recording = nil
-            format = SoundPlayer.format
+            // What the filters of the noises are made for.
+            format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
             node = NoiseSource.node(sound == .white ? .white : sound == .pink ? .pink : .brown, format: format)
         }
     }

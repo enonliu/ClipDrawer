@@ -106,6 +106,18 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(store.text(of: store.items[0]), long)
     }
 
+    func testAFullHistoryLetsGoOfTheOldest() throws {
+        let store = try HistoryStore(directory: dir, limit: 2)
+        for text in ["one", "two", "three"] { try store.add(ClipPayload(text: text, rtf: Data("rtf".utf8))) }
+        XCTAssertEqual(store.items.map(\.text), ["three", "two"])
+        XCTAssertEqual(try names(dir).filter { $0.hasSuffix("rtf") }.count, 2)
+        try store.setLimit(1)
+        XCTAssertEqual(try HistoryStore(directory: dir, limit: 1).items.map(\.text), ["three"])
+        for name in ["index.json", "index-backup.json"] {
+            XCTAssertFalse(try String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8).contains("two"), name)
+        }
+    }
+
     func testCopyingAgainMovesUpInsteadOfDuplicating() throws {
         let store = try HistoryStore(directory: dir, limit: 10)
         let first = try store.add(ClipPayload(text: "a", rtf: Data("rtf".utf8)))

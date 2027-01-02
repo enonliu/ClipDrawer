@@ -22,12 +22,23 @@ APP="$OUT/$NAME.app"
 rm -rf "$OUT"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN/ClipDrawer" "$APP/Contents/MacOS/ClipDrawer"
-# The debug symbols name folders on this Mac. Test builds stay here, and need them to tell what takes memory.
-if [ -z "${TEST:-}" ]; then strip -S -x "$APP/Contents/MacOS/ClipDrawer"; fi
+# The app runs without a table of symbols, and debug symbols name folders on this Mac. Test builds stay here, and need them to tell what takes memory.
+if [ -z "${TEST:-}" ]; then strip -r -u -S -x -N "$APP/Contents/MacOS/ClipDrawer"; fi
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 ditto "$BIN/Sparkle.framework" "$SPARKLE"
 # Only sandboxed apps need these.
 rm -rf "$SPARKLE/XPCServices" "$SPARKLE/Versions/B/XPCServices"
+# Only for building, and for languages that the app does not speak.
+rm -rf "$SPARKLE"/{Headers,PrivateHeaders,Modules} "$SPARKLE"/Versions/B/{Headers,PrivateHeaders,Modules}
+find "$SPARKLE/Versions/B" -name '*.lproj' -prune ! -name Base.lproj ! -name en.lproj ! -name 'zh*.lproj' -exec rm -rf {} +
+# The app itself is only for Apple silicon as well.
+for BINARY in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do
+  lipo "$SPARKLE/Versions/B/$BINARY" -thin arm64 -output "$OUT/thin"
+  strip -S -x "$OUT/thin"
+  # Written into the old file, which keeps its permissions.
+  cat "$OUT/thin" > "$SPARKLE/Versions/B/$BINARY"
+done
+rm "$OUT/thin"
 UPDATES=""
 if [ -n "$FEED" ]; then
   UPDATES="<key>SUFeedURL</key><string>$FEED</string>
@@ -60,7 +71,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
-<key>LSEnvironment</key><dict><key>MallocLargeCache</key><string>0</string></dict>
+<key>LSEnvironment</key><dict><key>MallocLargeCache</key><string>0</string><key>MallocSpaceEfficient</key><string>1</string></dict>
 <key>NSHighResolutionCapable</key><true/>
 <key>UTExportedTypeDeclarations</key><array><dict>
 <key>UTTypeIdentifier</key><string>com.enonliu.clipdrawer.item</string>
@@ -79,4 +90,5 @@ codesign "${SIGN[@]}" "$SPARKLE"
 codesign "${SIGN[@]}" "$APP"
 codesign --verify --deep --strict "$APP"
 lipo -archs "$APP/Contents/MacOS/ClipDrawer"
-ditto -c -k --keepParent "$APP" "$OUT/ClipDrawer.zip"
+# Without what macOS notes about the files on this Mac.
+ditto -c -k --norsrc --noextattr --noqtn --keepParent "$APP" "$OUT/ClipDrawer.zip"

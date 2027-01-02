@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 public final class AppModel: ObservableObject {
     @Published public private(set) var history: [ClipItem] = []
-    @Published public private(set) var favorites: [Favorite] = []
+    @Published public private(set) var favorites: [Favorite] = [] { didSet { starred = Set(favorites.compactMap(\.fingerprint)) } }
     @Published public private(set) var tags: [FavoriteTag] = []
     @Published public private(set) var todos: [Todo] = []
     @Published public private(set) var notes: [Note] = []
@@ -31,6 +31,8 @@ public final class AppModel: ObservableObject {
     /// Texts that could not go along with a drag are on the clipboard.
     var textsWaitToBePasted: () -> Void = {}
 
+    /// Of the favorites. Every row of the history asks for it.
+    private var starred: Set<String> = []
     private let pasteboard: NSPasteboard
     private let historyStore: HistoryStore
     public private(set) var folder: DataFolder
@@ -455,7 +457,7 @@ public final class AppModel: ObservableObject {
 
     public func canFavorite(_ item: ClipItem) -> Bool { item.kind == .text || imageURL(item) != nil }
 
-    public func isFavorite(_ item: ClipItem) -> Bool { favorites.contains { $0.fingerprint == item.fingerprint } }
+    public func isFavorite(_ item: ClipItem) -> Bool { starred.contains(item.fingerprint) }
 
     public func toggleFavorite(_ item: ClipItem) {
         let existing = favorites.filter { $0.fingerprint == item.fingerprint }
@@ -553,12 +555,7 @@ public final class AppModel: ObservableObject {
     }
 
     private func updateFavorite(_ id: UUID, _ change: (inout Favorite) -> Void) {
-        attempt(L("保存收藏", "save the favorite")) {
-            guard let updated = try folder.favorites.update(id, change) else { return }
-            changed {
-                favorites = favorites.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes)
-            }
-        }
+        update(id, in: \.favorites, of: folder.favorites, L("保存收藏", "save the favorite"), change)
     }
 
     // MARK: Tags of favorites
@@ -629,10 +626,7 @@ public final class AppModel: ObservableObject {
     }
 
     private func updateTag(_ id: UUID, _ change: (inout FavoriteTag) -> Void) {
-        attempt(L("保存标签", "save the tag")) {
-            guard let updated = try folder.tags.update(id, change) else { return }
-            changed { tags = tags.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes) }
-        }
+        update(id, in: \.tags, of: folder.tags, L("保存标签", "save the tag"), change)
     }
 
     // MARK: To-dos
@@ -725,10 +719,7 @@ public final class AppModel: ObservableObject {
     }
 
     private func updateTodo(_ id: UUID, _ change: (inout Todo) -> Void) {
-        attempt(L("保存待办", "save the to-do")) {
-            guard let updated = try folder.todos.update(id, change) else { return }
-            changed { todos = todos.map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes) }
-        }
+        update(id, in: \.todos, of: folder.todos, L("保存待办", "save the to-do"), change)
     }
 
     public func promoteDueTodos() {
@@ -897,6 +888,14 @@ public final class AppModel: ObservableObject {
     }
 
     // MARK: Helpers
+
+    private func update<Record: FolderRecord>(_ id: UUID, in list: ReferenceWritableKeyPath<AppModel, [Record]>, of folder: RecordFolder<Record>,
+                                              _ what: String, _ change: (inout Record) -> Void) {
+        attempt(what) {
+            guard let updated = try folder.update(id, change) else { return }
+            changed { self[keyPath: list] = self[keyPath: list].map { $0.id == id ? updated : $0 }.sorted(by: Ordering.precedes) }
+        }
+    }
 
     private func changed(_ update: () -> Void) {
         generation += 1

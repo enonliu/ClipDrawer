@@ -23,6 +23,21 @@ enum InlineEditing {
     }
 }
 
+extension NSPanel {
+    /// Only what is drawn in it shows, over every app and on every space, without taking the focus.
+    convenience init(floating frame: NSRect, level: NSWindow.Level) {
+        self.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        // Panels otherwise stay hidden while another app is active, which is always the case here.
+        hidesOnDeactivate = false
+        self.level = level
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+    }
+}
+
 /// Tells a swipe sideways from scrolling up and down, and counts it once.
 struct SidewaysSwipe {
     static let distance: CGFloat = 50

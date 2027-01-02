@@ -302,6 +302,7 @@ class LayerView: NSView {
         animation.repeatCount = .infinity
         animation.timingFunction = CAMediaTimingFunction(name: linear ? .linear : .easeInEaseOut)
         animation.timeOffset = offset
+        animation.preferredFrameRateRange = .ambient
         // Otherwise it is gone once the drawer has been off screen.
         animation.isRemovedOnCompletion = false
         return animation
