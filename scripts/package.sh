@@ -22,8 +22,8 @@ APP="$OUT/$NAME.app"
 rm -rf "$OUT"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN/ClipDrawer" "$APP/Contents/MacOS/ClipDrawer"
-# The debug symbols name folders on this Mac. Test builds stay here, and need them to tell what takes memory.
-if [ -z "${TEST:-}" ]; then strip -S -x "$APP/Contents/MacOS/ClipDrawer"; fi
+# The app runs without a table of symbols, and debug symbols name folders on this Mac. Test builds stay here, and need them to tell what takes memory.
+if [ -z "${TEST:-}" ]; then strip -r -u -S -x -N "$APP/Contents/MacOS/ClipDrawer"; fi
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 ditto "$BIN/Sparkle.framework" "$SPARKLE"
 # Only sandboxed apps need these.
