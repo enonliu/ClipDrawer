@@ -1,0 +1,15 @@
+name: Experiment
+on: { push: { branches: [claude/project-thread-o4xh46] } }
+concurrency: { group: experiment, cancel-in-progress: true }
+jobs:
+  sizes:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: swiftc -O experiment/audio.swift -o /tmp/audio && /tmp/audio || true
+      - run: |
+          experiment/size.sh base "" "" ""
+          experiment/size.sh noexport "" "-Xlinker -no_exported_symbols" ""
+          experiment/size.sh uisize "-Osize" "-Xlinker -no_exported_symbols" ""
+          experiment/size.sh allsize "-Osize" "-Xlinker -no_exported_symbols" "-Osize"
